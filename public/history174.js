@@ -120,6 +120,7 @@
     if(!history||!isCurrentMessagesBox(box)||scrollCoordinator.isOpening())return;
     const mounted=nodes(box);
     if(mounted.length<=LIMIT){syncRange(history,box);return;}
+    scrollCoordinator.positionState?.beforeMutation(box);
     const anchor=getFirstVisibleMessageAnchor(box);
     const total=unread(box)+history.unloadedUnreadCount;
     const rect=box.getBoundingClientRect();
@@ -220,6 +221,7 @@
       const scratch=await render(view,unique,history.deviceId,task.current);
       if(!task.current()){nodes(scratch).forEach(dispose);return false;}
       reconcileBeforeMount(view,scratch,history.deviceId);
+      scrollCoordinator.positionState?.beforeMutation(box);
       const anchor=getFirstVisibleMessageAnchor(box),total=unread(box)+history.unloadedUnreadCount;
       const fragment=document.createDocumentFragment();while(scratch.firstChild)fragment.appendChild(scratch.firstChild);
       if(direction==='older')box.insertBefore(fragment,box.querySelector('.bubble-wrap.msg'));
@@ -244,6 +246,7 @@
       },{current:task.current});
       if(!task.current())return false;
       reconcileBeforeMount(view,scratch,history.deviceId);
+      scrollCoordinator.positionState?.beforeMutation(box);
       const anchor=getFirstVisibleMessageAnchor(box),total=unread(box)+history.unloadedUnreadCount;
       const fragment=document.createDocumentFragment();while(scratch.firstChild)fragment.appendChild(scratch.firstChild);
       if(direction==='older')box.insertBefore(fragment,nodes(box).find(n=>!Number.isSafeInteger(id(n)))||null);

@@ -21,7 +21,7 @@ async function exercise(api={create,compare,choose}){
   return b;
  }
  const bottom=b=>b.scrollHeight-b.clientHeight-b.scrollTop<=1;
- const owner={isOpening:()=>false,write(b,v,behavior){b.scrollTop=v;worker.afterWrite(b,behavior);return true;}};
+ const owner={isOpening:()=>false,write(b,v,behavior,reason){b.scrollTop=v;worker.afterWrite(b,behavior,reason);return true;}};
  const deps={storage,request:(r,d,p)=>new Promise(resolve=>requests.push({r,d,p,resolve})),now:()=>time,delay:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:time+ms});return id;},cancel:id=>timers.delete(id),writer:'writer-A',eventRoot:root,documentBody:{},ResizeObserver:RO,MutationObserver:MO,rows:b=>b.children,isCurrent:(b,r)=>box===b&&room===r,isBottom:bottom,hasNewer:()=>false};
  worker=api.create(owner,deps);
  const advance=ms=>{const end=time+ms;for(let guard=0;guard<1000;guard++){const due=[...timers].filter(([id,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;timers.delete(due[0]);time=due[1].at;due[1].fn();}time=end;};
@@ -52,6 +52,12 @@ async function exercise(api={create,compare,choose}){
  const t=worker.navigate(box);owner.write(box,box.scrollHeight,'auto');worker.finishNavigation(box,t);advance(180);check(get('A').atBottom,'explicit navigation commits tail');
  box.clientHeight=350;resize();check(bottom(box),'viewport resize holds tail');
  input(4200);const jumpTicket=worker.navigate(box);check(!get('A').atBottom,'starting navigation commits preceding user action');owner.write(box,box.scrollHeight,'auto');worker.finishNavigation(box,jumpTicket);check(get('A').atBottom,'completed navigation persists before a fast room switch');
+ owner.write(box,10000,'auto');check(worker.mode()==='READ_HISTORY','programmatic movement updates live mode');
+ const programAnchor=worker.debug().anchors[0],programNode=box.children.find(n=>Number(n.dataset.messageId)===programAnchor.id);
+ box.children[0].height+=120;resize();check(Math.abs(programNode.getBoundingClientRect().top-programAnchor.offset)<=1,'programmatic reader is not pulled to tail');
+ input(5000);const activeAnchor=worker.debug().anchors[0],activeNode=box.children.find(n=>Number(n.dataset.messageId)===activeAnchor.id);
+ box.children[0].height+=300;resize();check(Math.abs(activeNode.getBoundingClientRect().top-activeAnchor.offset-300)<=1,'active scroll does not interrupt native momentum');
+ advance(180);check(Math.abs(activeNode.getBoundingClientRect().top-activeAnchor.offset)<=1,'deferred resize is compensated at settle');check(get('A').anchorMessageId===activeAnchor.id,'settle saves original user anchor');
  check(api.compare({positionVersion:2,positionWriter:'a'},{positionVersion:1,positionWriter:'z'})>0,'version ordering');
  check(api.compare({positionVersion:2,positionWriter:'b'},{positionVersion:2,positionWriter:'a'})>0,'same revision tie-break');
  worker.detach();return passed;

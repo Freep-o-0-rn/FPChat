@@ -112,7 +112,7 @@ async function main() {
           return next(input,init);
         }});
         try{
-          const data={...auditJoinData(a),hasMore:true,nextCursor:10,firstUnreadMessageId:1,unreadCount:1};
+          const data={...auditJoinData(a),viewState:null,hasMore:true,nextCursor:10,firstUnreadMessageId:1,unreadCount:1};
           const opening=openChatWithJoinData(a.id,a.secret,a.deviceId,data,a.key);
           await gate;setView('chats');release();await opening;
           return {room:state.roomId,chat:!!document.querySelector('.chat-view'),active:FPRoomContext170.current()?.roomId||null};

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="Build" src="https://img.shields.io/badge/scroll-Build%20190-7b2cff?style=flat-square">
+  <img alt="Build" src="https://img.shields.io/badge/scroll-Build%20190.1-7b2cff?style=flat-square">
   <img alt="Stable" src="https://img.shields.io/badge/main-Build%20188.9-2ea44f?style=flat-square">
   <img alt="Node.js" src="https://img.shields.io/badge/Node.js-22.x-339933?style=flat-square&logo=nodedotjs&logoColor=white">
   <img alt="PWA" src="https://img.shields.io/badge/PWA-ready-5A0FC8?style=flat-square">
@@ -41,7 +41,7 @@ FPChat активно развивается. Проект уже прошёл �
 
 > [!NOTE]
 > Основная ветка `main` — **Build 188.9**.  
-> Экспериментальная ветка [`feature/scroll-stability-190`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/scroll-stability-190) — **Build 190**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
+> Экспериментальная ветка [`feature/scroll-stability-190`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/scroll-stability-190) — **Build 190.1**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
 
 ---
 
@@ -69,7 +69,10 @@ FPChat активно развивается. Проект уже прошёл �
 
 ---
 
-## Build 190 — Scroll Stability
+## Build 190.1 — Scroll Stability
+
+- Синхронизация режима после программной прокрутки; отложенная компенсация размеров до завершения жеста; подготовка якоря перед удалением и монтированием истории.
+- Приёмка проводится отдельным браузерным аудитом; результаты ниже относятся к конкретным сборкам.
 
 - FPScroll173 остаётся единственным владельцем прокрутки; worker scroll-state190 обрабатывает намерение, якорь и сохранение.
 - Локальная позиция по комнате/устройству, серверная синхронизация через 400 мс с ревизией и защитой от старых записей.

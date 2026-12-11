@@ -44,7 +44,7 @@ function create(owner,deps){
     const candidates=[...all.slice(first,first+4),...all.slice(Math.max(0,first-1),first)];
     return candidates.map(n=>({id:Number(n.dataset.messageId),offset:n.getBoundingClientRect().top-rect.top}));
   }
-  function capture(a){a.anchors=snapshots(a.box);a.top=a.box.scrollTop;return a;}
+  function capture(a){a.anchors=snapshots(a.box);a.top=a.box.scrollTop;a.height=a.box.scrollHeight;a.client=a.box.clientHeight;return a;}
   function position(a){if(a.mode==='FOLLOW_BOTTOM'&&isBottom(a.box))return {atBottom:true,anchorMessageId:null,anchorOffsetPx:0};const x=a.anchors[0];return x?{atBottom:false,anchorMessageId:x.id,anchorOffsetPx:Math.round(x.offset)}:null;}
   function commit(a){
     if(!a?.dirty||!isCurrent(a.box,a.room))return;
@@ -57,11 +57,21 @@ function create(owner,deps){
     if(compare(selected,p)!==0)return;
     pending.set(a.key,{room:a.room,device:a.device,p});queue(a.key);
   }
+  // A raw/native scroll without a known gesture can update the live view,
+  // but must not create a persisted user checkpoint. Layout clamping is not
+  // a new navigation. The last measured geometry distinguishes the two.
+  function geometryChanged(a){return a.height!==a.box.scrollHeight||a.client!==a.box.clientHeight;}
+  function adoptExternal(a){
+    if(Math.abs(a.top-a.box.scrollTop)<=0.5)return false;
+    const max=Math.max(0,a.box.scrollHeight-a.box.clientHeight);
+    if(geometryChanged(a)&&Math.abs(a.box.scrollTop-Math.min(a.top,max))<=1)return false;
+    capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';return true;
+  }
   function stopSettle(a){if(a.settle!=null){cancel(a.settle);a.settle=null;}}
   function settle(a){
     stopSettle(a);
     if(a.pressed)return;
-    a.settle=delay(()=>{if(active!==a||a.pressed)return;a.settle=null;a.interacting=false;a.navigation=false;if(a.dirty){capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';commit(a);}else compensate(a);},180);
+    a.settle=delay(()=>{if(active!==a||a.pressed)return;a.settle=null;const wasNavigating=a.navigation;a.interacting=false;a.navigation=false;if(wasNavigating){capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';}else compensate(a);if(a.dirty)commit(a);},180);
   }
   function userStart(a,pressed=false){
     if(active!==a||!isCurrent(a.box,a.room))return;
@@ -72,24 +82,26 @@ function create(owner,deps){
   function onScroll(a){
     if(active!==a||!isCurrent(a.box,a.room))return;
     if(a.expected!==null&&Math.abs(a.expected-a.box.scrollTop)<=1){a.expected=null;return;}
-    if(a.interacting||a.navigation){if(Math.abs(a.top-a.box.scrollTop)>0.5||a.navigation){capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;}settle(a);}
+    if(a.interacting||a.navigation){if(Math.abs(a.top-a.box.scrollTop)>0.5||a.navigation){const clamped=!a.navigation&&geometryChanged(a)&&Math.abs(a.box.scrollTop-Math.min(a.top,Math.max(0,a.box.scrollHeight-a.box.clientHeight)))<=1;if(!clamped){capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;}}settle(a);}else if(!adoptExternal(a)&&geometryChanged(a))compensate(a);
   }
-  function afterWrite(box,behavior){
+  function afterWrite(box,behavior,reason='position'){
     const a=active;if(!a||a.box!==box)return;
     if(behavior==='smooth'){if(a.navigation)settle(a);return;}
     a.expected=box.scrollTop;capture(a);
-    if(a.navigation){a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';}
+    if(reason!=='layout')a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';
   }
   function compensate(a){
     if(active!==a||!isCurrent(a.box,a.room)||owner.isOpening()||a.navigation)return;
-    // Do not interrupt native momentum; settle captures the user's actual view.
+    // Defer layout corrections while momentum is active; preserve the last
+    // measured user anchor until settle rather than replacing it with shifted content.
     if(a.interacting)return;
-    if(a.mode==='FOLLOW_BOTTOM'&&!deps.hasNewer()){owner.write(a.box,a.box.scrollHeight,'auto');return;}
+    if(adoptExternal(a))return;
+    if(a.mode==='FOLLOW_BOTTOM'&&!deps.hasNewer()){if(Math.abs(a.box.scrollTop-Math.max(0,a.box.scrollHeight-a.box.clientHeight))>0.5)owner.write(a.box,a.box.scrollHeight,'auto','layout');else capture(a);return;}
     const rect=a.box.getBoundingClientRect();
     const all=rows(a.box);
     let match=null,node=null;
     for(const candidate of a.anchors){const found=all.find(n=>Number(n.dataset.messageId)===candidate.id);if(found){match=candidate;node=found;break;}}
-    if(node){const delta=node.getBoundingClientRect().top-rect.top-match.offset;if(Math.abs(delta)>0.5)owner.write(a.box,a.box.scrollTop+delta,'auto');else capture(a);}
+    if(node){const delta=node.getBoundingClientRect().top-rect.top-match.offset;if(Math.abs(delta)>0.5)owner.write(a.box,a.box.scrollTop+delta,'auto','layout');else capture(a);}
     else capture(a);
   }
   function attach(box,room,device){
@@ -119,12 +131,13 @@ function create(owner,deps){
     mo?.observe(box,{childList:true});rebind();
     a.clean.push(()=>{ro?.disconnect();mo?.disconnect();observed.clear();});
   }
-  function flush(keepalive=false){const a=active;if(!a)return;if(a.dirty&&!a.navigation)commit(a);void sync(a.key,keepalive);}
+  function flush(keepalive=false){const a=active;if(!a)return;if(a.dirty&&!a.navigation){if(!a.pressed){stopSettle(a);a.interacting=false;compensate(a);}commit(a);}void sync(a.key,keepalive);}
   function detach(){const a=active;if(!a)return;flush(true);stopSettle(a);a.clean.forEach(fn=>fn());active=null;epoch++;}
   function navigate(box){const a=active;if(!a||a.box!==box)return null;if(a.dirty&&!a.navigation)commit(a);stopSettle(a);a.interacting=false;a.pressed=false;a.navigation=true;a.expected=null;a.dirty=false;return ++epoch;}
   function cancelNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||ticket!==epoch||!a.navigation)return;stopSettle(a);a.navigation=false;a.dirty=false;epoch++;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';}
   function finishNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||!a.navigation||ticket!==epoch)return;stopSettle(a);a.navigation=false;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;commit(a);}
-  return {select,attach,detach,flush,retry,afterWrite,navigate,finishNavigation,cancelNavigation,ticket:()=>epoch,navigation:()=>!!active?.navigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
+  function beforeMutation(box){const a=active;if(!a||a.box!==box||a.navigation)return;adoptExternal(a);}
+  return {select,attach,detach,flush,retry,afterWrite,beforeMutation,navigate,finishNavigation,cancelNavigation,ticket:()=>epoch,navigation:()=>!!active?.navigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
 }
 const api={create,compare,choose};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.FPScrollState190=Object.freeze(api);

@@ -165,6 +165,7 @@
 
   function keepViewportWhileRemoving(box, el) {
     if (!box || !el) return;
+    window.FPScroll173?.positionState?.beforeMutation(box);
     const wasAtBottom = typeof isMessagesAtBottom === 'function' ? isMessagesAtBottom(box) : false;
     const beforeHeight = box.scrollHeight;
     const beforeTop = box.scrollTop;
