@@ -231,7 +231,6 @@
       // even when none of those records produced a mounted node.
       const next=Number(data.nextCursor)||Number(direction==='older'?data.messages[0]?.id:data.messages.at(-1)?.id);
       if(Number.isSafeInteger(next)&&next>0)history[direction==='older'?'nextCursor':'newerCursor']=next;
-      scheduleViewStateSave();
       return unique.length>0;
     }catch(error){if(error.name!=='AbortError')console.warn('History window load failed',error);return false;}
     finally{task.finish();}
@@ -299,7 +298,7 @@
       history.nextCursor=Number(data.nextCursor)||null;
       finishMount(history,box,total);
       const target=anchor?findMessageElement(anchor):null;
-      if(target)scrollCoordinator.focus(target,'auto',8);
+      if(target)scrollCoordinator.focus(target,'auto',8,false);
       else scrollCoordinator.write(box,box.scrollHeight,'auto');
       trim(anchor?'older':'newer');
       return target;
@@ -321,12 +320,12 @@
       const target=first?findMessageElement(first)||await jump(first):null;
       if(!valid(view))return;
       if(target)scrollCoordinator.focus(target,'smooth',8);
-      else if(!first)await jump();
+      else if(!first)scrollCoordinator.navigateBottom(box);
       return;
     }
     const first=box.querySelector('.msg[data-read="0"][data-incoming="1"]');
     if(first)scrollCoordinator.focus(first,'smooth',8);
-    else scrollCoordinator.requestBottom(box);
+    else scrollCoordinator.navigateBottom(box);
   }
   function shouldDefer(box){
     const h=activeChatHistory;

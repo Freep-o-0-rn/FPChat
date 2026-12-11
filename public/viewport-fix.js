@@ -191,6 +191,7 @@
       if (!pinBottom || performance.now() > pinBottomUntil || box !== document.getElementById('messages')) return;
       try {
         if (window.FPScroll173?.requestBottom) {
+          if(window.FPScroll173.positionState?.interacting()||window.FPScroll173.positionState?.mode()==='READ_HISTORY')return;
           window.FPScroll173.requestBottom(box);
           return;
         }
@@ -199,7 +200,7 @@
           return;
         }
       } catch {}
-      box.scrollTop = box.scrollHeight;
+      // The scroll owner is not ready; never introduce a second writer.
     });
   }
 

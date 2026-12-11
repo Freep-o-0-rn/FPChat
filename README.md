@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="Build" src="https://img.shields.io/badge/checklists-Build%20189.3-7b2cff?style=flat-square">
+  <img alt="Build" src="https://img.shields.io/badge/scroll-Build%20190-7b2cff?style=flat-square">
   <img alt="Stable" src="https://img.shields.io/badge/main-Build%20188.9-2ea44f?style=flat-square">
   <img alt="Node.js" src="https://img.shields.io/badge/Node.js-22.x-339933?style=flat-square&logo=nodedotjs&logoColor=white">
   <img alt="PWA" src="https://img.shields.io/badge/PWA-ready-5A0FC8?style=flat-square">
@@ -41,7 +41,7 @@ FPChat активно развивается. Проект уже прошёл �
 
 > [!NOTE]
 > Основная ветка `main` — **Build 188.9**.  
-> Экспериментальная ветка [`feature/checklists-189`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/checklists-189) — **Build 189.3**. Серия 189 добавляет чек-листы, сворачиваемый черновик и компактный режим редактирования. Полная браузерная и мобильная приёмка ещё не проведена; изменения не объединены с `main`.
+> Экспериментальная ветка [`feature/scroll-stability-190`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/scroll-stability-190) — **Build 190**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
 
 ---
 
@@ -66,6 +66,17 @@ FPChat активно развивается. Проект уже прошёл �
 | 📱 | **PWA** | Установка на смартфон и standalone-режим |
 | 🌙 | **Интерфейс** | Мобильный UX, темы, жесты, long-press |
 | 📚 | **Длинная история** | Lazy/anchor loading и ограниченное окно DOM |
+
+---
+
+## Build 190 — Scroll Stability
+
+- FPScroll173 остаётся единственным владельцем прокрутки; worker scroll-state190 обрабатывает намерение, якорь и сохранение.
+- Локальная позиция по комнате/устройству, серверная синхронизация через 400 мс с ревизией и защитой от старых записей.
+- При наличии сохранённой позиции она имеет приоритет над первым непрочитанным. Без позиции открывается первое непрочитанное.
+- ResizeObserver компенсирует изменение размеров карточек/viewport вне активного жеста. Во время инерции принудительная компенсация отложена.
+- Прямое переключение комнаты фиксирует исходный чат. История по-прежнему ограничена 300 DOM-сообщениями.
+- [Технические ограничения и приёмка](./docs/Build190_ScrollStability.md).
 
 ---
 
@@ -196,7 +207,7 @@ FPChat использует **клиентское шифрование сооб
 git clone https://github.com/Freep-o-0-rn/FPChat.git
 cd FPChat
 # Для тестирования чек-листов:
-git switch feature/checklists-189
+git switch feature/scroll-stability-190
 npm install
 ```
 

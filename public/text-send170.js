@@ -107,7 +107,9 @@
       try {
         if (box) {
           appendDateSeparatorIfNeeded(box, createdAt);
-          appendMessage(box, tempMessage, text, true, true);
+          appendMessage(box, tempMessage, text, true, false);
+          scrollCoordinator.navigateBottom(box);
+          window.FPHistory174?.trim('newer');
         }
         upsertRoomMessage(roomId, tempMessage, { text, unread: 0 });
         if (!queuePendingTextSend(outbound)) throw new Error('queue');

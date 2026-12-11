@@ -61,6 +61,7 @@
 
     if (committedContext && (!contexts.isCurrent(committedContext) || committedContext.roomId !== normalizedRoomId)) return;
     if (!activeContext) {
+      scrollCoordinator.positionState?.flush(true);
       const pending = contexts.pending();
       if (pending && pending.roomId === normalizedRoomId && contexts.isLatestTransition(pending)) {
         activeContext = contexts.commitTransition(pending, key || state.key);
@@ -214,6 +215,8 @@
       return;
     }
 
+    // Flush the outgoing room before its context/DOM is replaced.
+    scrollCoordinator.positionState?.flush(true);
     const activeContext = contexts.commitTransition(context, key);
     if (!activeContext) {
       dispatch('stale-before-commit', context);

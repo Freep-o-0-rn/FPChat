@@ -73,6 +73,8 @@ function createDb(databasePath) {
       anchor_message_id INTEGER,
       anchor_offset_px INTEGER NOT NULL DEFAULT 0,
       at_bottom INTEGER NOT NULL DEFAULT 0,
+      position_version INTEGER NOT NULL DEFAULT 0,
+      position_writer TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(room_id, device_id),
       FOREIGN KEY(room_id) REFERENCES rooms(id),
@@ -190,6 +192,8 @@ function createDb(databasePath) {
 
   const viewStateColumns = db.prepare('PRAGMA table_info(chat_view_state)').all();
   if (!viewStateColumns.some((column) => column.name === 'at_bottom')) db.exec('ALTER TABLE chat_view_state ADD COLUMN at_bottom INTEGER NOT NULL DEFAULT 0');
+  if (!viewStateColumns.some(c=>c.name==='position_version')) db.exec('ALTER TABLE chat_view_state ADD COLUMN position_version INTEGER NOT NULL DEFAULT 0');
+  if (!viewStateColumns.some(c=>c.name==='position_writer')) db.exec("ALTER TABLE chat_view_state ADD COLUMN position_writer TEXT NOT NULL DEFAULT ''");
 
   const pushColumns = db.prepare('PRAGMA table_info(push_subscriptions)').all();
   if (!pushColumns.some((column) => column.name === 'notify_system_events')) db.exec('ALTER TABLE push_subscriptions ADD COLUMN notify_system_events INTEGER NOT NULL DEFAULT 1');

@@ -101,8 +101,8 @@ const q = {
   findMessageForRead: db.prepare('SELECT id, sender_id, client_message_id, status, read_at FROM messages WHERE id=? AND room_id=?'),
 
   findDraftByRoomDevice: db.prepare(`SELECT ciphertext, iv, reply_to_message_id, updated_at FROM drafts WHERE room_id=? AND device_id=?`),
-  findViewStateByRoomDevice: db.prepare(`SELECT anchor_message_id, anchor_offset_px, at_bottom, updated_at FROM chat_view_state WHERE room_id=? AND device_id=?`),
-  upsertViewState: db.prepare(`INSERT INTO chat_view_state (room_id, device_id, anchor_message_id, anchor_offset_px, at_bottom, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(room_id, device_id) DO UPDATE SET anchor_message_id=excluded.anchor_message_id, anchor_offset_px=excluded.anchor_offset_px, at_bottom=excluded.at_bottom, updated_at=datetime('now')`),
+  findViewStateByRoomDevice: db.prepare(`SELECT anchor_message_id, anchor_offset_px, at_bottom, position_version, position_writer, updated_at FROM chat_view_state WHERE room_id=? AND device_id=?`),
+  upsertViewState: db.prepare(`INSERT INTO chat_view_state (room_id, device_id, anchor_message_id, anchor_offset_px, at_bottom, position_version, position_writer, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(room_id, device_id) DO UPDATE SET anchor_message_id=excluded.anchor_message_id, anchor_offset_px=excluded.anchor_offset_px, at_bottom=excluded.at_bottom, position_version=excluded.position_version, position_writer=excluded.position_writer, updated_at=datetime('now') WHERE excluded.position_version>chat_view_state.position_version OR (excluded.position_version=chat_view_state.position_version AND (excluded.position_writer>chat_view_state.position_writer OR excluded.position_version=0))`),
   upsertDraft: db.prepare(`INSERT INTO drafts (room_id, device_id, ciphertext, iv, reply_to_message_id, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(room_id, device_id) DO UPDATE SET ciphertext=excluded.ciphertext, iv=excluded.iv, reply_to_message_id=excluded.reply_to_message_id, updated_at=datetime('now')`),
   deleteDraftByRoomDevice: db.prepare(`DELETE FROM drafts WHERE room_id=? AND device_id=?`),
 
@@ -252,6 +252,8 @@ function normalizeViewState(row) {
     anchorMessageId: row.anchor_message_id ? Number(row.anchor_message_id) : null,
     anchorOffsetPx: Number(row.anchor_offset_px || 0),
     atBottom: Boolean(row.at_bottom),
+    positionVersion: Number(row.position_version||0),
+    positionWriter: String(row.position_writer||''),
     updatedAt: toIsoUtc(row.updated_at)
   };
 }
@@ -698,8 +700,11 @@ app.put('/api/rooms/:publicId/view-state', (req, res) => {
   if (!Number.isInteger(anchorMessageId) || anchorMessageId <= 0 || !q.findMessageInRoom.get(anchorMessageId, room.id)) anchorMessageId = null;
   const anchorOffsetPx = Math.max(-100000, Math.min(100000, Number.parseInt(req.body?.anchorOffsetPx ?? req.body?.anchor_offset_px ?? 0, 10) || 0));
   const atBottom = req.body?.atBottom === true || req.body?.at_bottom === 1 ? 1 : 0;
-  q.upsertViewState.run(room.id, safeDeviceId, anchorMessageId, anchorOffsetPx, atBottom);
-  return res.json({ ok: true, ...roomStatePayload(room) });
+  const positionVersion=Number(req.body?.positionVersion??0),positionWriter=String(req.body?.positionWriter||'');
+  if(!Number.isSafeInteger(positionVersion)||positionVersion<0||positionWriter.length>64||(positionVersion>0&&!/^[a-zA-Z0-9-]{1,64}$/.test(positionWriter)))return res.status(400).json({ok:false,error:'invalid position revision'});
+  if(positionVersion>0&&!atBottom&&!anchorMessageId)return res.status(409).json({ok:false,error:'position anchor unavailable'});
+  const result=q.upsertViewState.run(room.id,safeDeviceId,atBottom?null:anchorMessageId,anchorOffsetPx,atBottom,positionVersion,positionWriter);
+  return res.json({ok:true,applied:Boolean(result.changes),viewState:normalizeViewState(q.findViewStateByRoomDevice.get(room.id,safeDeviceId)),...roomStatePayload(room)});
 });
 
 app.get('/api/rooms/:publicId/draft', (req, res) => {
