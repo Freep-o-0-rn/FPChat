@@ -11,3 +11,5 @@ Additional isolated geometry checks: 16 page transitions over 1000 variable-heig
 ## Build 190.1
 
 The live mode is updated after explicit owner writes and unclassified position changes without persisting them. Geometry changes during input are compensated at settle before saving. History and deletion capture the live position before DOM mutation. Browser regression results are recorded by CI; physical device behavior is not certified.
+
+Full Chromium acceptance for 190.1: [Build190_1_BrowserAcceptance.md](./Build190_1_BrowserAcceptance.md).
