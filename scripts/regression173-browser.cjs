@@ -80,7 +80,7 @@ async function main() {
         try {
           const message={id:900001,ciphertext:'delayed-A',iv:'',sender_device_id:a.deviceId,sender_name:'A',type:'text',status:'sent',created_at:new Date().toISOString()};
           const opening=openChatWithJoinData(a.id,a.secret,a.deviceId,auditJoinData(a,[message]),a.key);
-          await gate;await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
+          await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
           release();await opening;
           return {active:state.roomId===b.id,foreign:!!FPMessageStore172.get(b.id,900001),loaders:document.querySelectorAll('#historyLoader').length};
         }finally{decryptText=original;}
@@ -95,7 +95,7 @@ async function main() {
         try{
           const message={id:900002,ciphertext:'delayed-A2',iv:'',sender_device_id:a.deviceId,sender_name:'A',type:'text',status:'sent',created_at:new Date().toISOString()};
           const opening=openChatWithJoinData(a.id,a.secret,a.deviceId,auditJoinData(a,[message]),a.key);
-          await gate;await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
+          await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
           await openChatWithJoinData(a.id,a.secret,a.deviceId,auditJoinData(a),a.key);
           release();await opening;
           return {stale:!!FPMessageStore172.get(a.id,900002),loaders:document.querySelectorAll('#historyLoader').length};
@@ -112,9 +112,9 @@ async function main() {
           return next(input,init);
         }});
         try{
-          const data={...auditJoinData(a),viewState:null,hasMore:true,nextCursor:10,firstUnreadMessageId:1,unreadCount:1};
+          const data={...auditJoinData(a),viewState:{atBottom:false,anchorMessageId:1,anchorOffsetPx:0,positionVersion:1,positionWriter:'fixture-173'},hasMore:true,nextCursor:10,firstUnreadMessageId:1,unreadCount:1};
           const opening=openChatWithJoinData(a.id,a.secret,a.deviceId,data,a.key);
-          await gate;setView('chats');release();await opening;
+          await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);setView('chats');release();await opening;
           return {room:state.roomId,chat:!!document.querySelector('.chat-view'),active:FPRoomContext170.current()?.roomId||null};
         }finally{off();}
       });
@@ -129,7 +129,7 @@ async function main() {
           return next(input,init);
         }});
         try{
-          const task=loadDraftForCurrentRoom();await gate;
+          const task=loadDraftForCurrentRoom();await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);
           const input=document.getElementById('msgInput');input.value='newly typed';input.dispatchEvent(new Event('input',{bubbles:true}));
           release();await task;return input.value;
         }finally{off();}
@@ -220,7 +220,7 @@ async function main() {
         const task=form.onsubmit({preventDefault(){},currentTarget:form});
         const duplicate=form.onsubmit({preventDefault(){},currentTarget:form});
         try{
-          await gate;await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
+          await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
           const next=document.getElementById('msgInput');next.value='keep B draft';next.dispatchEvent(new Event('input',{bubbles:true}));
           release();await task;await duplicate;
           const pending=[...pendingTextSends.values()];
@@ -244,7 +244,7 @@ async function main() {
         mediaPreviewState={roomId:a.id,items:[{kind:'image',uploadedMedia:{id:777}}],caption:'media A',sending:false};
         const task=sendMediaFromPreview(document.getElementById('mediaPreviewRoot'));
         try{
-          await gate;await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
+          await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);await openChatWithJoinData(b.id,b.secret,b.deviceId,auditJoinData(b),b.key);
           const next={roomId:b.id,items:[],caption:'keep B preview',sending:false};mediaPreviewState=next;
           release();await task;
           return {kept:mediaPreviewState===next,room:sent[0]?.roomId===a.id,text:sent[0]?await decryptText(sent[0].iv,sent[0].ciphertext,a.key):null};
@@ -277,7 +277,7 @@ async function main() {
           return response;
         }});
         try{
-          const task=joinByInviteText(fixture.inviteLink);await gate;setView('settings');release();await task;
+          const task=joinByInviteText(fixture.inviteLink);await Promise.race([gate,new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture gate was not entered')),5000))]);setView('settings');release();await task;
           const persisted=STORAGE.get(STORAGE.roomState(fixture.id));
           return {room:state.roomId,saved:!!persisted?.secret,recovery:!!persisted?.recoveryCode,modal:!!document.getElementById('joinRecoveryCode'),pending:!!FPRoomContext170.pending()};
         }finally{off();}

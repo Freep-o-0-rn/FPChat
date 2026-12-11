@@ -41,7 +41,7 @@ FPChat активно развивается. Проект уже прошёл �
 
 > [!NOTE]
 > Основная ветка `main` — **Build 188.9**.  
-> Экспериментальная ветка [`feature/scroll-stability-190`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/scroll-stability-190) — **Build 190.1**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
+> Экспериментальная ветка [`feature/scroll-stability-190.1`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/scroll-stability-190.1) — **Build 190.1**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
 
 ---
 
@@ -210,7 +210,7 @@ FPChat использует **клиентское шифрование сооб
 git clone https://github.com/Freep-o-0-rn/FPChat.git
 cd FPChat
 # Для тестирования чек-листов:
-git switch feature/scroll-stability-190
+git switch feature/scroll-stability-190.1
 npm install
 ```
 
