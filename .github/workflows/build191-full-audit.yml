@@ -1,0 +1,46 @@
+name: Build 191 full browser regression
+on:
+  push:
+    branches: [audit/browser-191]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Run all historical browser regressions independently
+        shell: bash
+        run: |
+          mkdir -p audit-results
+          failed=0
+          for f in scripts/regression*browser.cjs; do
+            if [[ "$f" == *191-media-browser* ]]; then continue; fi
+            name=$(basename "$f" .cjs)
+            echo "::group::$name"
+            set +e
+            timeout 240s node "$f" > "audit-results/$name.log" 2>&1
+            status=$?
+            set -e
+            cat "audit-results/$name.log"
+            echo "$name $status" >> audit-results/status.txt
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          cat audit-results/status.txt
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-browser-regression
+          path: audit-results/
