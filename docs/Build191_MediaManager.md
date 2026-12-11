@@ -5,3 +5,7 @@ Based on 190.1. `FPMediaManager177.libraryPage` is the shared catalog access pat
 Browser tests: `npm run test:191:browser`; CI runs independent 1000/5000/10000-media fixtures plus scroll and photo regressions. Results must be inspected before promotion.
 
 Gallery navigation retains the stage/overlay DOM for the same viewer, and rebinds the affected slots. A new photo resets zoom; metadata hydration keeps the active photo node. The encrypted on-disk cache remains shared, while decrypted URL lifetime is viewer-scoped.
+
+## Browser acceptance — 11.12.2026
+
+Tested commit `9c2507022d9a8988d583c473277f450edfd41507`, actual Node/Express/SQLite and Linux Chromium via [GitHub Actions](https://github.com/Freep-o-0-rn/FPChat/actions/runs/48778596215). All nine jobs passed: three catalog sizes and six targeted existing suites (photo zoom, loading, media cache, native scroll, history, header/keyboard). Catalog fixtures of 1000/5000/10000 records returned 948/4748/9498 visible photo/video entries after excluding audio and hidden/deleted messages, in 16/80/159 pages, without duplicates. This was a synthetic metadata/thumbnail workload, not 10000 different video downloads. Full historical browser run separately [here](https://github.com/Freep-o-0-rn/FPChat/actions/runs/48778882056), not yet completed at time of report. Physical mobile/Safari acceptance is pending. No production deployment or main merge.
