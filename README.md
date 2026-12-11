@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="Build" src="https://img.shields.io/badge/media-Build%20191.2-7b2cff?style=flat-square">
+  <img alt="Build" src="https://img.shields.io/badge/media-Build%20191.3-7b2cff?style=flat-square">
   <img alt="Stable" src="https://img.shields.io/badge/main-Build%20188.9-2ea44f?style=flat-square">
   <img alt="Node.js" src="https://img.shields.io/badge/Node.js-22.x-339933?style=flat-square&logo=nodedotjs&logoColor=white">
   <img alt="PWA" src="https://img.shields.io/badge/PWA-ready-5A0FC8?style=flat-square">
@@ -41,7 +41,7 @@ FPChat активно развивается. Проект уже прошёл �
 
 > [!NOTE]
 > Основная ветка `main` — **Build 188.9**.  
-> Экспериментальная ветка [`feature/media-manager-191`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/media-manager-191) — **Build 191.2**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
+> Экспериментальная ветка [`feature/media-manager-191`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/media-manager-191) — **Build 191.3**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
 
 ---
 
@@ -68,6 +68,10 @@ FPChat активно развивается. Проект уже прошёл �
 | 📚 | **Длинная история** | Lazy/anchor loading и ограниченное окно DOM |
 
 ---
+
+## Build 191.3 — Возврат из закрепов
+
+- Свайп от левого края и системный Back закрывают верхний экран закрепов. Диалог остаётся открытым, скролл не меняется.
 
 ## Build 191.2 — Возврат из медиатеки
 

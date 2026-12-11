@@ -236,11 +236,14 @@
 
     // A room media overlay is a child of the current conversation. Admit it
     // before the generic button exclusion (every thumbnail is a button).
+    const pinsRoot = window.FPPinsScreen115?.backRoot();
     const mediaRoot = event.target?.closest?.('.fp-room-media191');
-    if (mediaRoot && window.FPRoomMedia191?.isOpen()) {
+    const overlayRoot = pinsRoot?.contains(event.target) ? pinsRoot : mediaRoot && window.FPRoomMedia191?.isOpen() ? mediaRoot : null;
+    const overlayMode = overlayRoot === pinsRoot ? 'room-pins' : 'room-media';
+    if (overlayRoot) {
       const touch=event.touches[0],manager=gestureManager();
-      if(touch.clientX>EDGE_PX||editableTarget(event.target)||(manager&&!manager.canNavigate('room-media',event.target,event)))return;
-      swipe={mode:'room-media',mediaRoot,startX:touch.clientX,startY:touch.clientY,dx:0,dy:0,axis:'pending',owned:false,canceled:false};
+      if(touch.clientX>EDGE_PX||editableTarget(event.target)||(manager&&!manager.canNavigate(overlayMode,event.target,event)))return;
+      swipe={mode:overlayMode,overlayRoot,startX:touch.clientX,startY:touch.clientY,dx:0,dy:0,axis:'pending',owned:false,canceled:false};
       resetLegacyDrawerSwipe();
       // WebKit may commit native history navigation before touchmove.
       if(event.cancelable)event.preventDefault();
@@ -300,7 +303,7 @@
       return;
     }
     if (!swipe || swipe.canceled || event.touches?.length !== 1) return;
-    if(swipe.mode==='room-media'&&(!swipe.mediaRoot.isConnected||!window.FPRoomMedia191?.isOpen())){swipe=null;return;}
+    if(swipe.overlayRoot&&!swipe.overlayRoot.isConnected){swipe=null;return;}
 
     const manager = gestureManager();
     if (manager && !manager.canNavigate(swipe.mode, event.target, event)) {
@@ -382,7 +385,7 @@
     event.stopImmediatePropagation();
     resetLegacyDrawerSwipe();
 
-    const threshold = current.mode === 'room-media' ? MEDIA_BACK_THRESHOLD_PX : current.mode === "chat"
+    const threshold = current.overlayRoot ? MEDIA_BACK_THRESHOLD_PX : current.mode === "chat"
       ? CHAT_BACK_THRESHOLD_PX
       : current.mode === "settings"
         ? SETTINGS_BACK_THRESHOLD_PX
@@ -393,8 +396,12 @@
       return;
     }
 
+    if(current.mode==='room-pins'){
+      if(current.overlayRoot?.isConnected)window.FPPinsScreen115?.back(current.overlayRoot);
+      return;
+    }
     if(current.mode==='room-media'){
-      if(current.mediaRoot?.isConnected&&window.FPRoomMedia191?.isOpen())window.FPRoomMedia191.close();
+      if(current.overlayRoot?.isConnected&&window.FPRoomMedia191?.isOpen())window.FPRoomMedia191.close();
       return;
     }
     if (current.mode === "chat") {

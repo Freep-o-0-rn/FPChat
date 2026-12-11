@@ -52,10 +52,27 @@
 
   function closeScreen() {
     closeActionSheet();
+    document.querySelector('.fp-pins114-delete-overlay')?.remove();
     document.querySelector('.fp-pins114-screen')?.remove();
     document.body.classList.remove('fp-pins114-open');
     view = null;
   }
+
+  // Back closes the top pinned-message surface, never the underlying chat.
+  function backRoot() {
+    return document.querySelector('.fp-pins114-delete-overlay')
+      || document.querySelector('.fp-pins114-action-overlay')
+      || document.querySelector('.fp-pins114-screen');
+  }
+  function back(expected = null) {
+    const root = backRoot();
+    if (!root || (expected && root !== expected)) return false;
+    if (root.matches('.fp-pins114-delete-overlay')) root.remove();
+    else if (root.matches('.fp-pins114-action-overlay')) closeActionSheet();
+    else closeScreen();
+    return true;
+  }
+  window.FPPinsScreen115 = Object.freeze({backRoot,back});
 
   async function showInChat(messageId) {
     closeScreen();
@@ -177,7 +194,7 @@
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
 
     card.addEventListener('touchstart', (event) => {
-      if (event.touches.length !== 1) return;
+      if (event.defaultPrevented || event.touches.length !== 1) return;
       const touch = event.touches[0];
       x = touch.clientX; y = touch.clientY; moved = false; longPressed = false; cancel();
       timer = setTimeout(() => {
@@ -260,9 +277,12 @@
   }
 
   async function refresh() {
-    if (!view) return;
+    const requestedView = view;
+    if (!requestedView) return;
     try {
-      view.pins = await fetchPins(view.roomId);
+      const pins = await fetchPins(requestedView.roomId);
+      if (view !== requestedView) return;
+      requestedView.pins = pins;
       render();
     } catch {}
   }
@@ -420,9 +440,7 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (document.querySelector('.fp-pins114-delete-overlay')) return document.querySelector('.fp-pins114-delete-overlay')?.remove();
-    if (document.querySelector('.fp-pins114-action-overlay')) return closeActionSheet();
-    if (view) { event.preventDefault(); closeScreen(); }
+    if (back()) event.preventDefault();
   }, true);
 
   window.addEventListener('fpchat:connection170', attachWs, { passive: true });

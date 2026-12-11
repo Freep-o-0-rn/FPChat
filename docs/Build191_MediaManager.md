@@ -17,3 +17,7 @@ The media grid uses five columns on mobile and desktop. The viewer, pagination, 
 ## Build 191.2
 
 The existing swipe-fix.js recognizer admits a scoped room-media navigation gesture through FPGesture135. It cancels a left-edge touchstart before native navigation, claims rightward horizontal motion, and closes only the room media panel on completion. The chat DOM, room context and scroll owner remain intact. Viewer gestures retain priority. Existing popstate handling is the system Back fallback. Chromium synthetic touch tests verify the application path, not native iOS history behavior.
+
+## Build 191.3
+
+Pinned-message screen and nested confirmation/action overlays participate in the existing edge-back recognizer. FPPinsScreen115 exposes only its top surface and existing close operations. System Back closes one level. An edge touch reserved for navigation cannot schedule the pin long-press menu. A stale pin refresh cannot mutate a replacement view. No scroll-owner changes. Physical iOS system gesture testing is outstanding.
