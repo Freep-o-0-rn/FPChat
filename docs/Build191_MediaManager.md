@@ -9,3 +9,7 @@ Gallery navigation retains the stage/overlay DOM for the same viewer, and rebind
 ## Browser acceptance — 11.12.2026
 
 Tested commit `9c2507022d9a8988d583c473277f450edfd41507`, actual Node/Express/SQLite and Linux Chromium via [GitHub Actions](https://github.com/Freep-o-0-rn/FPChat/actions/runs/48778596215). All nine jobs passed: three catalog sizes and six targeted existing suites (photo zoom, loading, media cache, native scroll, history, header/keyboard). Catalog fixtures of 1000/5000/10000 records returned 948/4748/9498 visible photo/video entries after excluding audio and hidden/deleted messages, in 16/80/159 pages, without duplicates. This was a synthetic metadata/thumbnail workload, not 10000 different video downloads. Full historical browser run separately [here](https://github.com/Freep-o-0-rn/FPChat/actions/runs/48778882056), not yet completed at time of report. Physical mobile/Safari acceptance is pending. No production deployment or main merge.
+
+## Build 191.1
+
+The media grid uses five columns on mobile and desktop. The viewer, pagination, API and gestures are unchanged. The browser test checks computed grid columns at desktop and mobile viewport sizes.

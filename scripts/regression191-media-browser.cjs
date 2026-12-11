@@ -57,6 +57,14 @@ run(async({newClient,errors,temp})=>{
  const requests=[];page.on('request',r=>requests.push(r.url()));
  await page.locator('#roomInfo191').click();
  await page.locator('.fp-media191-tile').first().waitFor();assert.equal(await page.locator('.fp-media191-tile').count(),60);
+ for(const viewport of [{width:1100,height:760},{width:390,height:844},{width:320,height:640}]){
+   await page.setViewportSize(viewport);
+   const layout=await page.locator('.fp-media191-grid').first().evaluate(grid=>({columns:getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length,width:grid.clientWidth,scrollWidth:grid.scrollWidth}));
+   assert.equal(layout.columns,5,JSON.stringify({viewport,layout}));
+   assert(layout.scrollWidth<=layout.width+1,JSON.stringify({viewport,layout}));
+ }
+ await page.setViewportSize({width:1100,height:760});
+ console.log('PASS five media columns on desktop and mobile viewports');
  await page.waitForFunction(()=>[...document.querySelectorAll('.fp-media191-tile img')].some(img=>img.complete&&img.naturalWidth>0));
  assert.equal(requests.filter(x=>x.includes('/blob')).length,0,'grid must not fetch original media');
  assert.equal(requests.filter(x=>x.includes('/messages?')).length,0,'catalog should not scan message history');
