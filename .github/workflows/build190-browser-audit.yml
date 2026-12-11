@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         messages: [1000, 5000, 10000]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +30,7 @@ jobs:
           name: scroll-${{ matrix.messages }}
           path: audit-results/
   browser-regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
