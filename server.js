@@ -702,7 +702,13 @@ app.put('/api/rooms/:publicId/view-state', (req, res) => {
   const atBottom = req.body?.atBottom === true || req.body?.at_bottom === 1 ? 1 : 0;
   const positionVersion=Number(req.body?.positionVersion??0),positionWriter=String(req.body?.positionWriter||'');
   if(!Number.isSafeInteger(positionVersion)||positionVersion<0||positionWriter.length>64||(positionVersion>0&&!/^[a-zA-Z0-9-]{1,64}$/.test(positionWriter)))return res.status(400).json({ok:false,error:'invalid position revision'});
-  if(positionVersion>0&&!atBottom&&!anchorMessageId)return res.status(409).json({ok:false,error:'position anchor unavailable'});
+  if(positionVersion>0&&!atBottom&&!anchorMessageId){
+    const wanted=Number(req.body?.anchorMessageId);
+    if(!Number.isSafeInteger(wanted)||wanted<=0)return res.status(400).json({ok:false,error:'invalid position anchor'});
+    const next=q.listMessagesAfter.all(room.id,wanted,1)[0];const prev=next?null:q.listMessagesBefore.all(room.id,wanted,1)[0];
+    anchorMessageId=Number(next?.id||prev?.id)||null;
+    if(!anchorMessageId)return res.status(409).json({ok:false,error:'position anchor unavailable'});
+  }
   const result=q.upsertViewState.run(room.id,safeDeviceId,atBottom?null:anchorMessageId,anchorOffsetPx,atBottom,positionVersion,positionWriter);
   return res.json({ok:true,applied:Boolean(result.changes),viewState:normalizeViewState(q.findViewStateByRoomDevice.get(room.id,safeDeviceId)),...roomStatePayload(room)});
 });

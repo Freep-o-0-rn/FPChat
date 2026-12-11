@@ -265,13 +265,15 @@
     if(anchor&&findMessageElement(anchor))return findMessageElement(anchor);
     const view=captureRoomView170(),task=transaction(history,view);
     const liveVersion=history.liveVersion174||0;
+    const scrollTicket=scrollCoordinator.positionState?.ticket();
+    const validJump=()=>task.current()&&scrollCoordinator.positionState?.ticket()===scrollTicket;
     try{
       const data=await around(view,anchor,task.signal);jumps++;
-      if(!task.current())return null;
+      if(!validJump())return null;
       if(anchor&&!data.messages.some(m=>Number(m.id)===anchor))return null;
       ingestReactionPage188(view,data,data.messages);
-      const scratch=await render(view,data.messages,history.deviceId,task.current);
-      if(!task.current()){nodes(scratch).forEach(dispose);return null;}
+      const scratch=await render(view,data.messages,history.deviceId,validJump);
+      if(!validJump()){nodes(scratch).forEach(dispose);return null;}
       reconcileBeforeMount(view,scratch,history.deviceId);
       const total=unread(box)+history.unloadedUnreadCount;
       const latest=Number(data.messages.at(-1)?.id)||0;

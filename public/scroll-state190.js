@@ -13,7 +13,7 @@ function valid(p){return !!p&&(p.atBottom===true||Number.isSafeInteger(p.anchorM
 function choose(local,remote){return valid(local)&&(!valid(remote)||compare(local,remote)>=0)?local:valid(remote)?remote:null;}
 function create(owner,deps){
   const {storage,request,now=Date.now,delay=setTimeout,cancel=clearTimeout,writer,rows,isCurrent,isBottom}=deps;
-  let active=null,clock=0;
+  let active=null,clock=0,epoch=0;
   const memory=new Map(),pending=new Map(),timers=new Map(),inFlight=new Map();
   const key=(room,device)=>'fpchat:scroll190:'+encodeURIComponent(room)+':'+encodeURIComponent(device);
   function read(k){let disk=null;try{disk=JSON.parse(storage.getItem(k)||'null');}catch{}return choose(memory.get(k),disk);}
@@ -38,9 +38,11 @@ function create(owner,deps){
   function snapshots(box){
     const rect=box.getBoundingClientRect();
     const all=rows(box).filter(n=>Number.isSafeInteger(Number(n.dataset.messageId))&&Number(n.dataset.messageId)>0);
-    let first=all.findIndex(n=>n.getBoundingClientRect().bottom>rect.top);
-    if(first<0)first=Math.max(0,all.length-1);
-    return all.slice(Math.max(0,first-1),first+4).map((n,i)=>({id:Number(n.dataset.messageId),offset:n.getBoundingClientRect().top-rect.top,primary:i===(first>0?1:0)})).sort((a,b)=>Number(b.primary)-Number(a.primary));
+    let lo=0,hi=all.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(all[mid].getBoundingClientRect().bottom>rect.top)hi=mid;else lo=mid+1;}
+    const first=Math.min(lo,Math.max(0,all.length-1));
+    const candidates=[...all.slice(first,first+4),...all.slice(Math.max(0,first-1),first)];
+    return candidates.map(n=>({id:Number(n.dataset.messageId),offset:n.getBoundingClientRect().top-rect.top}));
   }
   function capture(a){a.anchors=snapshots(a.box);a.top=a.box.scrollTop;return a;}
   function position(a){if(a.mode==='FOLLOW_BOTTOM'&&isBottom(a.box))return {atBottom:true,anchorMessageId:null,anchorOffsetPx:0};const x=a.anchors[0];return x?{atBottom:false,anchorMessageId:x.id,anchorOffsetPx:Math.round(x.offset)}:null;}
@@ -59,11 +61,11 @@ function create(owner,deps){
   function settle(a){
     stopSettle(a);
     if(a.pressed)return;
-    a.settle=delay(()=>{if(active!==a||a.pressed)return;a.settle=null;a.interacting=false;a.navigation=false;capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';commit(a);},180);
+    a.settle=delay(()=>{if(active!==a||a.pressed)return;a.settle=null;a.interacting=false;a.navigation=false;if(a.dirty){capture(a);a.mode=isBottom(a.box)?'FOLLOW_BOTTOM':'READ_HISTORY';commit(a);}else compensate(a);},180);
   }
   function userStart(a,pressed=false){
     if(active!==a||!isCurrent(a.box,a.room))return;
-    if(a.navigation){a.navigation=false;owner.write(a.box,a.box.scrollTop,'auto');}
+    if(a.navigation){a.navigation=false;epoch++;owner.write(a.box,a.box.scrollTop,'auto');}
     a.interacting=true;a.pressed=pressed||a.pressed;a.expected=null;stopSettle(a);if(!a.pressed)settle(a);
   }
   function userEnd(a){if(active!==a)return;a.pressed=false;if(a.interacting)settle(a);}
@@ -96,11 +98,11 @@ function create(owner,deps){
     const passive={passive:true,capture:true};
     listen(box,'wheel',()=>userStart(a),passive);
     listen(box,'pointerdown',e=>{if(e.pointerType==='mouse'&&e.target===box)userStart(a,true);},passive);
-    listen(box,'touchstart',()=>userStart(a,true),passive);
+    listen(box,'touchstart',e=>{if(e.touches.length===1)userStart(a,true);},passive);
     listen(box,'touchend',e=>{if(!e.touches.length)userEnd(a);},passive);
     listen(box,'touchcancel',()=>userEnd(a),passive);
-    listen(deps.eventRoot,'pointerup',()=>userEnd(a),passive);
-    listen(deps.eventRoot,'pointercancel',()=>userEnd(a),passive);
+    listen(deps.eventRoot,'pointerup',e=>{if(e.pointerType==='mouse')userEnd(a);},passive);
+    listen(deps.eventRoot,'pointercancel',e=>{if(e.pointerType==='mouse')userEnd(a);},passive);
     listen(deps.eventRoot,'keydown',e=>{
       if(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey)return;
       const t=e.target;if(t?.closest?.('input,textarea,button,select,[contenteditable],dialog'))return;
@@ -117,10 +119,10 @@ function create(owner,deps){
     a.clean.push(()=>{ro?.disconnect();mo?.disconnect();observed.clear();});
   }
   function flush(keepalive=false){const a=active;if(!a)return;if(a.dirty)commit(a);void sync(a.key,keepalive);}
-  function detach(){const a=active;if(!a)return;flush(true);stopSettle(a);a.clean.forEach(fn=>fn());active=null;}
-  function navigate(box){const a=active;if(!a||a.box!==box)return;stopSettle(a);a.interacting=false;a.pressed=false;a.navigation=true;a.expected=null;a.dirty=false;}
-  function finishNavigation(box){const a=active;if(!a||a.box!==box||!a.navigation)return;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;settle(a);}
-  return {select,attach,detach,flush,retry,afterWrite,navigate,finishNavigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
+  function detach(){const a=active;if(!a)return;flush(true);stopSettle(a);a.clean.forEach(fn=>fn());active=null;epoch++;}
+  function navigate(box){const a=active;if(!a||a.box!==box)return null;stopSettle(a);a.interacting=false;a.pressed=false;a.navigation=true;a.expected=null;a.dirty=false;return ++epoch;}
+  function finishNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||!a.navigation||ticket!==epoch)return;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;settle(a);}
+  return {select,attach,detach,flush,retry,afterWrite,navigate,finishNavigation,ticket:()=>epoch,navigation:()=>!!active?.navigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
 }
 const api={create,compare,choose};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.FPScrollState190=Object.freeze(api);

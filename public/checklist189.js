@@ -166,7 +166,7 @@
           // room changes before the local renderer sees the message.
           if(creationDraft===draft)creationDraft=null;
           close('sent');
-          if(current(ctx))await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false}).catch(()=>{});
+          if(current(ctx)){await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false}).catch(()=>{});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}
         }catch(e){if(current(ctx)&&creationDraft===draft)err.textContent=e.message||'Ошибка отправки';}
         finally{
           draft.busy=false;

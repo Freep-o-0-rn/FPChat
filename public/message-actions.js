@@ -176,6 +176,7 @@
     el.remove();
     if (typeof rebuildDateSeparators === 'function') rebuildDateSeparators(box);
 
+    if(window.FPScroll173?.positionState){window.FPScroll173.positionState.refresh();return;}
     if (wasAtBottom) {
       window.FPScroll173?.requestBottom(box);
     } else if (wasAbove) {
