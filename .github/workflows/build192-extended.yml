@@ -1,0 +1,44 @@
+name: Build 192 extended scroll and browser regression
+on:
+  push:
+    branches: [audit/navigation-192]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  legacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [regression173-browser, regression178-keyboard-orientation-browser, regression178-prepend-user-scroll-browser, regression178-scroll-writer-browser, regression178-unread-restore-bottom-browser, regression184-reply-swipe-browser, regression186-maintenance-browser, regression186-startup-browser, regression186-storage-preload-browser, regression1892-checklist-draft, regression190-scroll-state]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: timeout 240s node scripts/${{ matrix.script }}.cjs
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [1000, 5000, 10000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/regression190-browser-audit.cjs
+        env:
+          FP190_MESSAGES: ${{ matrix.count }}
