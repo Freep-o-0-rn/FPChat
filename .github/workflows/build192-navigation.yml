@@ -40,3 +40,7 @@ jobs:
       - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
       - run: npx playwright install --with-deps chromium
       - run: node scripts/${{ matrix.script }}.cjs
+      - if: matrix.script == 'regression192-navigation-browser'
+        run: node scripts/regression192-navigation-browser.cjs
+        env:
+          FP192_BACK_MODE: system

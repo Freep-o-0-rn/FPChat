@@ -40,7 +40,7 @@ run(async({newClient,errors})=>{
    const animated=[...document.querySelectorAll('*')].some(n=>n.style.translate&&n.style.translate!=='none'&&n.style.translate!=='0px 0');
    return {start,move,end:touch192(el,end,12+dx,400+dy),animated};
  },{selector,dx,dy,end});
- async function back(id,selector,after=null,{system=false,visual=true}={}){
+ async function back(id,selector,after=null,{system=process.env.FP192_BACK_MODE==='system',visual=true}={}){
   await route(id);const before=await save();
   if(system)await page.evaluate(()=>history.back());
   else{const result=await gesture(selector);assert(result.start&&result.move&&result.end,JSON.stringify({id,result}));if(visual)assert(result.animated,id+' missing drag animation');}
@@ -89,12 +89,12 @@ run(async({newClient,errors})=>{
  await attach();await back('checklist','dialog.fp-checklist-dialog189');
  await attach();await page.getByRole('button',{name:'Чек-лист',exact:true}).click();
  const d=page.locator('dialog.fp-checklist-dialog189[open]');
- await d.getByRole('textbox',{name:'Название',exact:true}).fill('Draft retained 192');
+ await d.getByRole('textbox',{name:'Название списка',exact:true}).fill('Draft retained 192');
  await d.getByRole('textbox',{name:'Пункт списка'}).first().fill('Keep this item');
  await back('checklist','dialog.fp-checklist-dialog189');
  await page.locator('.fp-checklist-dock189').waitFor();
  await page.getByRole('button',{name:'Развернуть',exact:true}).click();
- await d.waitFor();assert.equal(await d.getByRole('textbox',{name:'Название',exact:true}).inputValue(),'Draft retained 192');
+ await d.waitFor();assert.equal(await d.getByRole('textbox',{name:'Название списка',exact:true}).inputValue(),'Draft retained 192');
  assert.equal(await d.getByRole('textbox',{name:'Пункт списка'}).first().inputValue(),'Keep this item');
  await back('checklist','dialog.fp-checklist-dialog189',null,{system:true});
  console.log('PASS 192 checklist draft preserved across swipe and system Back');
@@ -108,8 +108,8 @@ run(async({newClient,errors})=>{
  const checkRow=page.locator('#messages .bubble-wrap.msg[data-message-id="'+checkId+'"]');
  await checkRow.locator('.fp-checklist-item189').first().waitFor();
  await checkRow.locator('.fp-checklist-edit-toggle189').evaluate(n=>n.click());
- await checkRow.getByRole('button',{name:'Редактировать',exact:true}).first().evaluate(n=>n.click()).catch(async()=>{await checkRow.locator('button[title="Редактировать"]').first().evaluate(n=>n.click());});
- await d.waitFor();await d.getByRole('textbox',{name:'Текст пункта'}).fill('Unsaved change');
+ await checkRow.locator('button[title="Редактировать"]').first().evaluate(n=>n.click());
+ await d.waitFor();await d.locator('input[placeholder="Текст пункта"]').fill('Unsaved change');
  await back('checklist','dialog.fp-checklist-dialog189');
  assert.match(await checkRow.innerText(),/Existing item/);assert(!((await checkRow.innerText()).includes('Unsaved change')));
  // Profile through its real UI owner, with a synthetic profile DTO (no external user).

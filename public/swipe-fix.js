@@ -334,6 +334,8 @@
       return;
     }
 
+    // Non-edge touch (including normal history scrolling) must not scan UI roots.
+    if(event.touches[0].clientX>EDGE_PX)return;
     const route=resolve192();
     if(route){
       const touch=event.touches[0],manager=gestureManager();
