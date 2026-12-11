@@ -129,6 +129,7 @@ run(async ({newClient, temp, root, errors}) => {
   await page.waitForFunction(()=>FPRuntime169.loading.report().records.some(r=>r.error?.stage==='element'));
   pass('real chat thumbnails record element readiness and invalid-image errors');
 
+  await page.route('**/api/rooms/*/media-library?*',route=>route.fulfill({json:{ok:true,items:['prev','current','next'].map((id,i)=>({id:i+1,message_id:186,file_order:i,public_id:'audit186-gallery-'+id,media_kind:'image',mime_type:'image/webp'})),hasOlder:false,hasNewer:false}}));
   await page.evaluate(()=>{
     FPRuntime169.loading.reset();
     openMediaViewer(['prev','current','next'].map(id=>({public_id:'audit186-gallery-'+id,media_kind:'image',mime_type:'image/webp'})),1);
@@ -142,10 +143,11 @@ run(async ({newClient, temp, root, errors}) => {
   assert.ok(list.filter(r=>r.kind==='media').every(r=>Number.isSafeInteger(r.parent)));
   await page.locator('.media-viewer-close').click();
   await page.evaluate(()=>openMediaViewer(['prev','current','next'].map(id=>({public_id:'audit186-gallery-'+id,media_kind:'image',mime_type:'image/webp'})),1));
-  await page.waitForFunction(()=>FPRuntime169.loading.report().records.some(r=>r.cache==='ram-hit'&&r.consumer==='gallery-current'&&r.status==='ok'));
-  assert.equal(hits.get('audit186-gallery-current'),1);
+  await page.waitForFunction(()=>document.querySelector('[data-slot="current"] img')?.complete);
+  assert.equal(hits.get('audit186-gallery-current'),1,'reopening should reuse encrypted cache, not a retained decrypted URL');
   await page.locator('.media-viewer-close').click();
-  pass('gallery current/neighbor, history scan and RAM reuse are separate observations');
+  await page.unroute('**/api/rooms/*/media-library?*');
+  pass('gallery current/neighbor, catalog query and encrypted cache reuse are separate observations');
 
   const unmountedTrace=await page.evaluate(async()=>{
     const node=document.createElement('div');node.className='bubble-wrap msg';

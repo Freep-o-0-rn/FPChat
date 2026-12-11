@@ -100,10 +100,11 @@
     const trace=window.FPRuntime169?.loading?.begin('gallery-history');
     try{
       const data=await FPMediaManager177.libraryPage(v.fpRoomId,{around:v.fpOrigin,limit:60},v.fpController.signal);
-      if(!live191(v))return;
+      if(!live191(v)){window.FPRuntime169?.loading?.finish(trace,'cancelled');return;}
+      window.FPRuntime169?.loading?.step(trace,'history-page');
       const key=String(v.messageMedia[v.index]?.public_id||'');
       const index=data.items.findIndex(i=>String(i.public_id)===key);
-      if(index<0)return;
+      if(index<0){window.FPRuntime169?.loading?.finish(trace,'cancelled');return;}
       v.messageMedia=data.items;v.index=index;v.fpOlder=data.hasOlder;v.fpNewer=data.hasNewer;
       renderMediaViewer134();
       window.FPRuntime169?.loading?.finish(trace);
@@ -221,7 +222,10 @@
     interaction.overlay = overlay;
     const currentItem=stateNow.messageMedia[stateNow.index];
     overlay.querySelector('.fp-gallery134-counter').textContent=(stateNow.fpOlder?'… ':'')+(stateNow.index+1)+' / '+stateNow.messageMedia.length+(stateNow.fpNewer?' …':'');
-    overlay.querySelector('.fp-gallery191-info').textContent=[currentItem.sender_name,currentItem.created_at?formatMessageTime(currentItem.created_at):''].filter(Boolean).join(' · ');
+    const info=overlay.querySelector('.fp-gallery191-info');
+    const infoKey=String(currentItem.public_id);
+    info.textContent=[currentItem.sender_name,currentItem.created_at?new Date(currentItem.created_at.includes('T')?currentItem.created_at:currentItem.created_at.replace(' ','T')+'Z').toLocaleString('ru-RU'):''].filter(Boolean).join(' · ');
+    if(currentItem.iv&&currentItem.ciphertext)void decryptText(currentItem.iv,currentItem.ciphertext,state.key).then(caption=>{if(live191(stateNow)&&info.isConnected&&String(stateNow.messageMedia[stateNow.index]?.public_id)===infoKey&&caption){const line=document.createElement('div');line.className='fp-gallery191-caption';line.textContent=caption;info.append(line);}}).catch(()=>{});
     overlay.querySelector('[data-action="jump"]').disabled=!Number(currentItem.message_id||currentItem.__fpMessageId);
     overlay.querySelector('[data-action="jump"]').onclick=()=>{const id=Number(currentItem.message_id||currentItem.__fpMessageId);if(!id)return;closeGallery();window.FPRoomMedia191?.close();void findAndFocusReplyMessage(id);};
     overlay.querySelector('[data-action="download"]').onclick=()=>download191(stateNow);
@@ -251,6 +255,7 @@
     };
     if(!sameOverlay)overlay.addEventListener('click', (event) => {
       if (Date.now() < suppressClickUntil) return;
+      if(event.target?.matches?.('[data-slot="current"] img')){overlay.classList.toggle('fp-gallery191-hide');return;}
       if (event.target === overlay || event.target === stage || event.target.classList?.contains('fp-gallery134-slide') || event.target.classList?.contains('media-viewer-content')) {
         closeGallery();
       }
@@ -648,6 +653,11 @@
     g.lease?.release();
     if (z.image) z.image.style.willChange = '';
     if (g.moved || g.multi) { suppressClickUntil = Date.now() + 420; event.stopPropagation(); }
+    if(!g.multi&&!g.moved&&z.ready&&event.pointerType==='touch'){
+      const t=Date.now(),last=z.tap191;
+      if(last&&t-last.at<320&&Math.hypot(event.clientX-last.x,event.clientY-last.y)<36){z.tap191=null;z.scale=z.scale>1?1:2;z.x=0;z.y=0;clampPhoto185(z);queuePhoto185(z);suppressClickUntil=t+420;}
+      else z.tap191={at:t,x:event.clientX,y:event.clientY};
+    }
     if (g.multi || g.mode !== 'swipe' || g.axis === 'pending') {
       resetHorizontalVisual(g.overlay, true);
       resetVerticalVisual(g.overlay, true);

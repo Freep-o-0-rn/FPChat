@@ -50,11 +50,11 @@ run(async ({newClient, errors}) => {
   // Background voice/history reads may share this route. Release all held
   // replies together; a later request must not overwrite the gallery resolver.
   const hydrationGate = new Promise(resolve => {completeHydration = resolve;});
-  await page.route('**/api/rooms/*/messages?*', async route => {
+  await page.route('**/api/rooms/*/media-library?*', async route => {
     hydrationRequested = true;
     await hydrationGate;
     const items = await page.evaluate(()=>[{public_id:'zoom185-prefix',media_kind:'image',mime_type:'image/svg+xml'},...zoom185.items]);
-    await route.fulfill({json:{messages:[{id:185,media:items}],hasMore:false,nextCursor:null}});
+    await route.fulfill({json:{ok:true,items:items.map((item,i)=>({...item,id:i+1,message_id:185,file_order:i})),hasOlder:false,hasNewer:false}});
   });
   await page.evaluate(()=>openMediaViewer(zoom185.items,0));
   await page.waitForFunction(()=>document.querySelector('[data-slot="current"] img')?.style.transform.includes('scale(1)'));
@@ -79,7 +79,7 @@ run(async ({newClient, errors}) => {
   assert.ok(hydrationRequested,'gallery hydration was not requested');
   completeHydration();
   await page.waitForFunction(()=>mediaViewerState.messageMedia.length===4);
-  await page.unroute('**/api/rooms/*/messages?*');
+  await page.unroute('**/api/rooms/*/media-library?*');
   assert.equal(await page.evaluate(()=>zoom185.node===document.querySelector('[data-slot="current"] img')),true);
   await pointer('pointermove',1,80,430);
   await pointer('pointermove',2,280,430);

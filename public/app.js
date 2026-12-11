@@ -212,16 +212,6 @@ class FPMediaManager177Class {
     return true;
   }
 
-  async libraryPage(roomId,options={},signal){
-    const deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
-    if(!deviceId)throw Error('Room access unavailable');
-    const query=new URLSearchParams({deviceId,...options});
-    const r=await fetch('/api/rooms/'+encodeURIComponent(roomId)+'/media-library?'+query,{cache:'no-store',signal});
-    const data=await r.json().catch(()=>null);
-    if(!r.ok||!data?.ok||!Array.isArray(data.items))throw Error('Media library '+r.status);
-    return data;
-  }
-
   currentViewer() {
     return this.#activeViewer;
   }
@@ -241,6 +231,16 @@ class FPMediaManager177Class {
     const cleanup = this.#viewerCleanups.get(viewer);
     this.#viewerCleanups.delete(viewer);
     try { cleanup?.(); } catch (error) { console.error('Viewer cleanup failed', error); }
+  }
+
+  async libraryPage(roomId,options={},signal){
+    const deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
+    if(!deviceId)throw Error('Room access unavailable');
+    const query=new URLSearchParams({deviceId,...options});
+    const r=await fetch('/api/rooms/'+encodeURIComponent(roomId)+'/media-library?'+query,{cache:'no-store',signal});
+    const data=await r.json().catch(()=>null);
+    if(!r.ok||!data?.ok||!Array.isArray(data.items))throw Error('Media library '+r.status);
+    return data;
   }
 
   current() {

@@ -6,7 +6,7 @@ const el=(tag,cls='',text='')=>{const n=document.createElement(tag);if(cls)n.cla
 const button=(label,fn)=>{const b=el('button','',label);b.type='button';b.onclick=fn;return b;};
 function live(a){return active===a&&isRoomViewCurrent170(a.view)&&!a.controller.signal.aborted;}
 function clearPage(a){a.pageController?.abort();a.observer?.disconnect();for(const u of a.urls)URL.revokeObjectURL(u);a.urls.clear();a.content.replaceChildren();}
-function close(){const a=active;if(!a)return;active=null;a.controller.abort();clearPage(a);a.release?.();a.root.remove();a.trigger?.focus({preventScroll:true});}
+function close(){const a=active;if(!a)return;active=null;clearTimeout(a.refreshTimer);a.controller.abort();clearPage(a);a.release?.();a.root.remove();a.trigger?.focus({preventScroll:true});}
 async function thumb(a,item,img,signal){
  try{const deviceId=STORAGE.get(STORAGE.roomState(a.room))?.deviceId,key=await getRoomKey(a.room);
  const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/thumb?deviceId='+encodeURIComponent(deviceId),'image/webp',key,{signal,fpConsumer186:'library-thumb'});
@@ -15,9 +15,9 @@ async function thumb(a,item,img,signal){
  }catch{if(live(a)&&!signal.aborted&&img.isConnected)img.alt='Нет превью';}
 }
 function jump(a,id){if(!live(a))return;close();void findAndFocusReplyMessage(Number(id));}
-async function load(a,cursor=null){
+async function load(a,cursor=null,preserve=false){
  if(!live(a))return;
- clearPage(a);const pc=new AbortController();a.pageController=pc;const signal=pc.signal;
+ const savedTop=preserve?a.content.scrollTop:0;clearPage(a);const pc=new AbortController();a.pageController=pc;const signal=pc.signal;
  a.cursor=cursor;a.next=null;a.content.append(el('div','fp-media191-status','Загрузка…'));a.prev.disabled=true;a.more.disabled=true;
  try{
  const data=await FPMediaManager177.libraryPage(a.room,{kind:a.kind,limit:60,...(cursor?{cursor}: {})},signal);
@@ -50,7 +50,7 @@ async function load(a,cursor=null){
    const items=new Map(pending);a.observer=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;a.observer?.unobserve(entry.target);const item=items.get(entry.target);if(item)void thumb(a,item,entry.target,signal);}}, {root:a.content,rootMargin:'180px'});
    for(const [img] of pending)a.observer.observe(img);
  }
- a.content.scrollTop=0;
+ a.content.scrollTop=savedTop;
  }catch(e){if(!live(a)||signal.aborted)return;a.content.replaceChildren(el('div','fp-media191-status','Не удалось загрузить медиатеку'),button('Повторить',()=>void load(a,cursor)));a.prev.disabled=!a.stack.length;}
 }
 function open(room){
@@ -62,7 +62,7 @@ function open(room){
  const a={room,view,root,content,kind:'media',cursor:null,next:null,stack:[],urls:new Set(),controller:new AbortController(),trigger:document.getElementById('roomInfo191'),pageLabel:label,release:null};
  a.prev=button('‹ Новее',()=>{if(a.stack.length)void load(a,a.stack.pop());});
  a.more=button('Старее ›',()=>{if(a.next){a.stack.push(a.cursor);void load(a,a.next);}});
- footer.append(a.prev,label,a.more);root.append(head,info,tabs,content,footer);
+ footer.append(a.prev,label,a.more);const panel=el('div','fp-media191-panel');panel.append(head,info,tabs,content,footer);root.append(panel);root.onclick=e=>{if(e.target===root)close();};
  for(const [kind,name] of [['media','Медиа'],['image','Фото'],['video','Видео'],['audio','Голосовые'],['checklist','Списки']]){
   const b=button(name,()=>{if(!live(a)||a.kind===kind)return;a.kind=kind;a.stack=[];for(const x of tabs.children)x.setAttribute('aria-selected',String(x===b));void load(a);});b.setAttribute('role','tab');b.setAttribute('aria-selected',String(kind===a.kind));tabs.append(b);
  }
@@ -74,8 +74,8 @@ function invalidate(room,id){
  window.dispatchEvent(new CustomEvent('fpchat:media-invalidated191',{detail:{roomId:String(room),messageId:id||null}}));
  const a=active;if(!a||String(room)!==String(a.room))return;
  if(a.refreshTimer)clearTimeout(a.refreshTimer);
- a.refreshTimer=setTimeout(()=>{if(live(a))void load(a,a.cursor);},180);
+ a.refreshTimer=setTimeout(()=>{if(live(a))void load(a,a.cursor,true);},180);
 }
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.querySelector('.media-viewer-overlay')){e.preventDefault();close();}},true);
-window.FPRoomMedia191=Object.freeze({open,close,invalidate});
+window.FPRoomMedia191=Object.freeze({open,close,invalidate,isOpen:()=>!!active});
 })();

@@ -49,8 +49,8 @@ function installMediaLibrary191({app,db,q}){
      if(kind!=='media'||req.query.cursor)return res.status(400).json({ok:false,error:'invalid around'});
      const center=source.get(room.id,room.id,device,String(req.query.around).slice(0,128));
      if(!center)return res.status(404).json({ok:false,error:'media not found'});
-     const half=Math.max(1,Math.floor((limit-1)/2)),key=parseCursor(cursor(center));
-     const older=read(room.id,device,kind,'older',key,half),newer=read(room.id,device,kind,'newer',key,half);
+     const half=Math.floor((limit-1)/2),key=parseCursor(cursor(center));
+     const older=read(room.id,device,kind,'older',key,half),newer=read(room.id,device,kind,'newer',key,limit-1-half);
      const rows=[...older.rows.reverse(),center,...newer.rows];
      return res.json({ok:true,items:rows.map(mediaDto),hasOlder:older.hasMore,hasNewer:newer.hasMore,olderCursor:cursor(rows[0]),newerCursor:cursor(rows.at(-1))});
    }
