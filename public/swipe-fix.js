@@ -12,6 +12,7 @@
   const CHAT_BACK_THRESHOLD_PX = 80;
   const DRAWER_THRESHOLD_PX = 70;
   const SETTINGS_BACK_THRESHOLD_PX = 70;
+  const MEDIA_BACK_THRESHOLD_PX = 70;
   let swipe = null;
 
   const isMobile = () => window.matchMedia("(max-width: 900px)").matches;
@@ -233,6 +234,18 @@
       return;
     }
 
+    // A room media overlay is a child of the current conversation. Admit it
+    // before the generic button exclusion (every thumbnail is a button).
+    const mediaRoot = event.target?.closest?.('.fp-room-media191');
+    if (mediaRoot && window.FPRoomMedia191?.isOpen()) {
+      const touch=event.touches[0],manager=gestureManager();
+      if(touch.clientX>EDGE_PX||editableTarget(event.target)||(manager&&!manager.canNavigate('room-media',event.target,event)))return;
+      swipe={mode:'room-media',mediaRoot,startX:touch.clientX,startY:touch.clientY,dx:0,dy:0,axis:'pending',owned:false,canceled:false};
+      resetLegacyDrawerSwipe();
+      // WebKit may commit native history navigation before touchmove.
+      if(event.cancelable)event.preventDefault();
+      return;
+    }
     if (drawerIsOpen()) return;
 
     const modernSettings = modernSettingsRoot();
@@ -287,6 +300,7 @@
       return;
     }
     if (!swipe || swipe.canceled || event.touches?.length !== 1) return;
+    if(swipe.mode==='room-media'&&(!swipe.mediaRoot.isConnected||!window.FPRoomMedia191?.isOpen())){swipe=null;return;}
 
     const manager = gestureManager();
     if (manager && !manager.canNavigate(swipe.mode, event.target, event)) {
@@ -368,7 +382,7 @@
     event.stopImmediatePropagation();
     resetLegacyDrawerSwipe();
 
-    const threshold = current.mode === "chat"
+    const threshold = current.mode === 'room-media' ? MEDIA_BACK_THRESHOLD_PX : current.mode === "chat"
       ? CHAT_BACK_THRESHOLD_PX
       : current.mode === "settings"
         ? SETTINGS_BACK_THRESHOLD_PX
@@ -379,6 +393,10 @@
       return;
     }
 
+    if(current.mode==='room-media'){
+      if(current.mediaRoot?.isConnected&&window.FPRoomMedia191?.isOpen())window.FPRoomMedia191.close();
+      return;
+    }
     if (current.mode === "chat") {
       if (!chatIsOpen()) return;
       document.activeElement?.blur?.();

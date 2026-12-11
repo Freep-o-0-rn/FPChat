@@ -13,3 +13,7 @@ Tested commit `9c2507022d9a8988d583c473277f450edfd41507`, actual Node/Express/SQ
 ## Build 191.1
 
 The media grid uses five columns on mobile and desktop. The viewer, pagination, API and gestures are unchanged. The browser test checks computed grid columns at desktop and mobile viewport sizes.
+
+## Build 191.2
+
+The existing swipe-fix.js recognizer admits a scoped room-media navigation gesture through FPGesture135. It cancels a left-edge touchstart before native navigation, claims rightward horizontal motion, and closes only the room media panel on completion. The chat DOM, room context and scroll owner remain intact. Viewer gestures retain priority. Existing popstate handling is the system Back fallback. Chromium synthetic touch tests verify the application path, not native iOS history behavior.

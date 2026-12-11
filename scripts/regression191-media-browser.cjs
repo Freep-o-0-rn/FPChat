@@ -84,4 +84,40 @@ run(async({newClient,errors,temp})=>{
  await page.locator('.fp-media191-head button').click();assert.equal(await page.locator('.fp-room-media191').count(),0);
  assert(Math.abs(await page.evaluate(()=>document.getElementById('messages').scrollTop)-pos)<=2);
  assert.deepEqual(errors,[]);console.log('PASS viewer close, encrypted checklist title, preserved chat position and no browser errors');
+ await page.setViewportSize({width:390,height:844});
+ await page.waitForTimeout(350);
+ await page.evaluate(()=>{
+   window.mediaBackFixture191={box:document.getElementById('messages'),room:state.roomId,top:document.getElementById('messages').scrollTop,nav:performance.timeOrigin};
+   window.mediaTouch191=(target,type,x,y)=>{
+     const touch={identifier:191,target,clientX:x,clientY:y};
+     const e=new Event(type,{bubbles:true,cancelable:true});
+     Object.defineProperties(e,{touches:{value:type==='touchend'||type==='touchcancel'?[]:[touch]},changedTouches:{value:[touch]}});
+     target.dispatchEvent(e);return e.defaultPrevented;
+   };
+ });
+ const openLibrary=async()=>{await page.evaluate(()=>FPRoomMedia191.open(state.roomId));await page.locator('.fp-media191-tile').first().waitFor();};
+ await openLibrary();
+ const partial=await page.evaluate(()=>{
+   const tile=document.querySelector('.fp-media191-tile');
+   return [mediaTouch191(tile,'touchstart',12,400),mediaTouch191(tile,'touchmove',36,402),mediaTouch191(tile,'touchend',36,402)];
+ });
+ assert.equal(partial[0],true,'edge touchstart must prevent native Back');assert.equal(await page.locator('.fp-room-media191').count(),1,'short swipe must not close panel');
+ const vertical=await page.evaluate(()=>{
+   const tile=document.querySelector('.fp-media191-tile');
+   return [mediaTouch191(tile,'touchstart',180,500),mediaTouch191(tile,'touchmove',183,420),mediaTouch191(tile,'touchend',183,420)];
+ });
+ assert.deepEqual(vertical,[false,false,false],'normal vertical scroll must not be prevented');
+ await page.evaluate(()=>{const tile=document.querySelector('.fp-media191-tile');mediaTouch191(tile,'touchstart',12,400);mediaTouch191(tile,'touchmove',110,402);mediaTouch191(tile,'touchcancel',110,402);});
+ assert.equal(await page.locator('.fp-room-media191').count(),1,'cancelled swipe must not close panel');
+ const full=await page.evaluate(()=>{const tile=document.querySelector('.fp-media191-tile');return [mediaTouch191(tile,'touchstart',12,400),mediaTouch191(tile,'touchmove',122,402),mediaTouch191(tile,'touchend',122,402)];});
+ assert.deepEqual(full,[true,true,true]);
+ await page.locator('.fp-room-media191').waitFor({state:'detached'});
+ const unchanged=await page.evaluate(()=>({sameBox:mediaBackFixture191.box===document.getElementById('messages'),sameRoom:mediaBackFixture191.room===state.roomId,drift:Math.abs(mediaBackFixture191.top-document.getElementById('messages').scrollTop),sameDocument:mediaBackFixture191.nav===performance.timeOrigin}));
+ assert(unchanged.sameBox&&unchanged.sameRoom&&unchanged.sameDocument&&unchanged.drift<=2,JSON.stringify(unchanged));
+ await openLibrary();
+ await page.evaluate(()=>history.back());
+ await page.locator('.fp-room-media191').waitFor({state:'detached'});
+ assert(await page.evaluate(()=>mediaBackFixture191.box===document.getElementById('messages')&&mediaBackFixture191.nav===performance.timeOrigin));
+ assert.deepEqual(errors,[]);
+ console.log('PASS room media edge-back, short and cancelled gestures, vertical scrolling and browser Back preserve original chat',JSON.stringify(unchanged));
 }).catch(e=>{console.error(e);process.exitCode=1;});

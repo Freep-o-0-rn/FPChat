@@ -1,5 +1,5 @@
 .fp-room-title191{border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis}.fp-room-title191:hover{text-decoration:underline}
-.fp-room-media191{position:fixed;inset:0;z-index:1250;display:flex;flex-direction:column;background:#f5f7fa;color:#182330;overscroll-behavior:contain;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.fp-room-media191{position:fixed;inset:0;z-index:1250;display:flex;flex-direction:column;background:#f5f7fa;color:#182330;overscroll-behavior:contain;overscroll-behavior-x:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
 :root[data-theme=dark] .fp-room-media191{background:#131e29;color:#e8eff8}
 .fp-room-media191 button,.fp-gallery191-tools button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:10px;min-height:36px}
 .fp-media191-head,.fp-media191-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid #8995a433}
