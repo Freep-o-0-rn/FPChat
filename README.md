@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="Build" src="https://img.shields.io/badge/scroll-Build%20190.1-7b2cff?style=flat-square">
+  <img alt="Build" src="https://img.shields.io/badge/media-Build%20191-7b2cff?style=flat-square">
   <img alt="Stable" src="https://img.shields.io/badge/main-Build%20188.9-2ea44f?style=flat-square">
   <img alt="Node.js" src="https://img.shields.io/badge/Node.js-22.x-339933?style=flat-square&logo=nodedotjs&logoColor=white">
   <img alt="PWA" src="https://img.shields.io/badge/PWA-ready-5A0FC8?style=flat-square">
@@ -41,7 +41,7 @@ FPChat активно развивается. Проект уже прошёл �
 
 > [!NOTE]
 > Основная ветка `main` — **Build 188.9**.  
-> Экспериментальная ветка [`feature/scroll-stability-190.1`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/scroll-stability-190.1) — **Build 190.1**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
+> Экспериментальная ветка [`feature/media-manager-191`](https://github.com/Freep-o-0-rn/FPChat/tree/feature/media-manager-191) — **Build 191**. Содержит чек-листы серии 189 и новую стабилизацию прокрутки. Полная браузерная и мобильная приёмка ещё не проведена.
 
 ---
 
@@ -68,6 +68,13 @@ FPChat активно развивается. Проект уже прошёл �
 | 📚 | **Длинная история** | Lazy/anchor loading и ограниченное окно DOM |
 
 ---
+
+## Build 191 — Media Manager
+
+- Нажатие на название комнаты открывает медиатеку с фото, видео, голосовыми и чек-листами.
+- Выборка медиа напрямую из SQLite; 60 элементов на страницу, курсоры по порядку сообщения/альбома, окно галереи до 180 элементов.
+- Голосовые и списки ведут к исходному сообщению. Галерея использует существующий транспорт и менеджер, соседние видео не загружаются целиком.
+- [Архитектура и ограничения](./docs/Build191_MediaManager.md).
 
 ## Build 190.1 — Scroll Stability
 
@@ -210,7 +217,7 @@ FPChat использует **клиентское шифрование сооб
 git clone https://github.com/Freep-o-0-rn/FPChat.git
 cd FPChat
 # Для тестирования чек-листов:
-git switch feature/scroll-stability-190.1
+git switch feature/media-manager-191
 npm install
 ```
 

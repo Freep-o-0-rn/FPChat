@@ -3,8 +3,7 @@
   if (window.__fpMediaGallery134LoaderStarted) return;
   window.__fpMediaGallery134LoaderStarted = true;
 
-  const HISTORY_LIMIT = 100;
-  const HISTORY_CACHE_MS = 15000;
+  const WINDOW_LIMIT = 180;
   const AXIS_LOCK_PX = 10;
   const HORIZONTAL_DISTANCE_PX = 68;
   const HORIZONTAL_FAST_DISTANCE_PX = 38;
@@ -22,7 +21,6 @@
   let touchGuard = null;
   let suppressClickUntil = 0;
 
-  const historyCache = new Map();
   const assetCache = new Map();
 
   const boot = () => {
@@ -55,11 +53,13 @@
         fpGallery134: true,
         fpRoomId: roomId,
         fpGeneration: generation,
+        fpController:new AbortController(),fpOlder:false,fpNewer:false,fpLoading:null,fpOrigin:sourcePublicId,
       };
+      const previous=currentGalleryState();if(previous)disposeViewer191(previous);
       const manager = window.FPMediaManager177;
       if (manager?.openViewer) manager.openViewer(nextViewer, openViewerWorker177);
       else openViewerWorker177(nextViewer);
-      void hydrateWholeRoomGallery(roomId, sourcePublicId, generation, initialItems);
+      void hydrateLibrary(nextViewer);
     };
 
     renderMediaViewer = renderMediaViewer134;
@@ -71,6 +71,7 @@
 
   function openViewerWorker177(viewer) {
     mediaViewerState = viewer;
+    const view=captureRoomView170();view.context?.signal?.addEventListener('abort',()=>{if(currentGalleryState()===viewer)closeGallery(viewer);},{once:true,signal:viewer.fpController?.signal});
     renderMediaViewer();
     return viewer;
   }
@@ -93,108 +94,68 @@
     return document.querySelector('#mediaViewerRoot .media-viewer-overlay.fp-gallery134');
   }
 
-  async function fetchWholeRoomMedia(roomId, force = false) {
-    const now = Date.now();
-    const cached = historyCache.get(roomId);
-    if (!force && cached && now - cached.at < HISTORY_CACHE_MS) return cached.promise;
-
-    const diagnostic186=window.FPRuntime169?.loading;
-    const trace186=diagnostic186?.begin('gallery-history');
-    const promise = (async () => {
-      const persisted = STORAGE.get(STORAGE.roomState(roomId));
-      const deviceId = persisted?.deviceId || (typeof activeChatDeviceId !== 'undefined' ? activeChatDeviceId : null);
-      if (!roomId || !deviceId) throw new Error('gallery room unavailable');
-
-      const messagesById = new Map();
-      let before = null;
-      let pages = 0;
-
-      while (pages++ < 500) {
-        const params = new URLSearchParams({ deviceId: String(deviceId), limit: String(HISTORY_LIMIT) });
-        if (before != null) params.set('before', String(before));
-        const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/messages?${params.toString()}`, { cache: 'no-store' });
-        diagnostic186?.step(trace186,'history-page');
-        if (!response.ok) { diagnostic186?.fail(trace186,'history',null,response.status); throw new Error(`gallery history ${response.status}`); }
-        const data = await response.json().catch(() => null);
-        if (!data || !Array.isArray(data.messages)) throw new Error('gallery history invalid');
-
-        for (const message of data.messages) {
-          const id = Number(message?.id);
-          if (Number.isSafeInteger(id) && id > 0) messagesById.set(id, message);
-        }
-
-        const next = Number(data.nextCursor);
-        const hasMore = data.hasMore === true;
-        if (!hasMore || !Number.isSafeInteger(next) || next <= 0 || next === before || data.messages.length === 0) break;
-        before = next;
-      }
-
-      const output = [];
-      const seen = new Set();
-      const orderedMessages = [...messagesById.values()].sort((a, b) => Number(a.id) - Number(b.id));
-      for (const message of orderedMessages) {
-        const media = Array.isArray(message.media) ? message.media : [];
-        media.forEach((item, mediaIndex) => {
-          if (!isGalleryMedia(item)) return;
-          const publicId = String(item.public_id);
-          if (seen.has(publicId)) return;
-          seen.add(publicId);
-          output.push({
-            ...item,
-            __fpMessageId: Number(message.id),
-            __fpMediaOrder: Number.isFinite(Number(item.file_order)) ? Number(item.file_order) : mediaIndex,
-          });
-        });
-      }
-      output.sort((a, b) => (a.__fpMessageId - b.__fpMessageId) || (a.__fpMediaOrder - b.__fpMediaOrder));
-      diagnostic186?.finish(trace186);
-      return output;
-    })();
-
-    historyCache.set(roomId, { at: now, promise });
-    try {
-      return await promise;
-    } catch (error) {
-      diagnostic186?.fail(trace186,'history',error);
-      if (historyCache.get(roomId)?.promise === promise) historyCache.delete(roomId);
-      throw error;
-    }
-  }
-
-  async function hydrateWholeRoomGallery(roomId, sourcePublicId, generation, initialItems) {
-    if (!roomId || !sourcePublicId) return;
-    try {
-      let items = await fetchWholeRoomMedia(roomId, false);
-      if (!items.some((item) => String(item.public_id) === sourcePublicId)) {
-        items = await fetchWholeRoomMedia(roomId, true);
-      }
-      if (!items.some((item) => String(item.public_id) === sourcePublicId)) return;
-
-      const v = currentGalleryState();
-      if (!v || v.fpGeneration !== generation || v.fpRoomId !== roomId) return;
-      const currentPublicId = String(v.messageMedia?.[v.index]?.public_id || sourcePublicId);
-      const nextIndex = items.findIndex((item) => String(item.public_id) === currentPublicId);
-      if (nextIndex < 0) return;
-
-      v.messageMedia = items;
-      v.index = nextIndex;
+  function cursor191(item){return [item.message_id||item.__fpMessageId,item.file_order??item.__fpMediaOrder??0,item.id].join(':');}
+  function live191(v){return currentGalleryState()===v&&!v.fpController?.signal.aborted;}
+  async function hydrateLibrary(v){
+    const trace=window.FPRuntime169?.loading?.begin('gallery-history');
+    try{
+      const data=await FPMediaManager177.libraryPage(v.fpRoomId,{around:v.fpOrigin,limit:60},v.fpController.signal);
+      if(!live191(v))return;
+      const key=String(v.messageMedia[v.index]?.public_id||'');
+      const index=data.items.findIndex(i=>String(i.public_id)===key);
+      if(index<0)return;
+      v.messageMedia=data.items;v.index=index;v.fpOlder=data.hasOlder;v.fpNewer=data.hasNewer;
       renderMediaViewer134();
-    } catch (error) {
-      console.warn('Failed to build room media gallery', error);
-      const v = currentGalleryState();
-      if (!v || v.fpGeneration !== generation) return;
-      if (!Array.isArray(v.messageMedia) || !v.messageMedia.length) {
-        v.messageMedia = initialItems;
-        v.index = 0;
-        renderMediaViewer134();
-      }
-    }
+      window.FPRuntime169?.loading?.finish(trace);
+    }catch(e){window.FPRuntime169?.loading?.fail(trace,'history',e);if(e.name!=='AbortError')console.warn('Media catalog unavailable',e);}
   }
-
+  async function extend191(v,direction){
+    if(!live191(v))return false;
+    if(v.fpLoading)return v.fpLoading;
+    const older=direction<0;
+    if(older?!v.fpOlder:!v.fpNewer)return false;
+    const edge=older?v.messageMedia[0]:v.messageMedia.at(-1);
+    const task=(async()=>{
+      try{
+        const data=await FPMediaManager177.libraryPage(v.fpRoomId,{direction:older?'older':'newer',cursor:cursor191(edge),limit:60},v.fpController.signal);
+        if(!live191(v))return false;
+        const key=String(v.messageMedia[v.index]?.public_id||'');
+        const known=new Set(v.messageMedia.map(i=>String(i.public_id)));
+        const fresh=data.items.filter(i=>!known.has(String(i.public_id)));
+        if(older){v.messageMedia=[...fresh.reverse(),...v.messageMedia];v.fpOlder=data.hasMore;}
+        else{v.messageMedia=[...v.messageMedia,...fresh];v.fpNewer=data.hasMore;}
+        if(v.messageMedia.length>WINDOW_LIMIT){
+          const excess=v.messageMedia.length-WINDOW_LIMIT;
+          if(older){v.messageMedia.splice(-excess);v.fpNewer=true;}
+          else{v.messageMedia.splice(0,excess);v.fpOlder=true;}
+        }
+        const index=v.messageMedia.findIndex(i=>String(i.public_id)===key);
+        if(index<0){closeGallery(v);return false;}
+        v.index=index;renderMediaViewer134();return fresh.length>0;
+      }catch(e){if(e.name!=='AbortError')console.warn('Media page failed',e);return false;}
+    })();
+    v.fpLoading=task;try{return await task;}finally{if(v.fpLoading===task)v.fpLoading=null;}
+  }
+  function invalidate191(room,id){
+    const v=currentGalleryState();if(!v||v.fpRoomId!==String(room))return;
+    if(id&&v.messageMedia.some(i=>Number(i.__fpMessageId||i.message_id)===Number(id)))closeGallery(v);
+  }
+  window.addEventListener('fpchat:media-invalidated191',e=>invalidate191(e.detail?.roomId,e.detail?.messageId));
+  function disposeViewer191(v){v?.fpController?.abort();pruneAssetCache(new Set());}
+  function download191(v){
+    const item=v?.messageMedia[v.index];if(!item)return;
+    void loadAsset(v.fpRoomId,item).then(asset=>{
+      if(!live191(v))return;
+      const a=document.createElement('a');a.href=asset.url;
+      const ext=String(item.mime_type||'').split('/')[1]?.split(';')[0]?.replace(/[^a-z0-9]/gi,'')||'bin';
+      a.download='FPChat-'+item.public_id+'.'+ext;a.click();
+    }).catch(()=>{if(live191(v))alert('Не удалось скачать медиа');});
+  }
   function renderMediaViewer134() {
     const root = document.getElementById('mediaViewerRoot') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'mediaViewerRoot' }));
     const v = typeof mediaViewerState !== 'undefined' ? mediaViewerState : null;
     if (!v) {
+      if(viewerInteraction)disposeViewer191(viewerInteraction.viewer);
       disposeInteraction185(viewerInteraction);
       root.innerHTML = '';
       pointerGesture = null;
@@ -217,6 +178,7 @@
         fpGallery134: true,
         fpRoomId: String(state?.roomId || ''),
         fpGeneration: ++galleryGeneration,
+        fpController:new AbortController(),fpOlder:false,fpNewer:false,
       };
     }
 
@@ -236,13 +198,14 @@
       if (counter) counter.textContent = `${stateNow.index + 1} / ${stateNow.messageMedia.length}`;
       return;
     }
-    unbindPhoto185(interaction);
+    const sameOverlay=interaction.overlay?.isConnected&&interaction.overlay===currentOverlay();
+    if(!sameOverlay)unbindPhoto185(interaction);
 
-    const canPrev = stateNow.index > 0;
-    const canNext = stateNow.index < stateNow.messageMedia.length - 1;
-    root.innerHTML = `<div class="media-viewer-overlay fp-gallery134" data-fp-gallery-index="${stateNow.index}">
+    const canPrev = stateNow.index > 0||stateNow.fpOlder;
+    const canNext = stateNow.index < stateNow.messageMedia.length - 1||stateNow.fpNewer;
+    if(!sameOverlay)root.innerHTML = `<div class="media-viewer-overlay fp-gallery134" data-fp-gallery-index="${stateNow.index}">
       <button class="media-viewer-close" type="button" aria-label="Закрыть">×</button>
-      <div class="fp-gallery134-counter">${stateNow.index + 1} / ${stateNow.messageMedia.length}</div>
+      <div class="fp-gallery134-counter"></div><div class="fp-gallery191-info"></div><div class="fp-gallery191-tools"><button type="button" data-action="jump">К сообщению</button><button type="button" data-action="download">Скачать</button></div>
       <div class="fp-gallery134-stage">
         <div class="fp-gallery134-track">
           <div class="fp-gallery134-slide" data-slot="prev"><div class="media-viewer-content"></div></div>
@@ -256,6 +219,13 @@
 
     const overlay = root.querySelector('.fp-gallery134');
     interaction.overlay = overlay;
+    const currentItem=stateNow.messageMedia[stateNow.index];
+    overlay.querySelector('.fp-gallery134-counter').textContent=(stateNow.fpOlder?'… ':'')+(stateNow.index+1)+' / '+stateNow.messageMedia.length+(stateNow.fpNewer?' …':'');
+    overlay.querySelector('.fp-gallery191-info').textContent=[currentItem.sender_name,currentItem.created_at?formatMessageTime(currentItem.created_at):''].filter(Boolean).join(' · ');
+    overlay.querySelector('[data-action="jump"]').disabled=!Number(currentItem.message_id||currentItem.__fpMessageId);
+    overlay.querySelector('[data-action="jump"]').onclick=()=>{const id=Number(currentItem.message_id||currentItem.__fpMessageId);if(!id)return;closeGallery();window.FPRoomMedia191?.close();void findAndFocusReplyMessage(id);};
+    overlay.querySelector('[data-action="download"]').onclick=()=>download191(stateNow);
+    overlay.querySelector('.prev').disabled=!canPrev;overlay.querySelector('.next').disabled=!canNext;
     const stage = overlay.querySelector('.fp-gallery134-stage');
     const track = overlay.querySelector('.fp-gallery134-track');
     track.style.transform = 'translate3d(-100%,0,0)';
@@ -279,7 +249,7 @@
       event.stopPropagation();
       void navigateGallery(1, true);
     };
-    overlay.addEventListener('click', (event) => {
+    if(!sameOverlay)overlay.addEventListener('click', (event) => {
       if (Date.now() < suppressClickUntil) return;
       if (event.target === overlay || event.target === stage || event.target.classList?.contains('fp-gallery134-slide') || event.target.classList?.contains('media-viewer-content')) {
         closeGallery();
@@ -287,9 +257,10 @@
     });
 
     const keep = new Set();
-    [stateNow.index - 1, stateNow.index, stateNow.index + 1].forEach((index) => {
+    [stateNow.index - 2,stateNow.index - 1,stateNow.index,stateNow.index + 1,stateNow.index + 2].forEach((index) => {
       const item = stateNow.messageMedia[index];
-      if (item?.public_id) keep.add(mediaKey(stateNow.fpRoomId, item));
+      if(item?.public_id&&(index===stateNow.index||item.media_kind==='image'))keep.add(mediaKey(stateNow.fpRoomId,item));
+      if(item?.media_kind==='image'&&Math.abs(index-stateNow.index)===2)void loadAsset(stateNow.fpRoomId,item,null,'gallery-neighbor').catch(()=>{});
     });
     pruneAssetCache(keep);
   }
@@ -297,11 +268,16 @@
   function mountSlot(container, item, active, viewerState) {
     if (!container) return;
     if (!item) {
-      container.innerHTML = '';
+      container.innerHTML = '';delete container.dataset.publicId;
       return;
     }
     const publicId = String(item.public_id || '');
+    if(container.dataset.publicId===publicId&&container.firstChild)return;
     container.dataset.publicId = publicId;
+    if(!active&&item.media_kind==='video'){
+      container.innerHTML='<div class="media-progress-ring">▶ Видео</div>';
+      return;
+    }
     container.innerHTML = '<div class="media-progress-ring">Загрузка...</div>';
     const diagnostic186=window.FPRuntime169?.loading;
     const consumer186=active?'gallery-current':'gallery-neighbor';
@@ -334,7 +310,7 @@
         image.alt = 'media';
         image.draggable = false;
         container.replaceChildren(image);
-        if (active) bindPhoto185(viewerInteraction, image, viewerState, publicId);
+        if (active) {bindPhoto185(viewerInteraction, image, viewerState, publicId);image.addEventListener('dblclick',e=>{e.preventDefault();e.stopPropagation();const z=viewerInteraction;if(!isLive185(z)||!z.ready||pointerGesture)return;z.scale=z.scale>1?1:2;z.x=0;z.y=0;clampPhoto185(z);queuePhoto185(z);});}
       }
     }).catch((error) => {
       diagnostic186?.fail(trace186,'fetch',error);
@@ -344,7 +320,7 @@
       retry?.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        dropAsset(viewerState.fpRoomId, item);
+        dropAsset(viewerState.fpRoomId, item);delete container.dataset.publicId;
         mountSlot(container, item, active, viewerState);
       });
     });
@@ -399,6 +375,7 @@
   function closeGalleryWorker177(viewer) {
     if (!viewer || mediaViewerState !== viewer) return false;
     disposeInteraction185(viewerInteraction);
+    disposeViewer191(viewer);
     touchGuard = null;
     mediaViewerState = null;
     renderMediaViewer134();
@@ -417,7 +394,8 @@
     const overlay = currentOverlay();
     const z = viewerInteraction;
     if (!v || !overlay || !isLive185(z) || pointerGesture || z.transition) return false;
-    const nextIndex = v.index + direction;
+    let nextIndex = v.index + direction;
+    if(nextIndex<0||nextIndex>=v.messageMedia.length){await extend191(v,direction);if(!live191(v)||pointerGesture||z.transition)return false;nextIndex=v.index+direction;}
     if (nextIndex < 0 || nextIndex >= v.messageMedia.length) {
       resetHorizontalVisual(overlay, true);
       return false;
@@ -759,7 +737,7 @@
     });
     window.FPDOM173?.on('viewer', 'unmounted', ({ node }) => {
       const z = viewerInteraction;
-      if (z?.overlay === node && !node.isConnected) disposeInteraction185(z);
+      if (z?.overlay === node && !node.isConnected){const viewer=z.viewer;disposeInteraction185(z);if(!currentOverlay())disposeViewer191(viewer);}
     });
     window.FPRuntime?.registerOwner?.('media-gallery185', {
       role: 'viewer-interaction-executor', mode: 'active-owner',

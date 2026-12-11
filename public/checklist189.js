@@ -329,6 +329,7 @@
   function ingest(payload){
     if(payload?.type!=='checklist:update')return false;
     if(String(payload.roomId)===String(state.roomId))refreshMounted(payload.messageId);
+    window.FPRoomMedia191?.invalidate(payload.roomId);
     return true;
   }
   window.FPChecklist189=Object.freeze({attachments,mount,ingest,refreshMounted});

@@ -212,6 +212,7 @@
     if (scope === 'self') window.FPReactionManager188?.hideMessageLocal?.(roomId, id);
     else window.FPReactionManager188?.destroyMessage?.(roomId, id);
     tombstoneCache(roomId, id, author, scope);
+    window.FPRoomMedia191?.invalidate(roomId,id);
     markReplyBlocksDeleted(id);
     clearReplyDraftIfNeeded(roomId, id);
 
