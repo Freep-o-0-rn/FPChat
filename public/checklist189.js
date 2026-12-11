@@ -45,11 +45,13 @@
   function modal(ctx,title,build){
     if(!current(ctx))return;
     const d=el('dialog','fp-checklist-dialog189');
+    d.setAttribute('aria-modal','true');
+    const release=window.FPLayer173?.claim?.('modal','checklist189-'+crypto.randomUUID());
     const panel=el('div','fp-checklist-panel189');
     const head=el('div','fp-checklist-head189');head.append(el('strong','',title),button('✕',()=>d.close()));panel.append(head);
     const err=el('div','fp-checklist-error189');err.setAttribute('role','alert');
     const close=()=>{if(d.open)d.close();else d.remove();};
-    d.addEventListener('close',()=>{ctx.view.context?.signal?.removeEventListener('abort',close);d.remove();},{once:true});
+    d.addEventListener('close',()=>{ctx.view.context?.signal?.removeEventListener('abort',close);release?.();d.remove();},{once:true});
     ctx.view.context?.signal?.addEventListener('abort',close,{once:true});
     build(panel,err,close);
     panel.append(err);d.append(panel);document.body.append(d);d.showModal();
@@ -105,6 +107,7 @@
         submit.disabled=true;
         try{
           const encrypted=await enc(rec.ctx,value);
+          if(item){const latest=rec.data?.items.find(i=>i.id===item.id);if(!latest||latest.ciphertext!==item.ciphertext||latest.iv!==item.iv)throw new Error('Пункт изменён другим участником. Откройте его заново.');}
           const op=item?{op:'edit',itemId:item.id,...encrypted}:{op:'add',item:{id:crypto.randomUUID(),...encrypted}};
           await mutate(rec,op);close();
         }catch(e){if(current(rec.ctx))err.textContent=e.message;}
@@ -128,7 +131,8 @@
   }
   function act(rec,op){void mutate(rec,op).catch(e=>{if(current(rec.ctx))alert(e.message);});}
   async function paint(rec,data){
-    if(!current(rec.ctx)||!data||data.revision<(rec.data?.revision??-1))return;
+    if(!current(rec.ctx)||!data||data.revision<Math.max(rec.data?.revision??-1,rec.pendingRevision??-1))return;
+    rec.pendingRevision=data.revision;
     const ticket=++rec.paintTicket;
     const texts=await Promise.all(data.items.map(item=>decryptRoomText(rec.ctx.roomId,item).catch(()=>null)));
     if(ticket!==rec.paintTicket||!current(rec.ctx)||data.revision<(rec.data?.revision??-1))return;
@@ -161,7 +165,7 @@
         row.addEventListener('dragstart',e=>{e.stopPropagation();rec.dragId=item.id;e.dataTransfer.setData('text/plain',item.id);e.dataTransfer.effectAllowed='move';});
         row.addEventListener('dragend',()=>{rec.dragId=null;});
         row.addEventListener('dragover',e=>{if(rec.dragId){e.preventDefault();e.stopPropagation();}});
-        row.addEventListener('drop',e=>{if(!rec.dragId)return;e.preventDefault();e.stopPropagation();const id=rec.dragId;rec.dragId=null;if(id!==item.id)act(rec,{op:'move',itemId:id,beforeId:item.id});});
+        row.addEventListener('drop',e=>{if(!rec.dragId)return;e.preventDefault();e.stopPropagation();const id=rec.dragId;rec.dragId=null;if(id!==item.id){const rect=row.getBoundingClientRect();const before=e.clientY>rect.top+rect.height/2?(data.items[index+1]?.id??null):item.id;act(rec,{op:'move',itemId:id,beforeId:before});}});
       }
       rows.append(row);
     });

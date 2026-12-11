@@ -1175,6 +1175,7 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
   w.dataset.id=m.id;
   w.dataset.createdAt=m.created_at;
   w.dataset.messageId=String(m.id);
+  w.dataset.messageType=m.type||'text';
   if(m.client_message_id)w.dataset.clientMessageId=String(m.client_message_id);
   w.dataset.incoming=isIncoming?'1':'0';
   w.dataset.read=String(isRead);
