@@ -1,0 +1,7 @@
+# Build 189.2 — Minimize checklist creation
+
+The existing checklist UI owner holds one creation draft per browser tab in RAM. Minimize (−) or Escape closes the dialog and releases its modal layer, leaving all chats and navigation available. A floating restore control is visible across chats. It reopens the original room using the normal room-open owner before restoring the title, exact input values (including empty rows), row order, permissions and original client message ID. The draft cannot be silently redirected to another room. Opening the checklist attachment action while a draft exists resumes that draft; it does not overwrite it.
+
+Closing with × or removing the floating draft asks for confirmation if applicable. Room-context cancellation saves the draft. Sending temporarily disables creation controls; on confirmed creation the draft is cleared. An interrupted request retains the original idempotency ID so retry does not create duplicate messages. No plaintext draft is written to localStorage, IndexedDB or the server; refreshing or closing the browser tab loses the draft. Only one unsent checklist is retained per tab.
+
+Validation: run `node scripts/regression1892-checklist-draft.cjs` and `node scripts/regression182-build-label.cjs`. Manual browser acceptance: minimize and switch chats, restore from another room, test Escape, discard, original room access loss, send/retry, mobile layout and back navigation.
