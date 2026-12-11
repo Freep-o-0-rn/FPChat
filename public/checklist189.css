@@ -1,0 +1,20 @@
+.fp-checklist189{min-width:min(240px,60vw);margin:6px 0;color:inherit}
+.fp-checklist-list189,.fp-checklist-items189,.fp-checklist-panel189{display:flex;flex-direction:column;gap:8px}
+.fp-checklist-item189,.fp-checklist-row189,.fp-checklist-head189{display:flex;align-items:center;gap:6px}
+.fp-checklist-item189{flex-wrap:wrap;padding:5px 0;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.fp-checklist-label189{flex:1;display:flex;align-items:flex-start;gap:8px;min-width:0;cursor:pointer}
+.fp-checklist-label189 input{flex:none;accent-color:#299e75;width:18px;height:18px}
+.fp-checklist-label189 span{overflow-wrap:anywhere;min-width:0}
+.fp-checklist-done189{text-decoration:line-through;opacity:.7}
+.fp-checklist-actor189{display:block;opacity:.7;font-size:.75em}
+.fp-checklist-tools189{display:flex;gap:2px}
+.fp-checklist-button189{cursor:pointer;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:8px;background:transparent;color:inherit;padding:6px 9px;font:inherit}
+.fp-checklist-button189:disabled{opacity:.35;cursor:default}
+.fp-checklist-progress189{width:100%;height:8px;accent-color:#299e75}
+.fp-checklist-dialog189{width:min(420px,calc(100% - 32px));max-height:85dvh;overflow:auto;padding:16px;border:1px solid #8886;border-radius:16px;background:Canvas;color:CanvasText}
+.fp-checklist-dialog189::backdrop{background:#0008}
+.fp-checklist-head189{justify-content:space-between}
+.fp-checklist-input189{min-width:0;max-width:100%;padding:8px;border:1px solid #8887;border-radius:8px;font:inherit;background:Canvas;color:CanvasText}
+.fp-checklist-row189 input{flex:1;width:0}
+.fp-checklist-error189{color:#d34a4a;font-size:.9em}
+.fp-checklist189[aria-busy=true]{opacity:.7}

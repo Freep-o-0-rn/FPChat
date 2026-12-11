@@ -1328,6 +1328,10 @@ installMessageActionsServer({
   messageReactions: fpMessageReactions188
 });
 fpMessageReactions188.installRoutes(app);
+require('./src/message-checklists189').installChecklists189({
+  app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, sendToRoomParticipants,
+  broadcastRoomMessage, broadcastUnreadState, messageToDto, sendPushForMessage
+});
 installMessagePinsServer({
   app,
   db,
