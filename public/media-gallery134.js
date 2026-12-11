@@ -220,6 +220,7 @@
 
     const overlay = root.querySelector('.fp-gallery134');
     interaction.overlay = overlay;
+    overlay.dataset.fpGalleryIndex=String(stateNow.index);
     const currentItem=stateNow.messageMedia[stateNow.index];
     overlay.querySelector('.fp-gallery134-counter').textContent=(stateNow.fpOlder?'… ':'')+(stateNow.index+1)+' / '+stateNow.messageMedia.length+(stateNow.fpNewer?' …':'');
     const info=overlay.querySelector('.fp-gallery191-info');
@@ -232,6 +233,7 @@
     overlay.querySelector('.prev').disabled=!canPrev;overlay.querySelector('.next').disabled=!canNext;
     const stage = overlay.querySelector('.fp-gallery134-stage');
     const track = overlay.querySelector('.fp-gallery134-track');
+    track.classList.remove('fp-gallery134-anim');
     track.style.transform = 'translate3d(-100%,0,0)';
 
     mountSlot(overlay.querySelector('[data-slot="prev"] .media-viewer-content'), canPrev ? stateNow.messageMedia[stateNow.index - 1] : null, false, stateNow);
@@ -429,9 +431,10 @@
   function interactionFor185(viewer) {
     const key = String(viewer.messageMedia[viewer.index]?.public_id || '');
     if (viewerInteraction?.viewer === viewer && viewerInteraction.key === key) return viewerInteraction;
+    const reusableOverlay=viewerInteraction?.viewer===viewer&&viewerInteraction.overlay?.isConnected?viewerInteraction.overlay:null;
     disposeInteraction185(viewerInteraction);
     const z = { viewer, key, scale: 1, x: 0, y: 0, ready: false, raf: 0,
-      image: null, overlay: null, observer: null, imageCleanup: null,
+      image: null, overlay: reusableOverlay, observer: null, imageCleanup: null,
       transition: null, renderPending: false, disposed: false };
     viewerInteraction = z;
     window.FPMediaManager177?.ownViewerCleanup?.(viewer, () => disposeInteraction185(z));

@@ -5,7 +5,7 @@ let active=null;
 const el=(tag,cls='',text='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
 const button=(label,fn)=>{const b=el('button','',label);b.type='button';b.onclick=fn;return b;};
 function live(a){return active===a&&isRoomViewCurrent170(a.view)&&!a.controller.signal.aborted;}
-function clearPage(a){a.pageController?.abort();a.observer?.disconnect();for(const u of a.urls)URL.revokeObjectURL(u);a.urls.clear();a.content.replaceChildren();}
+function clearPage(a){a.pageController?.abort();a.observer?.disconnect();a.content.replaceChildren();for(const u of a.urls)URL.revokeObjectURL(u);a.urls.clear();}
 function close(){const a=active;if(!a)return;active=null;clearTimeout(a.refreshTimer);a.controller.abort();clearPage(a);a.release?.();a.root.remove();a.trigger?.focus({preventScroll:true});}
 async function thumb(a,item,img,signal){
  try{const deviceId=STORAGE.get(STORAGE.roomState(a.room))?.deviceId,key=await getRoomKey(a.room);
