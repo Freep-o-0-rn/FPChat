@@ -66,7 +66,7 @@ function create(owner,deps){
   function userStart(a,pressed=false){
     if(active!==a||!isCurrent(a.box,a.room))return;
     if(a.navigation){a.navigation=false;epoch++;owner.write(a.box,a.box.scrollTop,'auto');}
-    a.interacting=true;a.pressed=pressed||a.pressed;a.expected=null;stopSettle(a);if(!a.pressed)settle(a);
+    if(!a.interacting)epoch++;a.interacting=true;a.pressed=pressed||a.pressed;a.expected=null;stopSettle(a);if(!a.pressed)settle(a);
   }
   function userEnd(a){if(active!==a)return;a.pressed=false;if(a.interacting)settle(a);}
   function onScroll(a){
@@ -78,7 +78,7 @@ function create(owner,deps){
     const a=active;if(!a||a.box!==box)return;
     if(behavior==='smooth'){if(a.navigation)settle(a);return;}
     a.expected=box.scrollTop;capture(a);
-    if(a.navigation){a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;settle(a);}
+    if(a.navigation){a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';}
   }
   function compensate(a){
     if(active!==a||!isCurrent(a.box,a.room)||owner.isOpening()||a.navigation)return;
@@ -109,6 +109,7 @@ function create(owner,deps){
       if(t===box||box.contains(t)||t===deps.documentBody)userStart(a);
     },passive);
     listen(box,'scroll',()=>onScroll(a),{passive:true});
+    listen(box,'scrollend',()=>{if(!a.pressed&&(a.interacting||a.navigation))settle(a);},{passive:true});
     // Resize only mounted rows and the viewport. Mutations observe row membership,
     // not text nodes or attributes, so a reaction repaint cannot create a loop.
     let observed=new Set();
@@ -118,11 +119,12 @@ function create(owner,deps){
     mo?.observe(box,{childList:true});rebind();
     a.clean.push(()=>{ro?.disconnect();mo?.disconnect();observed.clear();});
   }
-  function flush(keepalive=false){const a=active;if(!a)return;if(a.dirty)commit(a);void sync(a.key,keepalive);}
+  function flush(keepalive=false){const a=active;if(!a)return;if(a.dirty&&!a.navigation)commit(a);void sync(a.key,keepalive);}
   function detach(){const a=active;if(!a)return;flush(true);stopSettle(a);a.clean.forEach(fn=>fn());active=null;epoch++;}
   function navigate(box){const a=active;if(!a||a.box!==box)return null;stopSettle(a);a.interacting=false;a.pressed=false;a.navigation=true;a.expected=null;a.dirty=false;return ++epoch;}
+  function cancelNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||ticket!==epoch||!a.navigation)return;stopSettle(a);a.navigation=false;a.dirty=false;epoch++;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';}
   function finishNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||!a.navigation||ticket!==epoch)return;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;settle(a);}
-  return {select,attach,detach,flush,retry,afterWrite,navigate,finishNavigation,ticket:()=>epoch,navigation:()=>!!active?.navigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
+  return {select,attach,detach,flush,retry,afterWrite,navigate,finishNavigation,cancelNavigation,ticket:()=>epoch,navigation:()=>!!active?.navigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
 }
 const api={create,compare,choose};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.FPScrollState190=Object.freeze(api);
