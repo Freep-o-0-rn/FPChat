@@ -1,0 +1,23 @@
+name: Build 190.1 photo zoom repeat
+on:
+  push:
+    branches: [audit/photo-zoom-1901]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1,2,3,4,5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/regression185-photo-zoom-browser.cjs
