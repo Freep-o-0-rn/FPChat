@@ -1,0 +1,25 @@
+name: Build 190 native input audit
+on:
+  push:
+    branches: [audit/browser-190-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/regression190-native-audit.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-190
+          path: audit-results/
