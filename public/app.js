@@ -543,6 +543,7 @@ function showBackExitToast(){
 }
 function handleAndroidBackNavigation(){
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
+  if(window.FPBack192?.back())return true;
   if(window.FPPinsScreen115?.back())return true;
   if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
   const sidebarOpen=els.sidebar?.classList.contains('open');

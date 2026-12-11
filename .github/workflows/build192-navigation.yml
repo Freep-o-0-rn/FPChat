@@ -1,0 +1,42 @@
+name: Build 192 navigation regression
+on:
+  push:
+    branches: [feature/navigation-192]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        media: [1000, 5000, 10000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:191:browser
+        env:
+          FP191_MEDIA: ${{ matrix.media }}
+  existing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [regression192-navigation-browser, regression178-back-scroll-browser, regression178-gesture-layer-browser, regression178-message-gesture-browser, regression1888-desktop-browser, regression185-photo-zoom-browser, regression186-loading-browser, regression186-media-cache-browser, regression190-native-audit, regression174-browser, regression178-header-keyboard-browser]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/${{ matrix.script }}.cjs

@@ -220,7 +220,107 @@
     }
   } catch {}
 
+
+  // Build 192: the existing navigation owner resolves the top UI surface.
+  // No additional touch recognizer, history stack, or scroll writer.
+  // Closing delegates to the actual feature owner / existing cancel button.
+  const visible192 = node => Boolean(node?.isConnected && !node.hidden && node.getClientRects().length && getComputedStyle(node).visibility!=='hidden');
+  const lastVisible192 = selector => [...document.querySelectorAll(selector)].filter(visible192).at(-1)||null;
+  const click192 = (root,selector) => {
+    const button=root?.querySelector(selector);
+    if(!button||button.disabled)return false;
+    button.click();return true;
+  };
+  const route192 = (id,layer,root,close,visual=root,hit=root) => root?{id,layer,root,close,visual,hit}:null;
+  function resolve192(){
+    const top=window.FPLayer173?.topLayer?.();
+    if(mediaViewerIsOpen())return null; // preserve existing photo/video gestures
+    const dialog=lastVisible192('dialog.fp-checklist-dialog189[open]');
+    if(dialog)return route192('checklist','modal',dialog,()=>window.FPChecklist189?.backDialog(dialog),dialog.querySelector('.fp-checklist-panel189')||dialog);
+    // These are the existing modal roots, including unsupported surfaces:
+    // if an unrelated modal is on top, never close a lower registered one.
+    const modalSelector='.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
+    const nodes=[...document.querySelectorAll(modalSelector)].filter(visible192);
+    const roots=nodes.filter(n=>!nodes.some(parent=>parent!==n&&parent.contains(n)));
+    const ranked=roots.map((root,index)=>({root,index,z:Number(getComputedStyle(root).zIndex)||0})).sort((x,y)=>x.z-y.z||x.index-y.index);
+    const root=ranked.at(-1)?.root;
+    if(root){
+      if(root.matches('.fp-profile144-overlay'))return route192('profile','modal',root,()=>window.FPUsernameSearch143?.closeProfile(),root.querySelector('.fp-profile144-sheet')||root);
+      if(root.matches('.fp-reaction-details188-overlay'))return route192('reaction-details','modal',root,()=>window.FPReactionDetails188?.close('back'),root.querySelector('.fp-reaction-details188-sheet')||root);
+      if(root.matches('.media-preview-overlay'))return route192('media-preview','modal',root,()=>click192(root,'.media-preview-header .media-preview-remove'),root.querySelector('.media-preview-sheet')||root);
+      if(root.matches('.message-selection-delete-overlay'))return route192('selection-delete','modal',root,()=>click192(root,'[data-selection-delete-cancel]'),root.querySelector('.message-delete-dialog')||root);
+      if(root.matches('.message-delete-overlay'))return route192('delete','modal',root,()=>click192(root,'[data-delete-cancel]'),root.querySelector('.message-delete-dialog')||root);
+      if(root.matches('.message-pin-overlay'))return route192('pin-choice','modal',root,()=>click192(root,'[data-pin-cancel]'),root.querySelector('.message-pin-dialog')||root);
+      if(root.matches('.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay'))return route192('room-pins','modal',root,()=>window.FPPinsScreen115?.back(root));
+      if(root.matches('.fp-room-media191'))return route192('room-media','modal',root,()=>window.FPRoomMedia191?.close());
+      return null; // existing system-chat and other unrelated modal behavior stays unchanged
+    }
+    if(top==='modal'||top==='viewer')return null;
+    const context=lastVisible192('.message-context-root');
+    if(context){
+      const panel=context.querySelector('.fp-reaction-picker188:not([hidden])');
+      if(visible192(panel))return route192('reaction-picker','context',panel,()=>window.FPReactionPicker188?.closePanel(panel),panel,context);
+      return route192('message-context','context',context,()=>click192(context,'.message-context-backdrop'));
+    }
+    const selection=lastVisible192('.chat-view.fp-selection-mode');
+    if(selection&&document.body.classList.contains('fp-message-selection-open'))return route192('selection','selection',selection,()=>click192(selection,'.message-selection-close'),selection.querySelector('.message-selection-topbar'),selection);
+    return null;
+  }
+  let animation192=null;
+  const sameRoute192=(x,y)=>Boolean(x&&y&&x.id===y.id&&x.root===y.root);
+  const animated192=route=>!['room-media','room-pins'].includes(route.id)&&route.visual;
+  function restore192(anim=animation192){
+    if(!anim)return;
+    clearTimeout(anim.timer);
+    for(const [key,value] of Object.entries(anim.old))anim.node.style[key]=value;
+    if(animation192===anim)animation192=null;
+  }
+  function move192(route,dx){
+    const node=animated192(route);
+    if(!node?.isConnected)return;
+    let anim=animation192;
+    if(!anim||anim.node!==node){
+      restore192();
+      anim=animation192={node,route,old:{translate:node.style.translate,transition:node.style.transition,willChange:node.style.willChange},timer:0,committing:false};
+    }
+    node.style.transition='none';node.style.willChange='translate';
+    node.style.translate=Math.min(Math.max(0,dx),Math.max(1,innerWidth)*.95)+'px 0';
+  }
+  function finish192(route,commit,animate=true){
+    let anim=animation192;
+    if(!sameRoute192(route,resolve192())){restore192();return false;}
+    if(!animate||!animated192(route)||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+      restore192();if(commit)route.close();return true;
+    }
+    if(!anim&&commit){move192(route,0);anim=animation192;}
+    if(!anim)return true;
+    anim.committing=commit;
+    anim.node.style.transition='translate 150ms ease-out';
+    anim.node.style.translate=commit?Math.max(innerWidth,anim.node.clientWidth)+'px 0':'0px 0';
+    clearTimeout(anim.timer);
+    anim.timer=setTimeout(()=>{
+      const stillTop=sameRoute192(route,resolve192());
+      restore192(anim);
+      if(commit&&stillTop)route.close();
+    },170);
+    return true;
+  }
+  window.FPBack192=Object.freeze({
+    current:()=>resolve192()?.id||null,
+    canNavigate(target,layer){
+      const route=swipe?.route;
+      return Boolean(route&&route.layer===layer&&route.root.isConnected&&route.hit.contains(target));
+    },
+    reservedTouch(event){return event?.pointerType!=='mouse'&&Boolean(swipe?.route||animation192?.committing);},
+    back(){
+      if(animation192?.committing)return true;
+      const route=resolve192();if(!route)return false;
+      restore192();swipe=null;route.close();return true;
+    }
+  });
+
   document.addEventListener("touchstart", (event) => {
+    if(swipe?.route)restore192();
     swipe = null;
     if (!isMobile() || event.touches?.length !== 1) return;
 
@@ -234,18 +334,16 @@
       return;
     }
 
-    // A room media overlay is a child of the current conversation. Admit it
-    // before the generic button exclusion (every thumbnail is a button).
-    const pinsRoot = window.FPPinsScreen115?.backRoot();
-    const mediaRoot = event.target?.closest?.('.fp-room-media191');
-    const overlayRoot = pinsRoot?.contains(event.target) ? pinsRoot : mediaRoot && window.FPRoomMedia191?.isOpen() ? mediaRoot : null;
-    const overlayMode = overlayRoot === pinsRoot ? 'room-pins' : 'room-media';
-    if (overlayRoot) {
+    const route=resolve192();
+    if(route){
       const touch=event.touches[0],manager=gestureManager();
-      if(touch.clientX>EDGE_PX||editableTarget(event.target)||(manager&&!manager.canNavigate(overlayMode,event.target,event)))return;
-      swipe={mode:overlayMode,overlayRoot,startX:touch.clientX,startY:touch.clientY,dx:0,dy:0,axis:'pending',owned:false,canceled:false};
+      if(touch.clientX>EDGE_PX||!route.hit.contains(event.target))return;
+      if(animation192?.committing){if(event.cancelable)event.preventDefault();return;}
+      restore192();
+      swipe={mode:'overlay-back',route,overlayRoot:route.root,startX:touch.clientX,startY:touch.clientY,dx:0,dy:0,axis:'pending',owned:false,canceled:false};
+      if(manager&&!manager.canNavigate('overlay-back',event.target,event)){swipe=null;return;}
       resetLegacyDrawerSwipe();
-      // WebKit may commit native history navigation before touchmove.
+      // Reserve before WebKit can initiate native history navigation.
       if(event.cancelable)event.preventDefault();
       return;
     }
@@ -297,18 +395,20 @@
 
   document.addEventListener("touchmove", (event) => {
     if (mediaViewerIsOpen()) {
+      if(swipe?.route)restore192();
       if (swipe?.mode === 'chat') resetChatBackVisual();
       swipe = null;
       resetLegacyDrawerSwipe();
       return;
     }
     if (!swipe || swipe.canceled || event.touches?.length !== 1) return;
-    if(swipe.overlayRoot&&!swipe.overlayRoot.isConnected){swipe=null;return;}
+    if(swipe.overlayRoot&&!swipe.overlayRoot.isConnected){restore192();swipe=null;return;}
 
     const manager = gestureManager();
     if (manager && !manager.canNavigate(swipe.mode, event.target, event)) {
       if (swipe.modernSettings) resetModernSettingsVisual();
       if (swipe.mode === 'chat') resetChatBackVisual();
+      if(swipe.route)restore192();
       swipe = null;
       resetLegacyDrawerSwipe();
       return;
@@ -341,6 +441,7 @@
     // from receiving its own touchmove/touchend cleanup. Thresholds stay here.
     if (manager?.claimAction && !manager.claimAction(`navigate:${swipe.mode}`, event)) {
       if (swipe.modernSettings) resetModernSettingsVisual();
+      if(swipe.route)restore192();
       swipe = null;
       return;
     }
@@ -351,10 +452,12 @@
 
     if (swipe.modernSettings) moveModernSettingsVisual(swipe.dx);
     if (swipe.mode === 'chat') moveChatBackVisual(swipe.dx);
+    if(swipe.route)move192(swipe.route,swipe.dx);
   }, { capture: true, passive: false });
 
   document.addEventListener("touchend", (event) => {
     if (mediaViewerIsOpen()) {
+      if(swipe?.route)restore192();
       if (swipe?.mode === 'chat') resetChatBackVisual();
       swipe = null;
       resetLegacyDrawerSwipe();
@@ -362,10 +465,11 @@
     }
     if (!swipe) return;
     const current = swipe;
-    swipe = null;
-
     const manager = gestureManager();
-    if (manager && !manager.canNavigate(current.mode, event.target, event)) {
+    const allowed=!manager||manager.canNavigate(current.mode,event.target,event);
+    swipe = null;
+    if (!allowed) {
+      if(current.route)restore192();
       if (current.modernSettings) resetModernSettingsVisual();
       if (current.mode === 'chat') resetChatBackVisual();
       resetLegacyDrawerSwipe();
@@ -373,6 +477,7 @@
     }
 
     if (!current.owned) {
+      if(current.route)restore192();
       if (current.modernSettings) {
         resetLegacyDrawerSwipe();
         resetModernSettingsVisual();
@@ -390,20 +495,13 @@
       : current.mode === "settings"
         ? SETTINGS_BACK_THRESHOLD_PX
         : DRAWER_THRESHOLD_PX;
+    if(current.route){finish192(current.route,!current.canceled&&current.dx>=threshold);return;}
     if (current.canceled || current.dx < threshold) {
       if (current.modernSettings) resetModernSettingsVisual();
       if (current.mode === 'chat') resetChatBackVisual();
       return;
     }
 
-    if(current.mode==='room-pins'){
-      if(current.overlayRoot?.isConnected)window.FPPinsScreen115?.back(current.overlayRoot);
-      return;
-    }
-    if(current.mode==='room-media'){
-      if(current.overlayRoot?.isConnected&&window.FPRoomMedia191?.isOpen())window.FPRoomMedia191.close();
-      return;
-    }
     if (current.mode === "chat") {
       if (!chatIsOpen()) return;
       document.activeElement?.blur?.();
@@ -431,6 +529,7 @@
   }, { capture: true, passive: false });
 
   document.addEventListener("touchcancel", () => {
+    if(swipe?.route)finish192(swipe.route,false);
     if (swipe?.modernSettings) resetModernSettingsVisual();
     if (swipe?.mode === 'chat') resetChatBackVisual();
     swipe = null;

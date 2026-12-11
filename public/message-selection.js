@@ -324,6 +324,8 @@
     const messages = document.getElementById('messages');
     if (!messages?.contains(event.target)) return;
     const touch = event.touches[0];
+    // Build 192: the central edge recognizer owns Back; retain ordinary selection taps/scroll.
+    if(window.FPBack192&&touch.clientX<=EDGE_BACK_PX){touchGesture=null;return;}
     const message = event.target?.closest?.(MESSAGE_LOCAL);
     touchGesture = {
       message: isSelectableMessage(message) ? message : null,

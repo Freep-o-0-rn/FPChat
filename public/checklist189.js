@@ -45,6 +45,7 @@
   }
   // A modal owns a layer only while open. Minimizing releases it synchronously;
   // context cancellation never discards a creation draft.
+  const backDialogs192=new WeakMap();
   function modal(ctx,title,build,options={}){
     if(!current(ctx))return null;
     const d=el('dialog','fp-checklist-dialog189');
@@ -69,7 +70,9 @@
     }
     const x=button('✕',requestClose);x.title='Закрыть';x.setAttribute('aria-label','Закрыть');actions.append(x);
     head.append(el('strong','',title),actions);panel.append(head);
-    d.addEventListener('cancel',e=>{e.preventDefault();if(options.onMinimize)options.onMinimize(close);else requestClose();});
+    const back=()=>{if(options.onMinimize)options.onMinimize(close);else requestClose();};
+    backDialogs192.set(d,back);
+    d.addEventListener('cancel',e=>{e.preventDefault();back();});
     d.addEventListener('close',()=>close('native'),{once:true});
     ctx.view.context?.signal?.addEventListener('abort',abort,{once:true});
     build(panel,err,close);
@@ -332,6 +335,6 @@
     window.FPRoomMedia191?.invalidate(payload.roomId);
     return true;
   }
-  window.FPChecklist189=Object.freeze({attachments,mount,ingest,refreshMounted});
+  window.FPChecklist189=Object.freeze({attachments,mount,ingest,refreshMounted,backDialog(d){const back=backDialogs192.get(d);if(!d?.open||!back)return false;back();return true;}});
   window.addEventListener('fpchat:boot-ready',()=>{try{window.FPRuntime?.registerOwner?.('checklist189',{role:'checklist-state-ui',mode:'active-owner',owns:'mounted checklist state, encrypted item operations, creation dialog and RAM-only draft'});}catch{}},{once:true});
 })();

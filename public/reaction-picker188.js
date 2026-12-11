@@ -9,6 +9,7 @@
   const ITEM_CLASS = 'fp-reaction-picker-item188';
   const STYLE_ID = 'fp-reaction-picker188-style';
   const attached = new WeakMap();
+  const panels = new WeakMap();
 
   const CATEGORY_LABELS = Object.freeze({
     faces: 'Эмоции',
@@ -377,10 +378,12 @@
     });
     state.publicApi = publicApi;
     attached.set(strip, state);
+    panels.set(panel,state);
     stats.attached += 1;
 
     let suppressSyntheticClickUntil = 0;
     toggle.addEventListener('pointerup', (event) => {
+      if(window.FPBack192?.reservedTouch(event))return;
       if (!['mouse', 'touch', 'pen'].includes(event.pointerType) || (event.pointerType === 'mouse' && event.button !== 0)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -406,6 +409,7 @@
 
   window.FPReactionPicker188 = Object.freeze({
     attach,
+    closePanel(panel){const state=panels.get(panel);if(!state?.expanded)return false;setExpanded(state,false);return true;},
     syncSelection,
     snapshot: () => ({
       owner: 'FPReactionPicker188',

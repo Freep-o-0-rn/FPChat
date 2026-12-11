@@ -257,6 +257,7 @@
     const action = currentSession(event)?.action;
     if (action && action !== `navigate:${mode}`) return false;
     const layer = layerForEvent(event, target);
+    if (mode === 'overlay-back') return Boolean(window.FPBack192?.canNavigate(target,layer));
     if (mode === 'room-media') return layer === 'modal' && Boolean(window.FPRoomMedia191?.isOpen() && target?.closest?.('.fp-room-media191'));
     if (mode === 'room-pins') { const root = window.FPPinsScreen115?.backRoot(); return layer === 'modal' && Boolean(root && root.contains(target)); }
     if (mode === 'chat') return layer === 'chat';
