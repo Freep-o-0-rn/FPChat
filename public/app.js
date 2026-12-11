@@ -542,6 +542,8 @@ function showBackExitToast(){
   toast._timer=setTimeout(()=>{toast.classList.remove('show');},1800);
 }
 function handleAndroidBackNavigation(){
+  const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
+  if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
   const sidebarOpen=els.sidebar?.classList.contains('open');
   if(sidebarOpen){closeMobileMenu();return true;}
   if(state.roomId){if(window.fpCommitChatBackTransition?.())return true;showChatsList();return true;}

@@ -400,7 +400,7 @@
     const z = viewerInteraction;
     if (!v || !overlay || !isLive185(z) || pointerGesture || z.transition) return false;
     let nextIndex = v.index + direction;
-    if(nextIndex<0||nextIndex>=v.messageMedia.length){await extend191(v,direction);if(!live191(v)||pointerGesture||z.transition)return false;nextIndex=v.index+direction;}
+    if(nextIndex<0||nextIndex>=v.messageMedia.length){await extend191(v,direction);if(!live191(v)||pointerGesture||z.transition||!isLive185(z))return false;nextIndex=v.index+direction;}
     if (nextIndex < 0 || nextIndex >= v.messageMedia.length) {
       resetHorizontalVisual(overlay, true);
       return false;

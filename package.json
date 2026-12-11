@@ -165,7 +165,8 @@
     "test:188.7": "npm run test:188.6 && node ./scripts/regression1887-reaction-admission.cjs",
     "test:188.8": "npm run test:188.7 && node ./scripts/regression1888-two-client-reactions.cjs && node ./scripts/regression1888-desktop-races.cjs && node ./scripts/regression1888-desktop-browser.cjs && node ./scripts/regression1888-reactions-release.cjs",
     "test:188": "npm run test:188.8",
-    "test:190:scroll": "node scripts/regression190-scroll-state.cjs"
+    "test:190:scroll": "node scripts/regression190-scroll-state.cjs",
+    "test:191:browser": "node scripts/regression191-media-browser.cjs"
   },
   "license": "MIT",
   "dependencies": {
