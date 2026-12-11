@@ -26,3 +26,29 @@
 .fp-checklist-dock-text189 strong,.fp-checklist-dock-text189 small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fp-checklist-dock-text189 small{opacity:.7}
 .fp-checklist-dock189 button{flex:none}
+
+/* Build 189.3: native message width and a quiet read mode. All layout rules
+   are scoped to checklist messages; ordinary text/media bubbles are unchanged. */
+#messages .bubble-wrap[data-message-type="checklist"]{padding-inline:0}
+#messages .bubble-wrap[data-message-type="checklist"] .bubble{box-sizing:border-box;width:min(88%,420px);max-width:100%;min-width:0}
+.fp-checklist-titlebar189{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.fp-checklist-titlebar189 .message-text{flex:1;min-width:0;font-weight:600}
+.fp-checklist-edit-toggle189{flex:none;display:grid;place-items:center;box-sizing:border-box;width:30px;height:30px;padding:0;border:0;background:transparent;font-size:22px;line-height:1;color:inherit}
+.fp-checklist-edit-toggle189[hidden]{display:none}
+.fp-checklist189{min-width:0;width:100%;max-width:100%;box-sizing:border-box;margin:5px 0}
+.fp-checklist189 .fp-checklist-list189,.fp-checklist189 .fp-checklist-items189{min-width:0;gap:5px}
+.fp-checklist-status189{opacity:.78}
+.fp-checklist189 .fp-checklist-progress189{display:block;box-sizing:border-box;min-width:0;max-width:100%;width:100%;height:6px;border:0;border-radius:6px;overflow:hidden;background:color-mix(in srgb,currentColor 18%,transparent);appearance:none;-webkit-appearance:none}
+.fp-checklist-progress189::-webkit-progress-bar{background:transparent}
+.fp-checklist-progress189::-webkit-progress-value{background:#299e75;border-radius:6px}
+.fp-checklist-progress189::-moz-progress-bar{background:#299e75;border-radius:6px}
+.fp-checklist-item189{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:5px;padding:8px 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.fp-checklist-label189{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:8px;line-height:1.3}
+.fp-checklist-label189 input[type="checkbox"]{box-sizing:border-box;width:18px;height:18px;min-width:0;margin:2px 0 0;padding:0}
+.fp-checklist-item-text189{display:block;min-width:0;overflow-wrap:break-word;word-break:normal}
+.fp-checklist-item-text189 span{overflow-wrap:break-word;word-break:normal}
+.fp-checklist-tools189{display:flex;justify-content:flex-end;gap:4px;min-width:0}
+.fp-checklist-tools189 .fp-checklist-button189{box-sizing:border-box;display:grid;place-items:center;width:30px;height:30px;padding:0;font-size:16px;line-height:1}
+.fp-checklist-editing189 .fp-checklist-item189{grid-template-columns:minmax(0,1fr);gap:4px}
+.fp-checklist-editing189 .fp-checklist-input189{box-sizing:border-box;width:100%}
+@media(min-width:700px){.fp-checklist-editing189 .fp-checklist-item189{grid-template-columns:minmax(0,1fr) auto;align-items:start}}

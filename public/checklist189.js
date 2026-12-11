@@ -1,4 +1,4 @@
-/* Build 189.2: checklist UI, synchronization and in-memory creation drafts. */
+/* Build 189.3: checklist UI, synchronization, drafts and explicit edit mode. */
 (function(){
   'use strict';
   const records=new WeakMap();
@@ -239,25 +239,39 @@
     const ticket=++rec.paintTicket;
     const texts=await Promise.all(data.items.map(item=>decryptRoomText(rec.ctx.roomId,item).catch(()=>null)));
     if(ticket!==rec.paintTicket||!current(rec.ctx)||data.revision<(rec.data?.revision??-1))return;
-    rec.data=data;
+    rec.data=data;rec.texts=texts;
+    renderChecklist(rec);
+  }
+  function renderChecklist(rec){
+    if(!current(rec.ctx)||!rec.data)return;
+    const data=rec.data,texts=rec.texts;
     const own=Number(state.me?.id)===Number(data.authorId);
     const canToggle=own||data.mode!=='personal';
     const canEdit=own||data.mode==='public';
+    if(!canEdit)rec.editing=false;
+    const editing=canEdit&&rec.editing;
+    rec.root.classList.toggle('fp-checklist-editing189',Boolean(editing));
+    rec.headerButton.hidden=!canEdit;
+    rec.headerButton.disabled=!canEdit;
+    rec.headerButton.textContent=editing?'✓':'✎';
+    rec.headerButton.title=editing?'Готово':'Редактировать чек-лист';
+    rec.headerButton.setAttribute('aria-label',rec.headerButton.title);
+    rec.headerButton.setAttribute('aria-pressed',String(Boolean(editing)));
     const done=data.items.filter(i=>i.checked).length;
     const body=el('div','fp-checklist-list189');
     const progress=el('progress','fp-checklist-progress189');progress.max=Math.max(1,data.items.length);progress.value=done;
     progress.setAttribute('aria-label','Выполнение списка');
-    body.append(el('small','',done+' из '+data.items.length+' · '+(modes[data.mode]||data.mode)),progress);
+    body.append(el('small','fp-checklist-status189',done+' из '+data.items.length+' · '+(modes[data.mode]||data.mode)),progress);
     const rows=el('div','fp-checklist-items189');
     data.items.forEach((item,index)=>{
       const row=el('div','fp-checklist-item189');const label=el('label','fp-checklist-label189');
       const check=el('input');check.type='checkbox';check.checked=item.checked;check.disabled=!canToggle;
       check.addEventListener('change',()=>{const target=check.checked;check.checked=item.checked;act(rec,{op:'toggle',itemId:item.id,checked:target});});
-      const contents=el('span','');const text=el('span',item.checked?'fp-checklist-done189':'',texts[index]??'Пункт недоступен');
+      const contents=el('span','fp-checklist-item-text189');const text=el('span',item.checked?'fp-checklist-done189':'',texts[index]??'Пункт недоступен');
       contents.append(text);
       if(item.checked&&item.completedBy)contents.append(el('small','fp-checklist-actor189',item.completedBy.name||'Участник'));
       label.append(check,contents);row.append(label);
-      if(canEdit){
+      if(editing){
         const tools=el('div','fp-checklist-tools189');
         const edit=button('✎',()=>editItem(rec,item,texts[index]));edit.disabled=texts[index]===null;edit.title='Редактировать';
         const up=button('↑',()=>act(rec,{op:'move',itemId:item.id,beforeId:data.items[index-1]?.id}));up.disabled=index===0;up.title='Выше';
@@ -273,8 +287,8 @@
       rows.append(row);
     });
     body.append(rows);
-    if(canEdit)body.append(button('+ Добавить пункт',()=>editItem(rec,null,'')));
-    if(own){const select=selectMode(data.mode);select.setAttribute('aria-label','Изменить права доступа');select.addEventListener('change',()=>{const next=select.value;select.value=data.mode;act(rec,{op:'mode',mode:next});});body.append(select);}
+    if(editing)body.append(button('+ Добавить пункт',()=>editItem(rec,null,'')));
+    if(editing&&own){const select=selectMode(data.mode);select.setAttribute('aria-label','Изменить права доступа');select.addEventListener('change',()=>{const next=select.value;select.value=data.mode;act(rec,{op:'mode',mode:next});});body.append(select);}
     rec.root.replaceChildren(body);
   }
   async function refresh(rec){
@@ -290,8 +304,21 @@
     for(const event of ['click','pointerdown','touchstart','contextmenu'])root.addEventListener(event,e=>e.stopPropagation());
     const bubble=row.querySelector('.bubble');
     if(!bubble)return;
+    const title=bubble.querySelector('.message-text');
+    if(!title)return;
+    const header=el('div','fp-checklist-titlebar189');
+    const toggle=button('✎',()=>{
+      if(!rec.data||rec.busy||!current(ctx))return;
+      if(Number(state.me?.id)!==Number(rec.data.authorId)&&rec.data.mode!=='public')return;
+      rec.editing=!rec.editing;rec.dragId=null;renderChecklist(rec);
+    });
+    toggle.classList.add('fp-checklist-edit-toggle189');
+    toggle.hidden=true;toggle.disabled=true;
+    toggle.title='Редактировать чек-лист';toggle.setAttribute('aria-label',toggle.title);
+    for(const event of ['pointerdown','touchstart','contextmenu'])toggle.addEventListener(event,e=>e.stopPropagation());
+    bubble.insertBefore(header,title);header.append(title,toggle);
     bubble.insertBefore(root,bubble.querySelector('.meta'));
-    const rec={root,ctx,id:Number(message.id),data:null,paintTicket:0,busy:false,dragId:null};
+    const rec={root,ctx,headerButton:toggle,id:Number(message.id),data:null,texts:[],editing:false,paintTicket:0,busy:false,dragId:null};
     records.set(root,rec);void refresh(rec);
   }
   function refreshMounted(id=null){
