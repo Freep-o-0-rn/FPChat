@@ -51,5 +51,36 @@ run(async({newClient,errors,temp,root})=>{
   await page.route(matcher,route=>route.request().method()==='PUT'?route.abort():route.continue());
   try{await wheel(-700);await settle();const before=await snap();assert(before.saved&&!before.saved.atBottom);await page.evaluate(()=>showChatsList());await open();const after=await snap();assert.equal(after.anchor.anchorMessageId,before.saved.anchorMessageId);assert(Math.abs(after.anchor.anchorOffsetPx-before.saved.anchorOffsetPx)<=2);return{before,after};}finally{await page.unroute(matcher);await page.evaluate(()=>FPScroll173.positionState.retry());}
  });
+ await check('all 1000 messages traversed using trusted wheel input in both directions',async()=>{
+  await tail();await page.evaluate(()=>openChat(audit190.roomId));await page.waitForFunction(()=>chatViewReadyRoomId===audit190.roomId);
+  const visited=new Set();const stats=[];const collect=async()=>{for(const id of await page.locator('#messages .bubble-wrap.msg').evaluateAll(rows=>rows.map(n=>Number(n.dataset.messageId)).filter(Number.isSafeInteger)))if(id>=seed.first&&id<=seed.last)visited.add(id);};
+  await collect();let maxMounted=0,maxDrift=0;
+  for(const direction of ['older','newer']){
+   for(let i=0;i<15;i++){
+    const flag=await page.evaluate(direction=>direction==='older'?activeChatHistory.hasMore:activeChatHistory.hasNewer,direction);if(!flag)break;
+    let release,started;const gate=new Promise(r=>release=r),seen=new Promise(r=>started=r);
+    const matcher=url=>url.pathname.endsWith('/rooms/'+seed.roomId+'/messages')&&url.searchParams.has(direction==='older'?'before':'after');
+    await page.route(matcher,async route=>{started();await gate;await route.continue();});
+    try{
+     await wheel(direction==='older'?-100000:100000);
+     await Promise.race([seen,new Promise((_,reject)=>setTimeout(()=>reject(Error('history page not requested: '+direction)),5000))]);
+     await page.waitForTimeout(300);const before=await snap();release();await page.waitForFunction(()=>!activeChatHistory.loading);await settle();
+     const after=await snap();const drift=await page.evaluate(a=>{const n=findMessageElement(a.anchorMessageId);return n?Math.abs(n.getBoundingClientRect().top-document.getElementById('messages').getBoundingClientRect().top-a.anchorOffsetPx):null;},before.anchor);
+     maxMounted=Math.max(maxMounted,after.mounted);if(drift!==null)maxDrift=Math.max(maxDrift,drift);
+     stats.push({direction,page:i+1,mounted:after.mounted,drift,first:after.anchor.anchorMessageId});await collect();
+     console.log('PAGE190',JSON.stringify(stats.at(-1)));assert(drift!==null&&drift<=2,JSON.stringify(stats.at(-1)));assert(after.mounted<=300);
+    }finally{release();await page.unroute(matcher);}
+   }
+  }
+  assert.equal(visited.size,1000);return{visited:visited.size,pages:stats.length,maxMounted,maxDrift,stats};
+ });
+ await check('card height mutation during native scroll quiet period must not change anchor',async()=>{
+  await tail();await page.evaluate(()=>openChat(audit190.roomId));await settle();
+  await wheel(-900);
+  await page.waitForFunction(()=>FPScroll173.positionState.interacting()&&FPScroll173.positionState.mode()==='READ_HISTORY');
+  const before=await page.evaluate(()=>{const b=document.getElementById('messages'),a=getFirstVisibleMessageAnchor(b),rows=[...b.querySelectorAll('.bubble-wrap.msg')],i=rows.findIndex(n=>Number(n.dataset.messageId)===a.anchorMessageId);if(i<1)throw Error('no preceding row');const row=rows[i-1];const original=row.getBoundingClientRect().height;row.style.minHeight=(original+300)+'px';return{anchor:a,top:b.scrollTop};});
+  await settle();const after=await snap();const drift=await page.evaluate(a=>{const n=findMessageElement(a.anchorMessageId);return n?Math.abs(n.getBoundingClientRect().top-document.getElementById('messages').getBoundingClientRect().top-a.anchorOffsetPx):null;},before.anchor);
+  console.log('ACTIVE_RESIZE',JSON.stringify({before,after,drift}));assert(drift!==null&&drift<=2,JSON.stringify({before,after,drift}));return{before,after,drift};
+ });
  await check('uncaught browser errors',()=>{assert.deepEqual(errors,[]);return errors;});
 }).catch(e=>{results.push({name:'harness',status:'FAIL',error:e.stack});console.error(e);}).finally(()=>{const report={results,passed:results.filter(x=>x.status==='PASS').length,failed:results.filter(x=>x.status==='FAIL').length};fs.mkdirSync('audit-results',{recursive:true});fs.writeFileSync('audit-results/native.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));if(report.failed)process.exitCode=1;});
