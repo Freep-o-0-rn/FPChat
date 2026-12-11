@@ -51,6 +51,7 @@ async function exercise(api={create,compare,choose}){
  const prior=get('A');const a=box.children.find(n=>Number(n.dataset.messageId)===prior.anchorMessageId);const next=box.children[box.children.indexOf(a)+1],nextOffset=next.getBoundingClientRect().top;box.children.splice(box.children.indexOf(a),1);mutation();check(Math.abs(next.getBoundingClientRect().top-nextOffset)<=1,'deleted anchor uses next surviving row');
  const t=worker.navigate(box);owner.write(box,box.scrollHeight,'auto');worker.finishNavigation(box,t);advance(180);check(get('A').atBottom,'explicit navigation commits tail');
  box.clientHeight=350;resize();check(bottom(box),'viewport resize holds tail');
+ input(4200);const jumpTicket=worker.navigate(box);check(!get('A').atBottom,'starting navigation commits preceding user action');owner.write(box,box.scrollHeight,'auto');worker.finishNavigation(box,jumpTicket);check(get('A').atBottom,'completed navigation persists before a fast room switch');
  check(api.compare({positionVersion:2,positionWriter:'a'},{positionVersion:1,positionWriter:'z'})>0,'version ordering');
  check(api.compare({positionVersion:2,positionWriter:'b'},{positionVersion:2,positionWriter:'a'})>0,'same revision tie-break');
  worker.detach();return passed;

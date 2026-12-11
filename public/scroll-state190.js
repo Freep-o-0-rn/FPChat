@@ -121,9 +121,9 @@ function create(owner,deps){
   }
   function flush(keepalive=false){const a=active;if(!a)return;if(a.dirty&&!a.navigation)commit(a);void sync(a.key,keepalive);}
   function detach(){const a=active;if(!a)return;flush(true);stopSettle(a);a.clean.forEach(fn=>fn());active=null;epoch++;}
-  function navigate(box){const a=active;if(!a||a.box!==box)return null;stopSettle(a);a.interacting=false;a.pressed=false;a.navigation=true;a.expected=null;a.dirty=false;return ++epoch;}
+  function navigate(box){const a=active;if(!a||a.box!==box)return null;if(a.dirty&&!a.navigation)commit(a);stopSettle(a);a.interacting=false;a.pressed=false;a.navigation=true;a.expected=null;a.dirty=false;return ++epoch;}
   function cancelNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||ticket!==epoch||!a.navigation)return;stopSettle(a);a.navigation=false;a.dirty=false;epoch++;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';}
-  function finishNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||!a.navigation||ticket!==epoch)return;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;settle(a);}
+  function finishNavigation(box,ticket=epoch){const a=active;if(!a||a.box!==box||!a.navigation||ticket!==epoch)return;stopSettle(a);a.navigation=false;capture(a);a.mode=isBottom(box)?'FOLLOW_BOTTOM':'READ_HISTORY';a.dirty=true;commit(a);}
   return {select,attach,detach,flush,retry,afterWrite,navigate,finishNavigation,cancelNavigation,ticket:()=>epoch,navigation:()=>!!active?.navigation,mode:()=>active?.mode||null,interacting:()=>!!active?.interacting,refresh:()=>{if(active)compensate(active);},debug:()=>active?{mode:active.mode,dirty:active.dirty,anchors:active.anchors.map(x=>({...x}))}:null};
 }
 const api={create,compare,choose};

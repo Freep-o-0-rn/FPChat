@@ -4,4 +4,6 @@ Existing FPScroll173 remains sole writer. The position worker uses input intent,
 
 ## Validation
 
-`npm run test:190:scroll` runs the actual position worker with a deterministic geometry/network fixture containing 1000 rows. 23 assertions passed in an isolated JavaScript runtime. Browser tests on real Node/SQLite/Chromium and physical iOS/Android are still outstanding. The fixture does not measure FPS or RAM. Existing release-specific gates may reject a new build number; this branch does not relax those gates.
+`npm run test:190:scroll` runs the actual position worker with a deterministic geometry/network fixture containing 1000 rows. 25 assertions passed in an isolated JavaScript runtime. Browser tests on real Node/SQLite/Chromium and physical iOS/Android are still outstanding. The fixture does not measure FPS or RAM. Existing release-specific gates may reject a new build number; this branch does not relax those gates.
+
+Additional isolated geometry checks: 16 page transitions over 1000 variable-height messages, max 300 mounted rows, zero modeled pixel drift. The exact upsert SQL was also executed in an isolated SQLite database: six ordering assertions passed, including delayed and unversioned writes. The real Express/SQLite server and browser were not started.

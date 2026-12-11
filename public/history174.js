@@ -311,18 +311,20 @@
     const history=activeChatHistory,box=document.getElementById('messages');
     if(!history||!isCurrentMessagesBox(box))return;
     if(history.unloadedUnreadCount>0){
+      const ticket=scrollCoordinator.positionState?.navigate(box);
       const view=captureRoomView170(),task=transaction(history,view);
       let first;
       try{
         const data=await page(view,{limit:'1'},task.signal);
-        if(!task.current())return;
+        if(!task.current()||scrollCoordinator.positionState?.ticket()!==ticket)return;
         first=Number(data.firstUnreadMessageId)||0;
-      }catch(error){if(error.name!=='AbortError')console.warn('Unread anchor load failed',error);return;}
+      }catch(error){scrollCoordinator.positionState?.cancelNavigation(box,ticket);if(error.name!=='AbortError')console.warn('Unread anchor load failed',error);return;}
       finally{task.finish();}
       const target=first?findMessageElement(first)||await jump(first):null;
-      if(!valid(view))return;
+      if(!valid(view)||scrollCoordinator.positionState?.ticket()!==ticket)return;
       if(target)scrollCoordinator.focus(target,'smooth',8);
       else if(!first)scrollCoordinator.navigateBottom(box);
+      else scrollCoordinator.positionState?.cancelNavigation(box,ticket);
       return;
     }
     const first=box.querySelector('.msg[data-read="0"][data-incoming="1"]');
