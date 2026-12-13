@@ -39,7 +39,7 @@ async function load(a,cursor=null,preserve=false){
     group.append(b);
   }else{
     let title='Голосовое сообщение';
-    if(a.kind==='checklist'){try{title=await decryptText(item.iv,item.ciphertext,a.view.key);}catch{title='Чек-лист';}}
+    if(a.kind==='checklist'){try{title=await decryptText(item.iv,item.ciphertext,a.view.key);}catch{title='Список';}}
     if(!live(a)||signal.aborted)return;
     const b=button('',()=>jump(a,item.message_id));b.className='fp-media191-row';
     b.append(el('strong','',title),el('small','',[item.sender_name,a.kind==='checklist'?item.checked+'/'+item.total+' выполнено':Math.round(Number(item.duration_seconds)||0)+' с'].filter(Boolean).join(' · ')));

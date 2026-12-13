@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [regression192-navigation-browser, regression178-back-scroll-browser, regression178-gesture-layer-browser, regression178-message-gesture-browser, regression1888-desktop-browser, regression185-photo-zoom-browser, regression186-loading-browser, regression186-media-cache-browser, regression190-native-audit, regression174-browser, regression178-header-keyboard-browser]
+        script: [regression1921-list-theme-browser, regression1892-checklist-draft, regression192-navigation-browser, regression178-back-scroll-browser, regression178-gesture-layer-browser, regression178-message-gesture-browser, regression1888-desktop-browser, regression185-photo-zoom-browser, regression186-loading-browser, regression186-media-cache-browser, regression190-native-audit, regression174-browser, regression178-header-keyboard-browser]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

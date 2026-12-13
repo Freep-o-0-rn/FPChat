@@ -52,3 +52,31 @@
 .fp-checklist-editing189 .fp-checklist-item189{grid-template-columns:minmax(0,1fr);gap:4px}
 .fp-checklist-editing189 .fp-checklist-input189{box-sizing:border-box;width:100%}
 @media(min-width:700px){.fp-checklist-editing189 .fp-checklist-item189{grid-template-columns:minmax(0,1fr) auto;align-items:start}}
+
+/* Build 192.1: theme-aware lists, without changing message geometry. */
+:root{--fp-list-success:#187b58;--fp-list-success-soft:#d9efe4;--fp-list-action:#176bb3;--fp-list-action-bg:#176bb3;--fp-list-border:#c6d3e0;--fp-list-muted:#536579;--fp-list-field:#f4f7fb;--fp-list-danger:#b52f3d}
+:root[data-theme='dark']{--fp-list-success:#68d4a4;--fp-list-success-soft:#254c40;--fp-list-action:#8ac8ff;--fp-list-action-bg:#176bb3;--fp-list-border:#40566c;--fp-list-muted:#afc0d1;--fp-list-field:#101923;--fp-list-danger:#ff9399}
+.fp-checklist-dialog189{background:var(--panel);color:var(--text);border-color:var(--fp-list-border);color-scheme:light;box-shadow:0 12px 44px #0004}
+:root[data-theme='dark'] .fp-checklist-dialog189{color-scheme:dark}
+.fp-checklist-dialog189::backdrop{background:#0009}
+.fp-checklist-dialog189 .fp-checklist-head189{color:var(--text)}
+.fp-checklist-dialog189 .fp-checklist-head189 strong{font-weight:650}
+.fp-checklist-dialog189 .fp-checklist-input189,.fp-checklist189 .fp-checklist-input189{background:var(--fp-list-field);color:var(--text);border-color:var(--fp-list-border)}
+.fp-checklist-dialog189 .fp-checklist-input189::placeholder{color:var(--fp-list-muted)}
+.fp-checklist-dialog189 .fp-checklist-button189,.fp-checklist-dock189 .fp-checklist-button189{background:var(--fp-list-field);border-color:var(--fp-list-border);color:var(--text)}
+.fp-checklist-dialog189 .fp-checklist-primary189{background:var(--fp-list-action-bg);border-color:var(--fp-list-action-bg);color:#fff;font-weight:600}
+.fp-checklist189 .fp-checklist-add189,.fp-checklist-dialog189 .fp-checklist-add189{background:var(--accent-soft);border-color:transparent;color:var(--fp-list-action);font-weight:600}
+.fp-checklist189 .fp-checklist-danger189,.fp-checklist-dialog189 .fp-checklist-danger189,.fp-checklist-dock189 .fp-checklist-danger189{color:var(--fp-list-danger);background:transparent}
+.fp-checklist189 .fp-checklist-label189 input[type=checkbox]{accent-color:var(--fp-list-success)}
+.fp-checklist189 .fp-checklist-progress189{accent-color:var(--fp-list-success)}
+.fp-checklist189 .fp-checklist-progress189::-webkit-progress-value{background:var(--fp-list-success)}
+.fp-checklist189 .fp-checklist-progress189::-moz-progress-bar{background:var(--fp-list-success)}
+.fp-checklist189 .fp-checklist-done189{color:var(--fp-list-success);opacity:1}
+.fp-checklist189 .fp-checklist-actor189,.fp-checklist189 .fp-checklist-status189{color:inherit;opacity:.85}
+.fp-checklist-edit-toggle189{color:var(--fp-list-action)}
+.fp-checklist-edit-toggle189[aria-pressed=true]{color:var(--fp-list-success)}
+.fp-checklist-error189{color:var(--fp-list-danger)}
+.fp-checklist-dock189{border-color:var(--fp-list-border);background:var(--panel);color:var(--text)}
+.fp-checklist-dock-text189 small{color:var(--fp-list-muted);opacity:1}
+.fp-checklist-dialog189 button:focus-visible,.fp-checklist-dialog189 input:focus-visible,.fp-checklist-dialog189 select:focus-visible,.fp-checklist189 button:focus-visible,.fp-checklist189 input:focus-visible,.fp-checklist-edit-toggle189:focus-visible,.fp-checklist-dock189 button:focus-visible{outline:2px solid var(--fp-list-action);outline-offset:2px}
+@media(hover:hover){.fp-checklist-button189:not(:disabled):not(.fp-checklist-primary189):hover,.fp-checklist-edit-toggle189:not(:disabled):hover{background:var(--accent-soft)}}

@@ -12,6 +12,8 @@
   }
   function button(text,fn){
     const b=el('button','fp-checklist-button189',text);
+    if(['Отправить','Сохранить'].includes(text))b.classList.add('fp-checklist-primary189');
+    else if(text.startsWith('+ '))b.classList.add('fp-checklist-add189');
     b.type='button';b.addEventListener('click',e=>{e.stopPropagation();fn(e);});return b;
   }
   function field(value='',placeholder=''){
@@ -35,7 +37,7 @@
     const url=endpoint(ctx,id)+(method==='GET'?'?deviceId='+encodeURIComponent(ctx.deviceId):'');
     const response=await fetch(url,{method,cache:'no-store',signal:ctx.view.context?.signal,headers:method==='GET'?undefined:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify({...body,deviceId:ctx.deviceId})});
     const data=await response.json().catch(()=>null);
-    if(!response.ok||!data?.ok)throw Object.assign(new Error(data?.code==='CHECKLIST_REVISION_CONFLICT'?'Список изменился. Повторите действие.':data?.error||'Ошибка чек-листа'),{status:response.status,code:data?.code});
+    if(!response.ok||!data?.ok)throw Object.assign(new Error(data?.code==='CHECKLIST_REVISION_CONFLICT'?'Список изменился. Повторите действие.':data?.error||'Ошибка списка'),{status:response.status,code:data?.code});
     return data;
   }
   async function enc(ctx,value){
@@ -66,7 +68,7 @@
     const abort=()=>close('context');
     const requestClose=()=>options.onRequestClose?options.onRequestClose(close):close();
     if(options.onMinimize){
-      const minimize=button('−',()=>options.onMinimize(close));minimize.title='Свернуть';minimize.setAttribute('aria-label','Свернуть создание чек-листа');actions.append(minimize);
+      const minimize=button('−',()=>options.onMinimize(close));minimize.title='Свернуть';minimize.setAttribute('aria-label','Свернуть создание списка');actions.append(minimize);
     }
     const x=button('✕',requestClose);x.title='Закрыть';x.setAttribute('aria-label','Закрыть');actions.append(x);
     head.append(el('strong','',title),actions);panel.append(head);
@@ -93,18 +95,18 @@
     const draft=creationDraft;
     if(!draftDock){
       draftDock=el('div','fp-checklist-dock189');
-      draftDock.setAttribute('aria-label','Свёрнутый черновик чек-листа');
+      draftDock.setAttribute('aria-label','Свёрнутый черновик списка');
       document.body.append(draftDock);
     }
     const details=el('span','fp-checklist-dock-text189');
-    details.append(el('strong','','Черновик чек-листа'),el('small','',draftName(draft)+' · '+(draft.title.trim()||'Без названия')));
+    details.append(el('strong','','Черновик списка'),el('small','',draftName(draft)+' · '+(draft.title.trim()||'Без названия')));
     const restore=button('Развернуть',()=>void restoreDraft());
     restore.disabled=restoring||draft.busy;
     const discard=button('✕',()=>{
       if(draft.busy||restoring)return;
-      if(confirm('Удалить черновик чек-листа?')){creationDraft=null;syncDraftDock();}
+      if(confirm('Удалить черновик списка?')){creationDraft=null;syncDraftDock();}
     });
-    discard.disabled=draft.busy||restoring;discard.setAttribute('aria-label','Удалить черновик');
+    discard.classList.add('fp-checklist-danger189');discard.disabled=draft.busy||restoring;discard.setAttribute('aria-label','Удалить черновик');
     draftDock.replaceChildren(details,restore,discard);
   }
   async function restoreDraft(){
@@ -131,7 +133,7 @@
     if(creationDraft!==draft||draft.dialog||draft.busy)return;
     let ctx;try{ctx=context(draft.roomId);}catch(e){alert(e.message);return;}
     if(ctx.deviceId!==draft.deviceId){alert('Устройство черновика изменилось');return;}
-    const dialog=modal(ctx,'Новый чек-лист',(panel,err,close)=>{
+    const dialog=modal(ctx,'Новый список',(panel,err,close)=>{
       const name=field(draft.title,'Название');name.setAttribute('aria-label','Название списка');
       const list=el('div','fp-checklist-list189');
       const mode=selectMode(draft.mode);mode.setAttribute('aria-label','Права доступа');
@@ -143,7 +145,8 @@
         if(list.children.length>=100)return;
         const row=el('div','fp-checklist-row189');const input=field(value,'Пункт');
         input.setAttribute('aria-label','Пункт списка');input.addEventListener('input',save);
-        row.append(input,button('↑',()=>{if(row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);save();}),button('↓',()=>{if(row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);save();}),button('✕',()=>{row.remove();save();}));
+        const remove=button('✕',()=>{row.remove();save();});remove.classList.add('fp-checklist-danger189');remove.setAttribute('aria-label','Удалить пункт');
+        row.append(input,button('↑',()=>{if(row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);save();}),button('↓',()=>{if(row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);save();}),remove);
         list.append(row);return input;
       }
       for(const value of draft.items)add(value);
@@ -186,7 +189,7 @@
         if(draft.busy)return;
         draft.capture?.();
         const dirty=draft.title.trim()||draft.items.some(x=>x.trim())||draft.mode!=='shared';
-        if(dirty&&!confirm('Удалить черновик чек-листа?'))return;
+        if(dirty&&!confirm('Удалить черновик списка?'))return;
         if(creationDraft===draft)creationDraft=null;
         close('discard');
       },
@@ -201,7 +204,7 @@
   function attachments(roomId,input){
     let ctx;try{ctx=context(roomId);}catch{return;}
     modal(ctx,'Вложения',(panel,err,close)=>{
-      panel.append(button('Фото и файлы',()=>{close();input.click();}),button(creationDraft?'Продолжить чек-лист':'Чек-лист',()=>{close();create(roomId);}));
+      panel.append(button('Фото и файлы',()=>{close();input.click();}),button(creationDraft?'Продолжить список':'Список',()=>{close();create(roomId);}));
     });
   }
   function editItem(rec,item,text){
@@ -257,7 +260,7 @@
     rec.headerButton.hidden=!canEdit;
     rec.headerButton.disabled=!canEdit;
     rec.headerButton.textContent=editing?'✓':'✎';
-    rec.headerButton.title=editing?'Готово':'Редактировать чек-лист';
+    rec.headerButton.title=editing?'Готово':'Редактировать список';
     rec.headerButton.setAttribute('aria-label',rec.headerButton.title);
     rec.headerButton.setAttribute('aria-pressed',String(Boolean(editing)));
     const done=data.items.filter(i=>i.checked).length;
@@ -279,7 +282,7 @@
         const edit=button('✎',()=>editItem(rec,item,texts[index]));edit.disabled=texts[index]===null;edit.title='Редактировать';
         const up=button('↑',()=>act(rec,{op:'move',itemId:item.id,beforeId:data.items[index-1]?.id}));up.disabled=index===0;up.title='Выше';
         const down=button('↓',()=>act(rec,{op:'move',itemId:item.id,beforeId:data.items[index+2]?.id??null}));down.disabled=index===data.items.length-1;down.title='Ниже';
-        const remove=button('✕',()=>{if(confirm('Удалить пункт?'))act(rec,{op:'remove',itemId:item.id});});remove.title='Удалить';
+        const remove=button('✕',()=>{if(confirm('Удалить пункт?'))act(rec,{op:'remove',itemId:item.id});});remove.title='Удалить';remove.classList.add('fp-checklist-danger189');
         tools.append(edit,up,down,remove);row.append(tools);
         row.draggable=true;
         row.addEventListener('dragstart',e=>{e.stopPropagation();rec.dragId=item.id;e.dataTransfer.setData('text/plain',item.id);e.dataTransfer.effectAllowed='move';});
@@ -317,7 +320,7 @@
     });
     toggle.classList.add('fp-checklist-edit-toggle189');
     toggle.hidden=true;toggle.disabled=true;
-    toggle.title='Редактировать чек-лист';toggle.setAttribute('aria-label',toggle.title);
+    toggle.title='Редактировать список';toggle.setAttribute('aria-label',toggle.title);
     for(const event of ['pointerdown','touchstart','contextmenu'])toggle.addEventListener(event,e=>e.stopPropagation());
     bubble.insertBefore(header,title);header.append(title,toggle);
     bubble.insertBefore(root,bubble.querySelector('.meta'));

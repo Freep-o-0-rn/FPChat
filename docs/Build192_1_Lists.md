@@ -1,0 +1,3 @@
+# Build 192.1 — Lists
+
+User-visible terminology is now «Список». Internal message type `checklist`, API endpoints, storage schema, encryption, permissions and synchronization remain unchanged. CSS is scoped to existing list selectors; app theme tokens provide the panel/text colors, separate theme-aware accent/success/danger tokens color list controls. No new scroll writer, layout owner, or navigation change. The original geometry is retained; font weight and native color-scheme may still affect rendering on individual devices. Browser tests verify computed theme colors, labels, draft lifecycle, and normal list operations. Physical mobile visual acceptance remains outstanding.

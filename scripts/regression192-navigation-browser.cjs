@@ -87,7 +87,7 @@ run(async({newClient,errors})=>{
  // Attachment and draft creation use the actual dialog owner.
  const attach=async()=>{await page.locator('.composer-attach').click();await page.locator('dialog.fp-checklist-dialog189[open]').waitFor();};
  await attach();await back('checklist','dialog.fp-checklist-dialog189');
- await attach();await page.getByRole('button',{name:'Чек-лист',exact:true}).click();
+ await attach();await page.getByRole('button',{name:'Список',exact:true}).click();
  const d=page.locator('dialog.fp-checklist-dialog189[open]');
  await d.getByRole('textbox',{name:'Название списка',exact:true}).fill('Draft retained 192');
  await d.getByRole('textbox',{name:'Пункт списка'}).first().fill('Keep this item');

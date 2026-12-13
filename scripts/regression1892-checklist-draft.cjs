@@ -5,6 +5,7 @@ async function exercise(source){
  const check=(ok,msg)=>{if(!ok)throw Error(msg);count++;};
  class N {
   constructor(tag){this.tagName=tag;this.children=[];this.events={};this.attrs={};this.value='';this.textContent='';this.disabled=false;this.open=false;}
+  get classList(){return {add:(...names)=>{this.className=[...new Set([...(this.className||'').split(/\s+/).filter(Boolean),...names])].join(' ');}};}
   append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
   insertBefore(n,b){n.remove();const i=this.children.indexOf(b);n.parent=this;this.children.splice(i<0?this.children.length:i,0,n);}
   remove(){if(this.parent){this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}}
@@ -35,12 +36,12 @@ async function exercise(source){
  const aria=(root,t)=>root.querySelectorAll('input,select,button').find(n=>n.attrs['aria-label']===t);
  const items=root=>root.querySelectorAll('input').filter(n=>n.attrs['aria-label']==='Пункт списка');
  const tick=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
- api.attachments('a',new N('input'));btn(dialogs()[0],'Чек-лист').click();
+ api.attachments('a',new N('input'));btn(dialogs()[0],'Список').click();
  let d=dialogs()[0],name=aria(d,'Название списка');name.value='Покупки';name.fire('input');
  items(d)[0].value='Хлеб';items(d)[0].fire('input');btn(d,'+ Добавить пункт').click();
  items(d)[1].value='Молоко';items(d)[1].fire('input');btn(d,'+ Добавить пункт').click();
  const mode=aria(d,'Права доступа');mode.value='public';mode.fire('change');
- aria(d,'Свернуть создание чек-листа').click();
+ aria(d,'Свернуть создание списка').click();
  check(!dialogs().length&&claims===0,'minimize releases layer');check(!!dock(),'dock exists');
  nav.navigate('b');btn(dock(),'Развернуть').click();await tick();
  check(state.roomId==='a','original room restored');d=dialogs()[0];
