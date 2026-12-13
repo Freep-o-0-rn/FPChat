@@ -1409,6 +1409,11 @@ installVoiceServer({
   userBlocks: fpUserBlocks165
 });
 
+require('./src/scheduled-messages193').installScheduled193({
+  app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
+  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage
+});
+
 cleanupExpiredSoloRooms();
 setInterval(cleanupExpiredSoloRooms, 10 * 60 * 1000);
 server.listen(APP_PORT, APP_HOST, () => console.log(`FPChat listening on http://${APP_HOST}:${APP_PORT}`));

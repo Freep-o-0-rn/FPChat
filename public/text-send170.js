@@ -39,10 +39,169 @@
     try { contexts.finishOperation(operation, status); } catch {}
   }
 
+  // Build 193: scheduled text uses this existing text-send owner, not a second submit handler.
+  const scheduledForms = new WeakSet();
+  let scheduledOverlay = null;
+  const scheduleStyle=document.createElement('style');
+  scheduleStyle.textContent=
+    '.fp-scheduled193-overlay{position:fixed;inset:0;z-index:4600;background:#0008;display:grid;place-items:center;padding:16px;box-sizing:border-box;overscroll-behavior:contain;touch-action:pan-y}'+
+    '.fp-scheduled193-panel{width:min(440px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:inherit;border-radius:16px;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}'+
+    '.fp-scheduled193-panel header,.fp-scheduled193-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.fp-scheduled193-panel header strong{flex:1}.fp-scheduled193-panel button,.fp-scheduled193-panel input,.fp-scheduled193-panel textarea{font:inherit;color:inherit;border:1px solid #8893a344;border-radius:9px;padding:10px;background:transparent;box-sizing:border-box}.fp-scheduled193-panel button{cursor:pointer;text-align:left}.fp-scheduled193-panel button:disabled{opacity:.45;cursor:default}.fp-scheduled193-panel .fp-scheduled193-primary{background:var(--accent);color:white;text-align:center}.fp-scheduled193-panel textarea{width:100%;min-height:90px;resize:vertical}.fp-scheduled193-panel input{width:100%;min-width:0}.fp-scheduled193-row{display:flex;flex-direction:column;gap:8px;border:1px solid #8893a344;padding:10px;border-radius:12px}.fp-scheduled193-row small,.fp-scheduled193-note{color:var(--muted);font-size:12px}.fp-scheduled193-text{white-space:pre-wrap;overflow-wrap:anywhere}.fp-scheduled193-error{color:var(--danger,#e85b5b);font-size:12px}.fp-scheduled193-calendar{position:relative;flex:0 0 32px;width:32px;height:36px;border:0;background:transparent;color:var(--muted);padding:4px;cursor:pointer}.fp-scheduled193-calendar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.fp-scheduled193-calendar[data-count]:after{content:attr(data-count);position:absolute;right:-2px;top:0;background:var(--accent);color:white;border-radius:9px;padding:0 4px;font-size:10px}.fp-voice-recording .fp-scheduled193-calendar,.fp-voice-previewing .fp-scheduled193-calendar,.fp-voice-processing .fp-scheduled193-calendar,.fp-editing-message .fp-scheduled193-calendar,.room-closed .fp-scheduled193-calendar{display:none!important}';
+  document.head.appendChild(scheduleStyle);
+  const node193=(tag,cls='',text='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
+  const button193=(text,action,cls='')=>{const b=node193('button',cls,text);b.type='button';b.onclick=action;return b;};
+  const live193=a=>scheduledOverlay===a&&contexts.isCurrent(a.context)&&a.form.isConnected;
+  const editable193=form=>form.isConnected&&!form.closest('.room-closed,.fp-editing-message')&&!form.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing');
+  function close193(){
+    const a=scheduledOverlay;if(!a)return;
+    scheduledOverlay=null;a.controller.abort();a.release?.();a.root.remove();
+  }
+  function dateInput193(ms){
+    const d=new Date(ms),pad=n=>String(n).padStart(2,'0');
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+  }
+  async function request193(context,deviceId,method='GET',id='',body=null,signal){
+    const url='/api/rooms/'+encodeURIComponent(context.roomId)+'/scheduled'+(id?'/'+encodeURIComponent(id):'')+(method==='GET'?'?deviceId='+encodeURIComponent(deviceId):'');
+    const response=await fetch(url,{method,cache:'no-store',signal,...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceId})})});
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data?.ok)throw Error(data?.error||'NETWORK_ERROR');
+    return data;
+  }
+  const error193=error=>({INVALID_CONTENT_OR_TIME:'Укажите будущее время (не более года) и непустой текст.',REVISION_CONFLICT:'Сообщение изменено. Откройте список заново.',ROOM_UNAVAILABLE:'Чат недоступен для отправки.',NOT_FOUND:'Сообщение уже отправлено или удалено.',QUEUE_LIMIT:'Лимит: 100 сообщений.',ACCESS_REVOKED:'Доступ к чату закрыт.'}[error?.message]||'Не удалось выполнить действие. Попробуйте ещё раз.');
+  async function refreshCount193(form,context){
+    const button=form.querySelector('.fp-scheduled193-calendar'),deviceId=roomStoredDevice(context.roomId);
+    if(!button||!deviceId||!contexts.isCurrent(context))return;
+    try{
+      const data=await request193(context,deviceId,'GET','',null,context.signal);
+      if(!contexts.isCurrent(context)||!button.isConnected)return;
+      if(data.items.length)button.dataset.count=String(data.items.length);else delete button.dataset.count;
+    }catch{}
+  }
+  function open193(form,context,mode){
+    if(!contexts.isCurrent(context)||!editable193(form)||sendingForms.has(form))return;
+    const deviceId=roomStoredDevice(context.roomId);if(!deviceId)return;
+    close193();
+    const root=node193('div','fp-scheduled193-overlay'),panel=node193('section','fp-scheduled193-panel');
+    root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Отложенные сообщения');
+    root.append(panel);document.body.append(root);
+    const a={context,deviceId,form,root,panel,controller:new AbortController(),release:window.FPLayer173?.claim('modal','scheduled193'),busy:false};
+    scheduledOverlay=a;
+    context.signal?.addEventListener('abort',()=>{if(scheduledOverlay===a)close193();},{once:true,signal:a.controller.signal});
+    const input=form.querySelector('#msgInput');
+    a.snapshot={text:String(input?.value||''),replyId:ensureDraftState(context.roomId).replyTo?.messageId||null,clientId:crypto.randomUUID()};
+    if(mode==='menu'&&a.snapshot.text.trim())menu193(a);else void list193(a);
+  }
+  function header193(a,title){
+    a.panel.replaceChildren();
+    const head=node193('header');head.append(node193('strong','',title),button193('×',close193));a.panel.append(head);
+  }
+  function menu193(a){
+    header193(a,'Отправить сообщение');
+    a.panel.append(button193('◷  Отправить позже',()=>edit193(a)),button193('Отложенные сообщения',()=>void list193(a)));
+    a.panel.append(node193('small','fp-scheduled193-note','Секретные сообщения и одноразовый просмотр будут доступны после отдельной проверки безопасности.'));
+  }
+  async function list193(a){
+    if(!live193(a))return;
+    header193(a,'Отложенные сообщения');const loading=node193('div','','Загрузка…');a.panel.append(loading);
+    try{
+      const data=await request193(a.context,a.deviceId,'GET','',null,a.controller.signal);
+      if(!live193(a)||!loading.isConnected)return;
+      loading.remove();
+      if(!data.items.length)a.panel.append(node193('div','','Нет отложенных сообщений'));
+      for(const item of data.items){
+        let text;try{text=await decryptText(item.iv,item.ciphertext,a.context.key);}catch{text=null;}
+        if(!live193(a)||!a.panel.querySelector('header'))return;
+        const row=node193('div','fp-scheduled193-row'),actions=node193('div','fp-scheduled193-actions');
+        row.append(node193('small','',new Date(item.dueAt).toLocaleString('ru-RU')),node193('div','fp-scheduled193-text',text??'Не удалось расшифровать'));
+        if(item.error)row.append(node193('div','fp-scheduled193-error','Отправка не выполнена: чат недоступен.'));
+        const edit=button193('Изменить',()=>edit193(a,item,text));edit.disabled=text===null;
+        actions.append(edit,button193('Отправить сейчас',()=>void mutate193(a,item,'PATCH',{sendNow:true})),button193('Удалить',()=>{if(confirm('Удалить отложенное сообщение?'))void mutate193(a,item,'DELETE',{});}));
+        row.append(actions);a.panel.append(row);
+      }
+      if(a.snapshot.text.trim())a.panel.append(button193('Запланировать сообщение',()=>edit193(a)));
+      void refreshCount193(a.form,a.context);
+    }catch(error){if(live193(a)){loading.textContent=error193(error);a.panel.append(button193('Повторить',()=>void list193(a)));}}
+  }
+  async function mutate193(a,item,method,body){
+    if(!live193(a)||a.busy)return;
+    a.busy=true;
+    try{await request193(a.context,a.deviceId,method,item.clientId,{...body,revision:item.revision},a.controller.signal);if(live193(a))await list193(a);}
+    catch(error){if(live193(a))alert(error193(error));}
+    finally{a.busy=false;void refreshCount193(a.form,a.context);}
+  }
+  function edit193(a,item=null,plain=null){
+    if(!live193(a))return;
+    header193(a,item?'Изменить сообщение':'Отправить позже');
+    const text=node193('textarea');text.value=item?plain:a.snapshot.text;text.setAttribute('aria-label','Текст сообщения');text.maxLength=12000;
+    const date=node193('input');date.type='datetime-local';date.setAttribute('aria-label','Дата и время отправки');date.value=dateInput193(item?item.dueAt:Date.now()+3600000);
+    date.min=dateInput193(Date.now()+60000);
+    const error=node193('div','fp-scheduled193-error');
+    const save=button193(item?'Сохранить':'Запланировать',async()=>{
+      if(!live193(a)||a.busy)return;
+      const dueAt=new Date(date.value).getTime(),value=text.value.trim();
+      if(!value||!Number.isSafeInteger(dueAt)||dueAt<=Date.now()){error.textContent=error193({message:'INVALID_CONTENT_OR_TIME'});return;}
+      a.busy=true;save.disabled=true;error.textContent='';
+      const operation=contexts.beginOperation(a.context.roomId,'scheduled-text193');
+      try{
+        const encrypted=await encryptForKey(a.context.key,value);
+        if(!live193(a))return;
+        const data=await window.FPSendManager177.dispatch(()=>request193(a.context,a.deviceId,item?'PATCH':'POST',item?.clientId||'',{...encrypted,dueAt,...(item?{revision:item.revision}:{clientId:a.snapshot.clientId,replyToMessageId:a.snapshot.replyId})},a.controller.signal));
+        if(!data?.ok)return;
+        if(!item&&live193(a)){
+          const input=a.form.querySelector('#msgInput'),draft=ensureDraftState(a.context.roomId);
+          if(input?.value===a.snapshot.text&&(draft.replyTo?.messageId||null)===a.snapshot.replyId){
+            input.value='';draft.text='';draft.replyTo=null;updateReplyComposerBar();window.FPComposer177?.syncUI?.(a.form);autoResizeMessageInput(input);
+            void clearDraftOnServer(a.context.roomId);
+          }
+          close193();
+        }else if(live193(a))await list193(a);
+      }catch(e){if(live193(a))error.textContent=error193(e);}
+      finally{finish(operation,'complete');a.busy=false;save.disabled=false;void refreshCount193(a.form,a.context);}
+    },'fp-scheduled193-primary');
+    a.panel.append(text,date,error,save,button193('Назад',()=>item?void list193(a):menu193(a)));
+  }
+  function bindScheduled193(form,context){
+    if(scheduledForms.has(form))return;
+    const send=form.querySelector('#sendBtn');if(!send)return;
+    scheduledForms.add(form);
+    const calendar=button193('',()=>open193(form,context,'list'),'fp-scheduled193-calendar');
+    calendar.setAttribute('aria-label','Отложенные сообщения');
+    calendar.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><circle cx="14" cy="15" r="3"/><path d="M14 13v2l1 1"/></svg>';
+    send.before(calendar);
+    let press=null,suppressUntil=0;
+    function cancel(){if(!press)return;clearTimeout(press.timer);const lease=press.lease;press=null;lease?.release();}
+    send.addEventListener('pointerdown',e=>{
+      cancel();suppressUntil=0;
+      if(e.button!==0||!e.isPrimary||send.disabled||!editable193(form))return;
+      if(e.pointerType!=='mouse'&&window.FPGesture135?.currentLayer(e,send)!=='chat')return;
+      const p={id:e.pointerId,x:e.clientX,y:e.clientY,lease:null,timer:0};press=p;
+      if(e.pointerType!=='mouse'){
+        p.lease=window.FPGesture135?.watchAction('composer:scheduled193',e,cancel);
+        if(!p.lease){cancel();return;}
+      }
+      p.timer=setTimeout(()=>{
+        if(press!==p||!contexts.isCurrent(context)||!editable193(form)||send.disabled){cancel();return;}
+        if(p.lease&&!p.lease.claim()){cancel();return;}
+        suppressUntil=Date.now()+1200;
+        cancel();open193(form,context,'menu');
+      },500);
+    });
+    send.addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel();});
+    send.addEventListener('pointerup',cancel);send.addEventListener('pointercancel',cancel);send.addEventListener('pointerleave',cancel);
+    send.addEventListener('click',e=>{if(scheduledOverlay||Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();suppressUntil=0;}},true);
+    send.addEventListener('contextmenu',e=>{if(send.disabled||!editable193(form))return;e.preventDefault();cancel();suppressUntil=Date.now()+1200;open193(form,context,'menu');});
+    context.signal?.addEventListener('abort',cancel,{once:true});
+    const timer=setInterval(()=>{if(!form.isConnected||!contexts.isCurrent(context)){clearInterval(timer);cancel();return;}if(document.visibilityState==='visible')void refreshCount193(form,context);},10000);
+    context.signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});
+    void refreshCount193(form,context);
+  }
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&scheduledOverlay){e.preventDefault();e.stopImmediatePropagation();close193();}},true);
+  window.FPScheduled193=Object.freeze({close:close193,isOpen:()=>Boolean(scheduledOverlay)});
+
   async function submit(event) {
     event.preventDefault();
     const form = event.currentTarget || this;
-    if (sendingForms.has(form)) return;
+    if (sendingForms.has(form) || scheduledOverlay) return;
     const context = currentFormContext(form);
     if (!context) return;
 
@@ -166,6 +325,7 @@
     boundForms.set(form, context);
     form.dataset.fpTextSend170 = String(context.generation);
     form.onsubmit = dispatchSubmit;
+    bindScheduled193(form, context);
     return true;
   }
 

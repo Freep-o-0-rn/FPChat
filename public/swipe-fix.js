@@ -253,6 +253,7 @@
       if(root.matches('.message-pin-overlay'))return route192('pin-choice','modal',root,()=>click192(root,'[data-pin-cancel]'),root.querySelector('.message-pin-dialog')||root);
       if(root.matches('.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay'))return route192('room-pins','modal',root,()=>window.FPPinsScreen115?.back(root));
       if(root.matches('.fp-room-media191'))return route192('room-media','modal',root,()=>window.FPRoomMedia191?.close());
+      if(root.matches('.fp-scheduled193-overlay'))return route192('scheduled','modal',root,()=>window.FPScheduled193?.close(),root.querySelector('.fp-scheduled193-panel')||root);
       return null; // existing system-chat and other unrelated modal behavior stays unchanged
     }
     if(top==='modal'||top==='viewer')return null;
