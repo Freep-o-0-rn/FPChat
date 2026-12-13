@@ -22,6 +22,7 @@ run(async({newClient,origin,errors})=>{
  let items=await list();assert.equal(items.length,1);assert.notEqual(items[0].ciphertext,'отложенный текст');
  assert(!(await history()).some(x=>x.client_message_id===items[0].clientId));
  const denied=await fetch(base+'/scheduled?deviceId=not-a-member');assert.equal(denied.status,403);
+ const duplicate=await fetch(base+'/scheduled',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...items[0],deviceId:fixture.deviceId})});assert(duplicate.ok);assert.equal((await list()).length,1);
  await page.locator('.fp-scheduled193-calendar').click();
  await page.getByRole('button',{name:'Изменить',exact:true}).click();
  await page.getByRole('textbox',{name:'Текст сообщения'}).fill('изменённый текст');
@@ -38,5 +39,9 @@ run(async({newClient,origin,errors})=>{
  await page.close();
  await new Promise(resolve=>setTimeout(resolve,4500));
  assert.equal((await list()).length,0);assert.equal((await history()).filter(x=>x.client_message_id===pending.clientId).length,1);
- assert.deepEqual(errors,[]);console.log('PASS scheduled text: long press, ciphertext, edit, send now, offline dispatch, access check');
+ const replay=await fetch(base+'/scheduled',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...pending,deviceId:fixture.deviceId,dueAt:Date.now()+3000})});assert.equal((await replay.json()).published,true);assert.equal((await list()).length,0);
+ const cancelled={...pending,clientId:require('node:crypto').randomUUID(),deviceId:fixture.deviceId,dueAt:Date.now()+5000};
+ const create=await fetch(base+'/scheduled',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cancelled)});assert(create.ok);
+ const remove=await fetch(base+'/scheduled/'+cancelled.clientId,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:fixture.deviceId,revision:1})});assert(remove.ok);assert.equal((await list()).length,0);
+ assert.deepEqual(errors,[]);console.log('PASS scheduled text: long press, ciphertext, edit, send now, offline dispatch, access check, dedupe and cancellation');
 }).catch(error=>{console.error(error);process.exitCode=1;});

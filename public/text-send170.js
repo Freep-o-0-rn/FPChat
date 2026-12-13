@@ -93,12 +93,15 @@
   }
   function header193(a,title){
     a.panel.replaceChildren();
-    const head=node193('header');head.append(node193('strong','',title),button193('×',close193));a.panel.append(head);
+    const head=node193('header'),close=button193('×',close193);close.setAttribute('aria-label','Закрыть');head.append(node193('strong','',title),close);a.panel.append(head);
   }
   function menu193(a){
     header193(a,'Отправить сообщение');
-    a.panel.append(button193('◷  Отправить позже',()=>edit193(a)),button193('Отложенные сообщения',()=>void list193(a)));
-    a.panel.append(node193('small','fp-scheduled193-note','Секретные сообщения и одноразовый просмотр будут доступны после отдельной проверки безопасности.'));
+    a.panel.append(button193('◷  Отправить позже',()=>edit193(a)));
+    for(const label of ['Секретное сообщение','Самоуничтожение','Одноразовый просмотр']){
+      const entry=button193(label,()=>{});entry.disabled=true;entry.title='В разработке';a.panel.append(entry);
+    }
+    a.panel.append(button193('Отложенные сообщения',()=>void list193(a)),node193('small','fp-scheduled193-note','Скрытые сообщения пока недоступны.'));
   }
   async function list193(a){
     if(!live193(a))return;
@@ -106,11 +109,11 @@
     try{
       const data=await request193(a.context,a.deviceId,'GET','',null,a.controller.signal);
       if(!live193(a)||!loading.isConnected)return;
-      loading.remove();
+      loading.textContent='';loading.hidden=true;
       if(!data.items.length)a.panel.append(node193('div','','Нет отложенных сообщений'));
       for(const item of data.items){
         let text;try{text=await decryptText(item.iv,item.ciphertext,a.context.key);}catch{text=null;}
-        if(!live193(a)||!a.panel.querySelector('header'))return;
+        if(!live193(a)||!loading.isConnected)return;
         const row=node193('div','fp-scheduled193-row'),actions=node193('div','fp-scheduled193-actions');
         row.append(node193('small','',new Date(item.dueAt).toLocaleString('ru-RU')),node193('div','fp-scheduled193-text',text??'Не удалось расшифровать'));
         if(item.error)row.append(node193('div','fp-scheduled193-error','Отправка не выполнена: чат недоступен.'));
@@ -118,6 +121,7 @@
         actions.append(edit,button193('Отправить сейчас',()=>void mutate193(a,item,'PATCH',{sendNow:true})),button193('Удалить',()=>{if(confirm('Удалить отложенное сообщение?'))void mutate193(a,item,'DELETE',{});}));
         row.append(actions);a.panel.append(row);
       }
+      loading.remove();
       if(a.snapshot.text.trim())a.panel.append(button193('Запланировать сообщение',()=>edit193(a)));
       void refreshCount193(a.form,a.context);
     }catch(error){if(live193(a)){loading.textContent=error193(error);a.panel.append(button193('Повторить',()=>void list193(a)));}}
@@ -201,7 +205,8 @@
   async function submit(event) {
     event.preventDefault();
     const form = event.currentTarget || this;
-    if (sendingForms.has(form) || scheduledOverlay) return;
+    if (sendingForms.has(form)) return;
+    if (scheduledOverlay) return;
     const context = currentFormContext(form);
     if (!context) return;
 
