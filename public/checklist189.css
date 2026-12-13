@@ -54,7 +54,7 @@
 @media(min-width:700px){.fp-checklist-editing189 .fp-checklist-item189{grid-template-columns:minmax(0,1fr) auto;align-items:start}}
 
 /* Build 192.1: theme-aware lists, without changing message geometry. */
-:root{--fp-list-success:#187b58;--fp-list-success-soft:#d9efe4;--fp-list-action:#176bb3;--fp-list-action-bg:#176bb3;--fp-list-border:#c6d3e0;--fp-list-muted:#536579;--fp-list-field:#f4f7fb;--fp-list-danger:#b52f3d}
+:root{--fp-list-success:#146849;--fp-list-success-soft:#d9efe4;--fp-list-action:#176bb3;--fp-list-action-bg:#176bb3;--fp-list-border:#c6d3e0;--fp-list-muted:#536579;--fp-list-field:#f4f7fb;--fp-list-danger:#b52f3d}
 :root[data-theme='dark']{--fp-list-success:#68d4a4;--fp-list-success-soft:#254c40;--fp-list-action:#8ac8ff;--fp-list-action-bg:#176bb3;--fp-list-border:#40566c;--fp-list-muted:#afc0d1;--fp-list-field:#101923;--fp-list-danger:#ff9399}
 .fp-checklist-dialog189{background:var(--panel);color:var(--text);border-color:var(--fp-list-border);color-scheme:light;box-shadow:0 12px 44px #0004}
 :root[data-theme='dark'] .fp-checklist-dialog189{color-scheme:dark}
