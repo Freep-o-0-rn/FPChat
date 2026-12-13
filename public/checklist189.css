@@ -47,7 +47,7 @@
 .fp-checklist-label189 input[type="checkbox"]{box-sizing:border-box;width:18px;height:18px;min-width:0;margin:2px 0 0;padding:0}
 .fp-checklist-item-text189{display:block;min-width:0;overflow-wrap:break-word;word-break:normal}
 .fp-checklist-item-text189 span{overflow-wrap:break-word;word-break:normal}
-.fp-checklist-tools189{display:flex;justify-content:flex-end;gap:4px;min-width:0}
+.fp-checklist-tools189{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
 .fp-checklist-tools189 .fp-checklist-button189{box-sizing:border-box;display:grid;place-items:center;width:30px;height:30px;padding:0;font-size:16px;line-height:1}
 .fp-checklist-editing189 .fp-checklist-item189{grid-template-columns:minmax(0,1fr);gap:4px}
 .fp-checklist-editing189 .fp-checklist-input189{box-sizing:border-box;width:100%}
@@ -82,13 +82,14 @@
 @media(hover:hover){.fp-checklist-button189:not(:disabled):not(.fp-checklist-primary189):hover,.fp-checklist-edit-toggle189:not(:disabled):hover{background:var(--accent-soft)}}
 
 /* Build 192.2: three-bar handle. Only the handle disables touch panning. */
-.fp-checklist-button189.fp-checklist-handle192{position:relative;display:inline-grid;place-items:center;flex:none;width:38px;height:38px;padding:0;box-sizing:border-box;font-size:0;line-height:0;color:var(--fp-list-action);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.fp-checklist-button189.fp-checklist-handle192::before{content:'';width:18px;height:2px;border-radius:2px;background:currentColor;box-shadow:0 -5px 0 currentColor,0 5px 0 currentColor;pointer-events:none}
+.fp-checklist-button189.fp-checklist-handle192{position:relative;display:inline-grid;place-items:center;flex:none;padding:0;box-sizing:border-box;font-size:0;line-height:0;color:var(--fp-list-action);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.fp-checklist-button189.fp-checklist-handle192::before{content:'';position:absolute;inset:0;margin:auto;width:18px;height:2px;border-radius:2px;background:currentColor;box-shadow:0 -5px 0 currentColor,0 5px 0 currentColor;pointer-events:none}
 .fp-checklist-reordering192{user-select:none;-webkit-user-select:none}
 .fp-checklist-dragging192{position:relative;z-index:2;isolation:isolate;border-radius:8px;background:var(--panel);outline:1px solid var(--fp-list-action);box-shadow:0 6px 18px #0003;will-change:translate}
 .fp-checklist-dragging192 .fp-checklist-handle192{cursor:grabbing;background:var(--accent-soft)}
 .fp-checklist189 .fp-checklist-dragging192{background:var(--panel);color:var(--text)}
-.fp-checklist-row189 .fp-checklist-handle192{height:36px;width:36px}
+/* Build 192.4: common control geometry per context; the handle inherits 30px in published lists. */
+.fp-checklist-dialog189 .fp-checklist-row189 .fp-checklist-button189{box-sizing:border-box;display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;line-height:1}
 
 /* Build 192.3: override the chat's inherited pan-y rule on the handle ONLY.
    Normal bubble/content scrolling must retain pan-y. */

@@ -19,6 +19,21 @@ run(async({newClient,errors})=>{
  const mouseDrag=async(from,to,cancel=false)=>{const a=await center(from),b=await center(to);await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y+8,{steps:12});await page.waitForTimeout(100);if(cancel)await page.keyboard.press('Escape');await page.mouse.up();};
  assert.equal(await handles.count(),4);
  assert(await d.locator('.fp-checklist-row189').first().evaluate(n=>n.children[1].matches('.fp-checklist-handle192')&&n.children[2].matches('.fp-checklist-danger189')));
+ const assertAligned=async (group,size)=>{
+   const geometry=await group.evaluate(n=>{
+     const buttons=[...n.querySelectorAll(':scope > .fp-checklist-button189')];
+     const handle=buttons.find(b=>b.matches('.fp-checklist-handle192'));
+     const p=getComputedStyle(handle,'::before');
+     return {buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return {w:r.width,h:r.height,cy:r.y+r.height/2};}),icon:{position:p.position,top:p.top,right:p.right,bottom:p.bottom,left:p.left,mt:parseFloat(p.marginTop),mb:parseFloat(p.marginBottom),ml:parseFloat(p.marginLeft),mr:parseFloat(p.marginRight)}};
+   });
+   assert(geometry.buttons.length>=2);
+   for(const b of geometry.buttons){assert(Math.abs(b.w-size)<0.5);assert(Math.abs(b.h-size)<0.5);assert(Math.abs(b.cy-geometry.buttons[0].cy)<0.5);}
+   assert.equal(geometry.icon.position,'absolute');
+   for(const edge of ['top','right','bottom','left'])assert.equal(geometry.icon[edge],'0px');
+   assert(Math.abs(geometry.icon.mt-geometry.icon.mb)<0.5);
+   assert(Math.abs(geometry.icon.ml-geometry.icon.mr)<0.5);
+ };
+ await assertAligned(d.locator('.fp-checklist-row189').first(),36);
  await mouseDrag(handles.first(),handles.last());
  assert.deepEqual(await draftOrder(),['B','C','D','A']);
  await mouseDrag(handles.first(),handles.last(),true);
@@ -33,6 +48,7 @@ run(async({newClient,errors})=>{
  assert.equal(await row.locator('.fp-checklist-handle192').count(),0);
  await row.locator('.fp-checklist-edit-toggle189').evaluate(n=>n.click());
  const published=row.locator('.fp-checklist-handle192');
+ await assertAligned(row.locator('.fp-checklist-tools189').first(),30);
  const controls=await row.locator('.fp-checklist-tools189').first().evaluate(n=>({order:[...n.children].map(b=>b.title),touch:getComputedStyle(n.children[1]).touchAction,deleteColor:getComputedStyle(n.children[2]).color,danger:getComputedStyle(n.children[2]).getPropertyValue('--fp-list-danger').trim(),bubbleTouch:getComputedStyle(n.closest('.fp-checklist-item189').querySelector('label')).touchAction}));
  assert.deepEqual(controls.order,['Редактировать','Перетащить пункт','Удалить']);assert.equal(controls.touch,'none');assert.equal(controls.bubbleTouch,'pan-y');console.log('PASS control order and scoped touch-action',JSON.stringify(controls));
  const order=()=>row.locator('.fp-checklist-item-text189>span').evaluateAll(nodes=>nodes.map(n=>n.textContent));
