@@ -18,6 +18,7 @@ run(async({newClient,errors})=>{
  const center=async loc=>{const r=await loc.boundingBox();assert(r,'no geometry');return{x:r.x+r.width/2,y:r.y+r.height/2};};
  const mouseDrag=async(from,to,cancel=false)=>{const a=await center(from),b=await center(to);await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y+8,{steps:12});await page.waitForTimeout(100);if(cancel)await page.keyboard.press('Escape');await page.mouse.up();};
  assert.equal(await handles.count(),4);
+ assert(await d.locator('.fp-checklist-row189').first().evaluate(n=>n.children[1].matches('.fp-checklist-handle192')&&n.children[2].matches('.fp-checklist-danger189')));
  await mouseDrag(handles.first(),handles.last());
  assert.deepEqual(await draftOrder(),['B','C','D','A']);
  await mouseDrag(handles.first(),handles.last(),true);
@@ -32,6 +33,8 @@ run(async({newClient,errors})=>{
  assert.equal(await row.locator('.fp-checklist-handle192').count(),0);
  await row.locator('.fp-checklist-edit-toggle189').evaluate(n=>n.click());
  const published=row.locator('.fp-checklist-handle192');
+ const controls=await row.locator('.fp-checklist-tools189').first().evaluate(n=>({order:[...n.children].map(b=>b.title),touch:getComputedStyle(n.children[1]).touchAction,deleteColor:getComputedStyle(n.children[2]).color,danger:getComputedStyle(n.children[2]).getPropertyValue('--fp-list-danger').trim(),bubbleTouch:getComputedStyle(n.closest('.fp-checklist-item189').querySelector('label')).touchAction}));
+ assert.deepEqual(controls.order,['Редактировать','Перетащить пункт','Удалить']);assert.equal(controls.touch,'none');assert.equal(controls.bubbleTouch,'pan-y');console.log('PASS control order and scoped touch-action',JSON.stringify(controls));
  const order=()=>row.locator('.fp-checklist-item-text189>span').evaluateAll(nodes=>nodes.map(n=>n.textContent));
  assert.deepEqual(await order(),['B','C','A','D']);
  let moves=[];page.on('request',r=>{if(r.method()==='PATCH'&&r.url().includes('/checklist')){const body=r.postDataJSON();if(body.operation?.op==='move')moves.push(body.operation);}});

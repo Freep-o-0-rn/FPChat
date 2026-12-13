@@ -89,3 +89,8 @@
 .fp-checklist-dragging192 .fp-checklist-handle192{cursor:grabbing;background:var(--accent-soft)}
 .fp-checklist189 .fp-checklist-dragging192{background:var(--panel);color:var(--text)}
 .fp-checklist-row189 .fp-checklist-handle192{height:36px;width:36px}
+
+/* Build 192.3: override the chat's inherited pan-y rule on the handle ONLY.
+   Normal bubble/content scrolling must retain pan-y. */
+.chat-view .messages .msg .fp-checklist-handle192{touch-action:none}
+.fp-checklist-dialog189 .fp-checklist-row189 .fp-checklist-danger189,.fp-checklist189 .fp-checklist-tools189 .fp-checklist-danger189{color:var(--fp-list-danger);border-color:color-mix(in srgb,var(--fp-list-danger) 35%,transparent);background:var(--danger-soft)}

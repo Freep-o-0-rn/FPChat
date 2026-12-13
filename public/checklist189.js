@@ -235,7 +235,7 @@
         const row=el('div','fp-checklist-row189');const input=field(value,'Пункт');
         input.setAttribute('aria-label','Пункт списка');input.addEventListener('input',save);
         const remove=button('✕',()=>{row.remove();save();});remove.classList.add('fp-checklist-danger189');remove.setAttribute('aria-label','Удалить пункт');
-        row.append(input,remove,reorderHandle192(row,list,()=>!draft.busy,save));
+        row.append(input,reorderHandle192(row,list,()=>!draft.busy,save),remove);
         list.append(row);return input;
       }
       for(const value of draft.items)add(value);
@@ -378,7 +378,7 @@
             if(current(rec.ctx))alert(e.message);
           });
         });
-        tools.append(edit,remove,handle);row.append(tools);
+        tools.append(edit,handle,remove);row.append(tools);
       }
       rows.append(row);
     });
