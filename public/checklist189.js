@@ -16,6 +16,95 @@
     else if(text.startsWith('+ '))b.classList.add('fp-checklist-add189');
     b.type='button';b.addEventListener('click',e=>{e.stopPropagation();fn(e);});return b;
   }
+
+  // Handle-only reorder. Capture on the stable list, never on a moving row.
+  let reorder192=null;
+  function restoreOrder192(s){
+    if(s.row.parentElement!==s.list)return;
+    const next=s.originalNext?.parentElement===s.list?s.originalNext:null;
+    if(s.row.nextElementSibling!==next)s.list.insertBefore(s.row,next);
+  }
+  function finishReorder192(s,commit){
+    if(reorder192!==s)return;
+    reorder192=null;cancelAnimationFrame(s.frame);s.lease?.release();s.cleanup();
+    s.row.classList.remove('fp-checklist-dragging192');s.list.classList.remove('fp-checklist-reordering192');
+    s.handle.removeAttribute('aria-grabbed');s.row.style.translate=s.oldTranslate;
+    try{if(s.list.hasPointerCapture(s.id))s.list.releasePointerCapture(s.id);}catch{}
+    if(!commit||!s.list.isConnected||s.row.parentElement!==s.list||!s.allowed()){restoreOrder192(s);return;}
+    if(s.row.nextElementSibling!==s.originalNext)s.changed(s.row,s.list,s.originalNext);
+  }
+  function cancelReorder192(root){
+    const s=reorder192;if(s&&(!root||root.contains(s.list)))finishReorder192(s,false);
+  }
+  function place192(s){
+    if(!s.list.isConnected||s.row.parentElement!==s.list||!s.allowed()){finishReorder192(s,false);return;}
+    if(!s.moved&&Math.abs(s.y-s.startY)<5)return;
+    s.moved=true;
+    const bounds=s.list.getBoundingClientRect(),height=s.row.getBoundingClientRect().height;
+    const target=Math.max(bounds.top,Math.min(bounds.bottom,s.y-s.grabY+height/2));
+    const next=Array.from(s.list.children).find(n=>{if(n===s.row)return false;const r=n.getBoundingClientRect();return target<r.top+r.height/2;})||null;
+    if(s.row.nextElementSibling!==next)s.list.insertBefore(s.row,next);
+    const natural=s.row.getBoundingClientRect().top-s.shift;
+    s.shift=Math.max(bounds.top,Math.min(bounds.bottom-height,s.y-s.grabY))-natural;
+    s.row.style.translate='0 '+s.shift+'px';
+  }
+  function frame192(s){
+    if(reorder192!==s)return;
+    if(!s.list.isConnected||!s.allowed()){finishReorder192(s,false);return;}
+    if(s.moved||Math.abs(s.y-s.startY)>=5){
+      const sc=s.scroller;
+      if(sc?.isConnected){
+        const r=sc.getBoundingClientRect(),b=s.list.getBoundingClientRect(),top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom),band=Math.min(52,(bottom-top)/3);
+        let delta=0;
+        if(band>0&&s.y<top+band&&b.top<top+4)delta=-Math.min(18,Math.ceil((top+band-s.y)/3));
+        else if(band>0&&s.y>bottom-band&&b.bottom>bottom-4)delta=Math.min(18,Math.ceil((s.y-bottom+band)/3));
+        if(delta){if(sc.id==='messages')window.FPScroll173?.write(sc,sc.scrollTop+delta,'auto');else sc.scrollTop+=delta;}
+      }
+      place192(s);
+    }
+    if(reorder192===s)s.frame=requestAnimationFrame(()=>frame192(s));
+  }
+  function reorderHandle192(row,list,allowed,changed){
+    const handle=button('☰',()=>{});
+    handle.classList.add('fp-checklist-handle192');handle.title='Перетащить пункт';
+    handle.setAttribute('aria-label','Переместить пункт');
+    handle.setAttribute('aria-description','Перетащите вверх или вниз. С клавиатуры используйте стрелки.');
+    handle.addEventListener('pointerdown',event=>{
+      if(reorder192||!allowed()||event.button!==0||event.isPrimary===false||!list.isConnected)return;
+      const rect=row.getBoundingClientRect(),s={row,list,handle,allowed,changed,id:event.pointerId,startY:event.clientY,y:event.clientY,grabY:event.clientY-rect.top,originalNext:row.nextElementSibling,oldTranslate:row.style.translate,shift:0,moved:false,frame:0,lease:null,scroller:list.closest('dialog.fp-checklist-dialog189')||list.closest('#messages')};
+      if(event.pointerType!=='mouse'&&window.FPGesture135){
+        s.lease=window.FPGesture135.watchAction('checklist-reorder192',event,reason=>{if(reason!=='end')finishReorder192(s,false);});
+        if(!s.lease?.claim()){s.lease?.release();return;}
+      }
+      event.preventDefault();event.stopPropagation();
+      const move=e=>{if(e.pointerId!==s.id)return;e.preventDefault();e.stopPropagation();s.y=e.clientY;};
+      const end=e=>{if(e.pointerId!==s.id)return;e.preventDefault();e.stopPropagation();s.y=e.clientY;place192(s);finishReorder192(s,true);};
+      const cancel=e=>{if(e.pointerId===s.id)finishReorder192(s,false);};
+      const blur=()=>finishReorder192(s,false);
+      const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finishReorder192(s,false);}};
+      const visibility=()=>{if(document.hidden)blur();};
+      s.cleanup=()=>{
+        list.removeEventListener('pointermove',move);list.removeEventListener('pointerup',end);
+        list.removeEventListener('pointercancel',cancel);list.removeEventListener('lostpointercapture',cancel);
+        window.removeEventListener('blur',blur);window.removeEventListener('keydown',key,true);document.removeEventListener('visibilitychange',visibility);
+      };
+      reorder192=s;
+      list.addEventListener('pointermove',move);list.addEventListener('pointerup',end);
+      list.addEventListener('pointercancel',cancel);list.addEventListener('lostpointercapture',cancel);
+      window.addEventListener('blur',blur);window.addEventListener('keydown',key,true);document.addEventListener('visibilitychange',visibility);
+      try{list.setPointerCapture(event.pointerId);}catch{finishReorder192(s,false);return;}
+      row.classList.add('fp-checklist-dragging192');list.classList.add('fp-checklist-reordering192');
+      handle.setAttribute('aria-grabbed','true');s.frame=requestAnimationFrame(()=>frame192(s));
+    });
+    handle.addEventListener('keydown',event=>{
+      if(reorder192||!allowed()||!['ArrowUp','ArrowDown'].includes(event.key))return;
+      event.preventDefault();event.stopPropagation();
+      const originalNext=row.nextElementSibling,before=event.key==='ArrowUp'?row.previousElementSibling:originalNext?.nextElementSibling??null;
+      if(event.key==='ArrowUp'&&!before||event.key==='ArrowDown'&&!originalNext)return;
+      list.insertBefore(row,before);handle.focus({preventScroll:true});changed(row,list,originalNext);
+    });
+    return handle;
+  }
   function field(value='',placeholder=''){
     const node=el('input','fp-checklist-input189');node.value=value;node.placeholder=placeholder;node.maxLength=1000;return node;
   }
@@ -58,7 +147,7 @@
     let finished=false,release=null;
     function close(reason='close'){
       if(finished)return;
-      finished=true;
+      cancelReorder192(d);finished=true;
       ctx.view.context?.signal?.removeEventListener('abort',abort);
       release?.();release=null;
       if(d.open)d.close();
@@ -66,13 +155,13 @@
       options.onClosed?.(reason);
     }
     const abort=()=>close('context');
-    const requestClose=()=>options.onRequestClose?options.onRequestClose(close):close();
+    const requestClose=()=>{cancelReorder192(d);return options.onRequestClose?options.onRequestClose(close):close();};
     if(options.onMinimize){
-      const minimize=button('−',()=>options.onMinimize(close));minimize.title='Свернуть';minimize.setAttribute('aria-label','Свернуть создание списка');actions.append(minimize);
+      const minimize=button('−',()=>{cancelReorder192(d);options.onMinimize(close);});minimize.title='Свернуть';minimize.setAttribute('aria-label','Свернуть создание списка');actions.append(minimize);
     }
     const x=button('✕',requestClose);x.title='Закрыть';x.setAttribute('aria-label','Закрыть');actions.append(x);
     head.append(el('strong','',title),actions);panel.append(head);
-    const back=()=>{if(options.onMinimize)options.onMinimize(close);else requestClose();};
+    const back=()=>{cancelReorder192(d);if(options.onMinimize)options.onMinimize(close);else requestClose();};
     backDialogs192.set(d,back);
     d.addEventListener('cancel',e=>{e.preventDefault();back();});
     d.addEventListener('close',()=>close('native'),{once:true});
@@ -146,14 +235,14 @@
         const row=el('div','fp-checklist-row189');const input=field(value,'Пункт');
         input.setAttribute('aria-label','Пункт списка');input.addEventListener('input',save);
         const remove=button('✕',()=>{row.remove();save();});remove.classList.add('fp-checklist-danger189');remove.setAttribute('aria-label','Удалить пункт');
-        row.append(input,button('↑',()=>{if(row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);save();}),button('↓',()=>{if(row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);save();}),remove);
+        row.append(input,remove,reorderHandle192(row,list,()=>!draft.busy,save));
         list.append(row);return input;
       }
       for(const value of draft.items)add(value);
       name.addEventListener('input',save);mode.addEventListener('change',save);
       const submit=button('Отправить',async()=>{
         if(draft.busy||creationDraft!==draft)return;
-        save();
+        cancelReorder192(panel);save();
         const title=draft.title.trim(),texts=draft.items.map(x=>x.trim()).filter(Boolean),accessMode=draft.mode;
         if(!title||!texts.length){err.textContent='Введите название и хотя бы один пункт';return;}
         draft.busy=true;err.textContent='';
@@ -249,6 +338,7 @@
     renderChecklist(rec);
   }
   function renderChecklist(rec){
+    cancelReorder192(rec.root);
     if(!current(rec.ctx)||!rec.data)return;
     const data=rec.data,texts=rec.texts;
     const own=Number(state.me?.id)===Number(data.authorId);
@@ -270,7 +360,7 @@
     body.append(el('small','fp-checklist-status189',done+' из '+data.items.length+' · '+(modes[data.mode]||data.mode)),progress);
     const rows=el('div','fp-checklist-items189');
     data.items.forEach((item,index)=>{
-      const row=el('div','fp-checklist-item189');const label=el('label','fp-checklist-label189');
+      const row=el('div','fp-checklist-item189');row.dataset.itemId=item.id;const label=el('label','fp-checklist-label189');
       const check=el('input');check.type='checkbox';check.checked=item.checked;check.disabled=!canToggle;
       check.addEventListener('change',()=>{const target=check.checked;check.checked=item.checked;act(rec,{op:'toggle',itemId:item.id,checked:target});});
       const contents=el('span','fp-checklist-item-text189');const text=el('span',item.checked?'fp-checklist-done189':'',texts[index]??'Пункт недоступен');
@@ -280,15 +370,15 @@
       if(editing){
         const tools=el('div','fp-checklist-tools189');
         const edit=button('✎',()=>editItem(rec,item,texts[index]));edit.disabled=texts[index]===null;edit.title='Редактировать';
-        const up=button('↑',()=>act(rec,{op:'move',itemId:item.id,beforeId:data.items[index-1]?.id}));up.disabled=index===0;up.title='Выше';
-        const down=button('↓',()=>act(rec,{op:'move',itemId:item.id,beforeId:data.items[index+2]?.id??null}));down.disabled=index===data.items.length-1;down.title='Ниже';
         const remove=button('✕',()=>{if(confirm('Удалить пункт?'))act(rec,{op:'remove',itemId:item.id});});remove.title='Удалить';remove.classList.add('fp-checklist-danger189');
-        tools.append(edit,up,down,remove);row.append(tools);
-        row.draggable=true;
-        row.addEventListener('dragstart',e=>{e.stopPropagation();rec.dragId=item.id;e.dataTransfer.setData('text/plain',item.id);e.dataTransfer.effectAllowed='move';});
-        row.addEventListener('dragend',()=>{rec.dragId=null;});
-        row.addEventListener('dragover',e=>{if(rec.dragId){e.preventDefault();e.stopPropagation();}});
-        row.addEventListener('drop',e=>{if(!rec.dragId)return;e.preventDefault();e.stopPropagation();const id=rec.dragId;rec.dragId=null;if(id!==item.id){const rect=row.getBoundingClientRect();const before=e.clientY>rect.top+rect.height/2?(data.items[index+1]?.id??null):item.id;act(rec,{op:'move',itemId:id,beforeId:before});}});
+        const handle=reorderHandle192(row,rows,()=>!rec.busy&&rec.editing&&current(rec.ctx)&&rec.data===data,(moved,list,originalNext)=>{
+          const beforeId=moved.nextElementSibling?.dataset.itemId??null;
+          void mutate(rec,{op:'move',itemId:item.id,beforeId}).catch(e=>{
+            if(list.isConnected&&moved.parentElement===list&&rec.data===data)restoreOrder192({row:moved,list,originalNext});
+            if(current(rec.ctx))alert(e.message);
+          });
+        });
+        tools.append(edit,remove,handle);row.append(tools);
       }
       rows.append(row);
     });
@@ -316,7 +406,7 @@
     const toggle=button('✎',()=>{
       if(!rec.data||rec.busy||!current(ctx))return;
       if(Number(state.me?.id)!==Number(rec.data.authorId)&&rec.data.mode!=='public')return;
-      rec.editing=!rec.editing;rec.dragId=null;renderChecklist(rec);
+      rec.editing=!rec.editing;renderChecklist(rec);
     });
     toggle.classList.add('fp-checklist-edit-toggle189');
     toggle.hidden=true;toggle.disabled=true;
@@ -324,7 +414,7 @@
     for(const event of ['pointerdown','touchstart','contextmenu'])toggle.addEventListener(event,e=>e.stopPropagation());
     bubble.insertBefore(header,title);header.append(title,toggle);
     bubble.insertBefore(root,bubble.querySelector('.meta'));
-    const rec={root,ctx,headerButton:toggle,id:Number(message.id),data:null,texts:[],editing:false,paintTicket:0,busy:false,dragId:null};
+    const rec={root,ctx,headerButton:toggle,id:Number(message.id),data:null,texts:[],editing:false,paintTicket:0,busy:false};
     records.set(root,rec);void refresh(rec);
   }
   function refreshMounted(id=null){

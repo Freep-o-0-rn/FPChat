@@ -80,3 +80,12 @@
 .fp-checklist-dock-text189 small{color:var(--fp-list-muted);opacity:1}
 .fp-checklist-dialog189 button:focus-visible,.fp-checklist-dialog189 input:focus-visible,.fp-checklist-dialog189 select:focus-visible,.fp-checklist189 button:focus-visible,.fp-checklist189 input:focus-visible,.fp-checklist-edit-toggle189:focus-visible,.fp-checklist-dock189 button:focus-visible{outline:2px solid var(--fp-list-action);outline-offset:2px}
 @media(hover:hover){.fp-checklist-button189:not(:disabled):not(.fp-checklist-primary189):hover,.fp-checklist-edit-toggle189:not(:disabled):hover{background:var(--accent-soft)}}
+
+/* Build 192.2: three-bar handle. Only the handle disables touch panning. */
+.fp-checklist-button189.fp-checklist-handle192{position:relative;display:inline-grid;place-items:center;flex:none;width:38px;height:38px;padding:0;box-sizing:border-box;font-size:0;line-height:0;color:var(--fp-list-action);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.fp-checklist-button189.fp-checklist-handle192::before{content:'';width:18px;height:2px;border-radius:2px;background:currentColor;box-shadow:0 -5px 0 currentColor,0 5px 0 currentColor;pointer-events:none}
+.fp-checklist-reordering192{user-select:none;-webkit-user-select:none}
+.fp-checklist-dragging192{position:relative;z-index:2;isolation:isolate;border-radius:8px;background:var(--panel);outline:1px solid var(--fp-list-action);box-shadow:0 6px 18px #0003;will-change:translate}
+.fp-checklist-dragging192 .fp-checklist-handle192{cursor:grabbing;background:var(--accent-soft)}
+.fp-checklist189 .fp-checklist-dragging192{background:var(--panel);color:var(--text)}
+.fp-checklist-row189 .fp-checklist-handle192{height:36px;width:36px}
