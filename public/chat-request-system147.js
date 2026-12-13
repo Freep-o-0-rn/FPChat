@@ -253,7 +253,7 @@
       }
       root.appendChild(actions);
     }
-    const time = document.createElement('div'); time.className='fp-system145-event-time'; time.textContent=timeText(event?.createdAt || request?.createdAt); root.appendChild(time);
+    const time = document.createElement('div'); time.className='fp-system145-event-time'; api().setEventTime(time,event?.createdAt || request?.createdAt); root.appendChild(time);
     return root;
   }
 
@@ -349,14 +349,14 @@
     const chip=document.createElement('div');chip.className='fp-system147-status blocked';chip.textContent='Заблокирован';root.appendChild(chip);
     const actions=document.createElement('div');actions.className='fp-system147-actions';root.appendChild(actions);
     void hydrateBlockedInviteActions(event,root,actions,chip);
-    const time=document.createElement('div');time.className='fp-system145-event-time';time.textContent=timeText(event?.createdAt);root.appendChild(time);
+    const time=document.createElement('div');time.className='fp-system145-event-time';api().setEventTime(time,event?.createdAt);root.appendChild(time);
     return root;
   }
   function generic(event) {
     if (event?.type === 'blocked_invite_attempt') return blockedInviteCard(event);
     const root = document.createElement('div'); root.className='fp-system145-event';
     const text = document.createElement('div'); text.className='fp-system145-generic'; text.textContent='Системное уведомление FPChat'; root.appendChild(text);
-    const time = document.createElement('div'); time.className='fp-system145-event-time'; time.textContent=timeText(event?.createdAt); root.appendChild(time); return root;
+    const time = document.createElement('div'); time.className='fp-system145-event-time'; api().setEventTime(time,event?.createdAt); root.appendChild(time); return root;
   }
   function timeline(events, rows) {
     const linked = new Map(), other = [];

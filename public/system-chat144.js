@@ -117,6 +117,29 @@
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
+  // Build 192.6: one local-calendar timestamp formatter for both system-chat renderers.
+  function formatEventTime(value, now = new Date()) {
+    const date = parseServerDate(value);
+    if (!date) return '';
+    const pad = n => String(n).padStart(2, '0');
+    const time = date.getHours() + ':' + pad(date.getMinutes());
+    if (date.toDateString() === now.toDateString()) return 'Сегодня в ' + time;
+    return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + '.' + date.getFullYear() + ' ' + time;
+  }
+
+  function setEventTime(element, value) {
+    element.dataset.fpSystemCreatedAt = String(value ?? '');
+    element.textContent = formatEventTime(value);
+  }
+
+  function refreshEventTimes() {
+    const now = new Date();
+    document.querySelectorAll('.fp-system145-event-time[data-fp-system-created-at]').forEach(element => {
+      const text = formatEventTime(element.dataset.fpSystemCreatedAt, now);
+      if (element.textContent !== text) element.textContent = text;
+    });
+  }
+
   function formatListTime(value) {
     try {
       if (typeof formatChatListTime === 'function') return formatChatListTime(value);
@@ -220,7 +243,7 @@
 
     const time = document.createElement('div');
     time.className = 'fp-system145-event-time';
-    time.textContent = formatTime(event?.createdAt);
+    setEventTime(time, event?.createdAt);
     card.appendChild(time);
     return card;
   }
@@ -339,16 +362,17 @@
   }
 
   search?.addEventListener('input', renderHost);
-  window.addEventListener('focus', () => { if (document.visibilityState === 'visible') void refresh(); });
-  window.addEventListener('pageshow', () => void refresh());
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refresh();
-  });
-  setInterval(() => {
-    if (document.visibilityState === 'visible') void refresh();
-  }, 10000);
+  function refreshVisibleSystem() {
+    if (document.visibilityState !== 'visible') return;
+    refreshEventTimes();
+    void refresh();
+  }
+  window.addEventListener('focus', refreshVisibleSystem);
+  window.addEventListener('pageshow', refreshVisibleSystem);
+  document.addEventListener('visibilitychange', refreshVisibleSystem);
+  setInterval(refreshVisibleSystem, 10000);
 
-  window.FPSystem144 = Object.freeze({ getState, getEvents, markRead, refresh, open: openSystemChat, close: closeSystemChat });
+  window.FPSystem144 = Object.freeze({ getState, getEvents, markRead, refresh, setEventTime, open: openSystemChat, close: closeSystemChat });
   window.dispatchEvent(new Event('fpchat:system-ready181'));
   void refresh();
 })();
