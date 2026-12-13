@@ -69,7 +69,12 @@
     if(anchor&&!seed.some(m=>Number(m.id)===anchor)){
       const result=await around(view,anchor,view.context?.signal);
       if(!valid(view))return;
-      Object.assign(data,{messages:result.messages,hasMore:result.hasMore,nextCursor:result.nextCursor,hasNewer:result.hasNewer});
+      if(data.notificationTarget193&&!result.messages.some(m=>Number(m.id)===anchor)){
+        // A withdrawn/deleted notification must not strand the user in an empty window.
+        data.viewState={atBottom:true,anchorMessageId:null,anchorOffsetPx:0};
+      }else{
+        Object.assign(data,{messages:result.messages,hasMore:result.hasMore,nextCursor:result.nextCursor,hasNewer:result.hasNewer});
+      }
     }else if(seed.length>LIMIT){
       const index=anchor?seed.findIndex(m=>Number(m.id)===anchor):-1;
       const start=index<0?seed.length-LIMIT:Math.max(0,Math.min(index-PAGE,seed.length-LIMIT));

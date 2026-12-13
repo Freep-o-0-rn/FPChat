@@ -158,7 +158,8 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
         type: 'message',
         category: 'message',
         roomId: roomPublicId,
-        url: `/chat/${roomPublicId}`,
+        messageId: safeMessageId,
+        url: `/chat/${roomPublicId}?push=1&messageId=${safeMessageId}`,
         title: 'FPChat',
         body: shownPreview
       });
@@ -198,7 +199,8 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
         type: 'system',
         category: 'system',
         roomId: room.public_id,
-        url: `/chat/${room.public_id}`,
+        messageId: safeMessageId,
+        url: `/chat/${room.public_id}?push=1&messageId=${safeMessageId}`,
         title: 'FPChat',
         body: roomSystemBody(message, Boolean(sub.hide_sender))
       });

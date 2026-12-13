@@ -118,7 +118,7 @@
     setView = wrappedSetView;
   }
 
-  openChat = async function openChat170(roomId) {
+  openChat = async function openChat170(roomId, options = {}) {
     closeMobileMenu();
 
     const normalizedRoomId = normalizeRoomId(roomId);
@@ -213,6 +213,11 @@
       alert('Не удалось загрузить чат.');
       setView('chats');
       return;
+    }
+
+    if(options?.notification===true){
+      const id=Number(options.messageId);
+      data.notificationTarget193={messageId:Number.isSafeInteger(id)&&id>0?id:null};
     }
 
     // Flush the outgoing room before its context/DOM is replaced.

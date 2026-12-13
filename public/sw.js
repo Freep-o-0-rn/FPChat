@@ -26,6 +26,8 @@ self.addEventListener('push', (event) => {
   try { payload = event.data ? event.data.json() : {}; } catch {}
   const roomId = payload.roomId || payload?.data?.roomId || null;
   const target = payload.target || payload?.data?.target || (roomId ? 'room' : null);
+  const rawMessageId = Number(payload.messageId || payload?.data?.messageId || 0);
+  const messageId = Number.isSafeInteger(rawMessageId) && rawMessageId > 0 ? rawMessageId : null;
   const systemEventId = Number(payload.systemEventId || payload?.data?.systemEventId || 0) || null;
   const url = payload.url || payload?.data?.url || '/';
   const tag = roomId
@@ -42,6 +44,7 @@ self.addEventListener('push', (event) => {
       data: {
         target,
         roomId,
+        messageId,
         systemEventId,
         systemType: payload.systemType || null,
         refType: payload.refType || null,
@@ -76,10 +79,18 @@ self.addEventListener('notificationclick', (event) => {
         });
         return;
       }
-      if (roomId) sameOriginClient.postMessage({ type: 'open-chat', roomId });
+      if (roomId) sameOriginClient.postMessage({ type: 'open-chat', roomId, messageId: data.messageId || null });
       return;
     }
 
-    if (clients.openWindow) await clients.openWindow(url || '/');
+    if (clients.openWindow) {
+      if (roomId && data.target !== 'system') {
+        const target = new URL('/chat/' + encodeURIComponent(roomId), self.location.origin);
+        target.searchParams.set('push','1');
+        const id=Number(data.messageId);
+        if(Number.isSafeInteger(id)&&id>0)target.searchParams.set('messageId',String(id));
+        await clients.openWindow(target.href);
+      } else await clients.openWindow(url || '/');
+    }
   })());
 });
