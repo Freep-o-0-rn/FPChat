@@ -17,6 +17,7 @@ run(async({newClient,origin,errors})=>{
  const send=page.locator('#sendBtn');await send.hover();await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();
  await page.locator('.fp-scheduled193-overlay').waitFor();
  assert.equal(await page.evaluate(()=>document.activeElement?.id==='msgInput'),false);
+ assert.deepEqual(await page.locator('.fp-scheduled193-panel > button').allTextContents(),['◷  Отправить позже','Посмотреть отложенные сообщения']);
  await page.locator('.fp-scheduled193-panel').getByText('Отправить позже').click();
  await page.getByRole('button',{name:'Запланировать',exact:true}).click();
  await page.locator('.fp-scheduled193-overlay').waitFor({state:'detached'});

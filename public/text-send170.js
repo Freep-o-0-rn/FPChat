@@ -44,9 +44,9 @@
   let scheduledOverlay = null;
   const scheduleStyle=document.createElement('style');
   scheduleStyle.textContent=
-    '.fp-scheduled193-overlay{position:fixed;inset:0;z-index:4600;background:#0008;display:grid;place-items:center;padding:16px;box-sizing:border-box;overscroll-behavior:contain;touch-action:pan-y}'+
-    '.fp-scheduled193-panel{width:min(440px,100%);max-height:100%;min-height:0;overflow:auto;background:var(--panel);color:inherit;border-radius:16px;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}'+
-    '.fp-scheduled193-panel header,.fp-scheduled193-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.fp-scheduled193-panel header strong{flex:1}.fp-scheduled193-panel button,.fp-scheduled193-panel input,.fp-scheduled193-panel textarea{font:inherit;color:inherit;border:1px solid #8893a344;border-radius:9px;padding:10px;background:transparent;box-sizing:border-box}.fp-scheduled193-panel button{cursor:pointer;text-align:left}.fp-scheduled193-panel button:disabled{opacity:.45;cursor:default}.fp-scheduled193-panel .fp-scheduled193-primary{background:var(--accent);color:white;text-align:center}.fp-scheduled193-panel textarea{width:100%;min-height:90px;resize:vertical}.fp-scheduled193-panel input{width:100%;min-width:0}.fp-scheduled193-row{display:flex;flex-direction:column;gap:8px;border:1px solid #8893a344;padding:10px;border-radius:12px}.fp-scheduled193-row small,.fp-scheduled193-note{color:var(--muted);font-size:12px}.fp-scheduled193-text{white-space:pre-wrap;overflow-wrap:anywhere}.fp-scheduled193-error{color:var(--danger,#e85b5b);font-size:12px}.fp-scheduled193-calendar{position:relative;flex:0 0 32px;width:32px;height:36px;border:0;background:transparent;color:var(--muted);padding:4px;cursor:pointer}.fp-scheduled193-calendar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.fp-scheduled193-calendar:not([data-count]){display:none!important}.fp-scheduled193-calendar[data-count]:after{content:attr(data-count);position:absolute;right:-2px;top:0;background:var(--accent);color:white;border-radius:9px;padding:0 4px;font-size:10px}.fp-voice-recording .fp-scheduled193-calendar,.fp-voice-previewing .fp-scheduled193-calendar,.fp-voice-processing .fp-scheduled193-calendar,.fp-editing-message .fp-scheduled193-calendar,.room-closed .fp-scheduled193-calendar{display:none!important}';
+    '.fp-scheduled193-overlay{position:fixed;inset:0;z-index:4600;background:#0008;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;padding:16px;box-sizing:border-box;overscroll-behavior:contain;touch-action:pan-y}'+
+    '.fp-scheduled193-panel{width:min(440px,100%);max-width:100%;min-width:0;max-height:100%;min-height:0;overflow-x:hidden;overflow-y:auto;background:var(--panel);color:inherit;border-radius:16px;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}'+
+    '.fp-scheduled193-panel header,.fp-scheduled193-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.fp-scheduled193-panel header strong{flex:1}.fp-scheduled193-panel button,.fp-scheduled193-panel input,.fp-scheduled193-panel textarea{font:inherit;color:inherit;border:1px solid #8893a344;border-radius:9px;padding:10px;background:transparent;box-sizing:border-box}.fp-scheduled193-panel button{cursor:pointer;text-align:left}.fp-scheduled193-panel button:disabled{opacity:.45;cursor:default}.fp-scheduled193-panel .fp-scheduled193-primary{background:var(--accent);color:white;text-align:center}.fp-scheduled193-panel textarea{width:100%;min-height:90px;resize:vertical} .fp-scheduled193-panel input{width:100%;max-width:100%;min-width:0}.fp-scheduled193-date{width:100%;min-width:0;max-width:100%;overflow:hidden;box-sizing:border-box;flex-shrink:0}.fp-scheduled193-date input[type="datetime-local"]{display:block;appearance:none;-webkit-appearance:none;width:100%;min-width:0;max-width:100%;box-sizing:border-box;margin:0;font-size:16px;min-height:44px;overflow:hidden}.fp-scheduled193-date input::-webkit-date-and-time-value{min-width:0;max-width:100%;margin:0;text-align:left}.fp-scheduled193-panel>textarea,.fp-scheduled193-panel>button{min-width:0;max-width:100%;flex-shrink:0;overflow-wrap:anywhere}.fp-scheduled193-row{display:flex;flex-direction:column;gap:8px;border:1px solid #8893a344;padding:10px;border-radius:12px}.fp-scheduled193-row small,.fp-scheduled193-note{color:var(--muted);font-size:12px}.fp-scheduled193-text{white-space:pre-wrap;overflow-wrap:anywhere}.fp-scheduled193-error{color:var(--danger,#e85b5b);font-size:12px}.fp-scheduled193-calendar{position:relative;flex:0 0 32px;width:32px;height:36px;border:0;background:transparent;color:var(--muted);padding:4px;cursor:pointer}.fp-scheduled193-calendar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.fp-scheduled193-calendar:not([data-count]){display:none!important}.fp-scheduled193-calendar[data-count]:after{content:attr(data-count);position:absolute;right:-2px;top:0;background:var(--accent);color:white;border-radius:9px;padding:0 4px;font-size:10px}.fp-voice-recording .fp-scheduled193-calendar,.fp-voice-previewing .fp-scheduled193-calendar,.fp-voice-processing .fp-scheduled193-calendar,.fp-editing-message .fp-scheduled193-calendar,.room-closed .fp-scheduled193-calendar{display:none!important}';
   document.head.appendChild(scheduleStyle);
   const node193=(tag,cls='',text='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
   const button193=(text,action,cls='')=>{const b=node193('button',cls,text);b.type='button';b.onclick=action;return b;};
@@ -60,6 +60,23 @@
     const d=new Date(ms),pad=n=>String(n).padStart(2,'0');
     return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
   }
+  // datetime-local is a wall-clock value in the device's local zone, not UTC.
+  function dateField193(ms){
+    const wrapper=node193('div','fp-scheduled193-date'),input=node193('input');
+    input.type='datetime-local';input.setAttribute('aria-label','Дата и время отправки');
+    input.min=dateInput193((Math.floor(Date.now()/60000)+1)*60000);
+    input.value=dateInput193(ms);wrapper.append(input);return {wrapper,input};
+  }
+  function scheduledTime193(input){
+    const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/.exec(input.value);
+    if(!match)return NaN;
+    const [,y,m,d,h,min,sec]=match;
+    const date=new Date(Number(y),Number(m)-1,Number(d),Number(h),Number(min),Number(sec||0),0);
+    if(date.getFullYear()!==Number(y)||date.getMonth()!==Number(m)-1||date.getDate()!==Number(d)||date.getHours()!==Number(h)||date.getMinutes()!==Number(min))return NaN;
+    return date.getTime();
+  }
+  function validScheduledTime193(ms){const now=Date.now();return Number.isSafeInteger(ms)&&ms>now&&ms<=now+366*86400000;}
+  const dateError193='Укажите будущую дату и время (не более года).';
   async function request193(context,deviceId,method='GET',id='',body=null,signal){
     const url='/api/rooms/'+encodeURIComponent(context.roomId)+'/scheduled'+(id?'/'+encodeURIComponent(id):'')+(method==='GET'?'?deviceId='+encodeURIComponent(deviceId):'');
     const response=await fetch(url,{method,cache:'no-store',signal,...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceId})})});
@@ -103,26 +120,22 @@
   function menu193(a){
     header193(a,'Отправить сообщение');
     a.panel.append(button193('◷  Отправить позже',()=>a.media?editMedia193(a):edit193(a)));
-    for(const label of ['Секретное сообщение','Самоуничтожение','Одноразовый просмотр']){
-      const entry=button193(label,()=>{});entry.disabled=true;entry.title='В разработке';a.panel.append(entry);
-    }
-    if(!a.media)a.panel.append(button193('Отложенные сообщения',()=>void list193(a)));
-    a.panel.append(node193('small','fp-scheduled193-note','Скрытые сообщения пока недоступны.'));
+    a.panel.append(button193('Посмотреть отложенные сообщения',()=>void list193(a)));
   }
   function editMedia193(a){
     if(!live193(a))return;
     header193(a,'Отправить позже');
     a.panel.append(node193('div','','Вложения: '+a.media.preview.items.length));
-    const date=node193('input');date.type='datetime-local';date.setAttribute('aria-label','Дата и время отправки');date.value=dateInput193(Date.now()+3600000);date.min=dateInput193(Date.now()+60000);
+    const {wrapper:dateWrap,input:date}=dateField193(Date.now()+3600000);
     const error=node193('div','fp-scheduled193-error');
     const save=button193('Запланировать',()=>{
       if(!live193(a))return;
-      const dueAt=new Date(date.value).getTime();
-      if(!Number.isSafeInteger(dueAt)||dueAt<=Date.now()||dueAt>Date.now()+366*86400000){error.textContent=error193({message:'INVALID_CONTENT_OR_TIME'});return;}
+      const dueAt=scheduledTime193(date);
+      if(!validScheduledTime193(dueAt)){error.textContent=dateError193;return;}
       const media=a.media;close193();
       void window.FPMediaSend170?.schedule(media.root,dueAt);
     },'fp-scheduled193-primary');
-    a.panel.append(date,error,save,button193('Назад',()=>menu193(a)));
+    a.panel.append(dateWrap,error,save,button193('Назад',()=>menu193(a)));
   }
   async function list193(a){
     if(!live193(a))return;
@@ -144,7 +157,7 @@
         row.append(actions);a.panel.append(row);
       }
       loading.remove();
-      if(a.snapshot.text.trim())a.panel.append(button193('Запланировать сообщение',()=>edit193(a)));
+      if(a.media||a.snapshot.text.trim())a.panel.append(button193('Запланировать сообщение',()=>a.media?editMedia193(a):edit193(a)));
       void refreshCount193(a.form,a.context);
     }catch(error){if(live193(a)){loading.textContent=error193(error);a.panel.append(button193('Повторить',()=>void list193(a)));}}
   }
@@ -159,13 +172,13 @@
     if(!live193(a))return;
     header193(a,item?'Изменить сообщение':'Отправить позже');
     const text=node193('textarea');text.value=item?plain:a.snapshot.text;text.setAttribute('aria-label','Текст сообщения');text.maxLength=12000;
-    const date=node193('input');date.type='datetime-local';date.setAttribute('aria-label','Дата и время отправки');date.value=dateInput193(item?item.dueAt:Date.now()+3600000);
-    date.min=dateInput193(Date.now()+60000);
+    const {wrapper:dateWrap,input:date}=dateField193(item?item.dueAt:Date.now()+3600000);
     const error=node193('div','fp-scheduled193-error');
     const save=button193(item?'Сохранить':'Запланировать',async()=>{
       if(!live193(a)||a.busy)return;
-      const dueAt=new Date(date.value).getTime(),value=text.value.trim();
-      if((!value&&item?.type!=='media')||!Number.isSafeInteger(dueAt)||dueAt<=Date.now()){error.textContent=error193({message:'INVALID_CONTENT_OR_TIME'});return;}
+      const dueAt=scheduledTime193(date),value=text.value.trim();
+      if(!validScheduledTime193(dueAt)){error.textContent=dateError193;return;}
+      if(!value&&item?.type!=='media'){error.textContent='Введите текст сообщения.';return;}
       a.busy=true;save.disabled=true;error.textContent='';
       const operation=contexts.beginOperation(a.context.roomId,'scheduled-text193');
       try{
@@ -184,7 +197,7 @@
       }catch(e){if(live193(a))error.textContent=error193(e);}
       finally{finish(operation,'complete');a.busy=false;save.disabled=false;void refreshCount193(a.form,a.context);}
     },'fp-scheduled193-primary');
-    a.panel.append(text,date,error,save,button193('Назад',()=>item?void list193(a):menu193(a)));
+    a.panel.append(text,dateWrap,error,save,button193('Назад',()=>item?void list193(a):menu193(a)));
   }
   function bindScheduled193(form,context){
     if(scheduledForms.has(form))return;

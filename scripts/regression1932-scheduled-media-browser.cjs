@@ -43,6 +43,7 @@ run(async({newClient,origin,errors})=>{
  const textSend=sender.locator('#sendBtn');
  await textSend.hover();await sender.mouse.down();await sender.waitForTimeout(650);await sender.mouse.up();
  await sender.locator('.fp-scheduled193-overlay').waitFor();
+ assert.deepEqual(await sender.locator('.fp-scheduled193-panel > button').allTextContents(),['◷  Отправить позже','Посмотреть отложенные сообщения']);
  assert.equal(await sender.evaluate(()=>document.activeElement?.id==='msgInput'),false);
  const bounds=await sender.locator('.fp-scheduled193-panel').evaluate(el=>{const r=el.getBoundingClientRect(),v=visualViewport;return {top:r.top,bottom:r.bottom,min:v.offsetTop,max:v.offsetTop+v.height};});
  assert(bounds.top>=bounds.min-1&&bounds.bottom<=bounds.max+1,JSON.stringify(bounds));
@@ -70,7 +71,18 @@ run(async({newClient,origin,errors})=>{
    const send=sender.locator('.media-send-btn');await send.hover();await sender.mouse.down();await sender.waitForTimeout(650);await sender.mouse.up();
    await sender.locator('.fp-scheduled193-overlay').waitFor();
    assert.equal(await sender.evaluate(()=>document.activeElement?.matches('.media-caption-input')),false);
+   assert.deepEqual(await sender.locator('.fp-scheduled193-panel > button').allTextContents(),['◷  Отправить позже','Посмотреть отложенные сообщения']);
    await sender.locator('.fp-scheduled193-panel').getByText('Отправить позже').click();
+   await sender.setViewportSize({width:320,height:650});
+   const field=sender.locator('.fp-scheduled193-date input');
+   const measure=await field.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.closest('.fp-scheduled193-panel').getBoundingClientRect(),style=getComputedStyle(el.closest('.fp-scheduled193-panel'));return {left:r.left,right:r.right,min:p.left+parseFloat(style.paddingLeft),max:p.right-parseFloat(style.paddingRight)};});
+   assert(measure.left>=measure.min-1&&measure.right<=measure.max+1,JSON.stringify(measure));
+   const future=await field.inputValue();
+   await field.fill('2020-01-01T00:00');
+   await sender.getByRole('button',{name:'Запланировать',exact:true}).click();
+   assert.equal(await sender.locator('.fp-scheduled193-error').textContent(),'Укажите будущую дату и время (не более года).');
+   await field.fill(future);
+   await sender.setViewportSize({width:390,height:844});
    await sender.getByRole('button',{name:'Запланировать',exact:true}).click();
    await sender.locator('.media-preview-overlay').waitFor({state:'detached',timeout:20000});
    await calendar.waitFor({state:'visible'});
