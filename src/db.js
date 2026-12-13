@@ -163,6 +163,11 @@ function createDb(databasePath) {
     );
   `);
 
+  const mediaColumns193 = db.prepare('PRAGMA table_info(media)').all();
+  if (!mediaColumns193.some(c=>c.name==='upload_device_id')) db.exec('ALTER TABLE media ADD COLUMN upload_device_id TEXT');
+  if (!mediaColumns193.some(c=>c.name==='scheduled_id')) db.exec('ALTER TABLE media ADD COLUMN scheduled_id INTEGER');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_media_scheduled193 ON media(scheduled_id) WHERE scheduled_id IS NOT NULL');
+
   const roomColumns = db.prepare('PRAGMA table_info(rooms)').all();
   if (!roomColumns.some((column) => column.name === 'status')) db.exec("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'open'");
   if (!roomColumns.some((column) => column.name === 'closed_at')) db.exec('ALTER TABLE rooms ADD COLUMN closed_at TEXT');

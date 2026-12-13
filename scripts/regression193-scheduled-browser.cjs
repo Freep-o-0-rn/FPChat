@@ -10,7 +10,8 @@ run(async({newClient,origin,errors})=>{
    const data=await response.json();STORAGE.set(STORAGE.roomState(data.publicId),{secret,deviceId});upsertChat(data.publicId,{});await openChat(data.publicId);
    return {roomId:data.publicId,deviceId};
  });
- await page.locator('.fp-scheduled193-calendar').waitFor();
+ await page.locator('.fp-scheduled193-calendar').waitFor({state:'attached'});
+ assert.equal(await page.locator('.fp-scheduled193-calendar').isVisible(),false);
  await page.locator('#msgInput').fill('отложенный текст');
  const send=page.locator('#sendBtn');await send.hover();await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();
  await page.locator('.fp-scheduled193-panel').getByText('Отправить позже').click();
@@ -31,6 +32,7 @@ run(async({newClient,origin,errors})=>{
  items=await list();assert.equal(items[0].revision,2);
  await page.getByRole('button',{name:'Отправить сейчас',exact:true}).click();
  await page.getByText('Нет отложенных сообщений',{exact:true}).waitFor();
+ await page.locator('.fp-scheduled193-calendar').waitFor({state:'hidden'});
  assert.equal((await list()).length,0);
  const sent=(await history()).filter(x=>x.client_message_id===items[0].clientId);assert.equal(sent.length,1);
  assert.equal(await page.evaluate(async m=>decryptText(m.iv,m.ciphertext,state.key),sent[0]),'изменённый текст');

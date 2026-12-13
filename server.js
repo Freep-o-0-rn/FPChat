@@ -906,6 +906,7 @@ function persistEncryptedMedia179({
     Number(req.body?.height || 0) || null,
     Number(req.body?.durationSeconds || 0) || null
   );
+  db.prepare('UPDATE media SET upload_device_id=? WHERE public_id=?').run(String(req.body?.deviceId||'').slice(0,64),publicId);
   return q.findMediaByPublicId.get(publicId);
 }
 
@@ -943,7 +944,7 @@ app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedF
   const publicId = uploadId || randomToken(24);
   const previousUpload = q.findMediaByPublicId.get(publicId);
   if (previousUpload) {
-    if (previousUpload.room_id !== room.id || previousUpload.status !== 'pending') return res.status(409).json({ ok: false, error: 'uploadId already used' });
+    if (previousUpload.room_id !== room.id || previousUpload.status !== 'pending' || (previousUpload.upload_device_id && previousUpload.upload_device_id !== deviceId)) return res.status(409).json({ ok: false, error: 'uploadId already used' });
     return res.json({ ok: true, media: mediaToDto(previousUpload, req) });
   }
   if (req.aborted || res.destroyed) return;
@@ -970,6 +971,8 @@ app.get('/api/media/:publicId/blob', (req, res) => {
   if (!media) return res.status(404).end();
   const deviceId = String(req.query.deviceId || '').slice(0, 64);
   if (!q.findParticipant.get(media.room_id, deviceId)) return res.status(403).end();
+  if (media.status === 'scheduled' && media.upload_device_id !== deviceId) return res.status(403).end();
+  if (media.status === 'pending' && media.upload_device_id && media.upload_device_id !== deviceId) return res.status(403).end();
   const filePath = path.join(UPLOAD_DIR, media.server_filename);
   if (!fs.existsSync(filePath)) return res.status(404).end();
   res.setHeader('Content-Type', 'application/octet-stream');
@@ -980,6 +983,8 @@ app.get('/api/media/:publicId/thumb', (req, res) => {
   if (!media || !media.thumbnail_filename) return res.status(404).end();
   const deviceId = String(req.query.deviceId || '').slice(0, 64);
   if (!q.findParticipant.get(media.room_id, deviceId)) return res.status(403).end();
+  if (media.status === 'scheduled' && media.upload_device_id !== deviceId) return res.status(403).end();
+  if (media.status === 'pending' && media.upload_device_id && media.upload_device_id !== deviceId) return res.status(403).end();
   const filePath = path.join(UPLOAD_DIR, media.thumbnail_filename);
   if (!fs.existsSync(filePath)) return res.status(404).end();
   res.setHeader('Content-Type', 'application/octet-stream');
@@ -996,13 +1001,13 @@ app.delete('/api/rooms/:publicId/media/pending', (req, res) => {
     const pending = q.findMediaByPublicId.get(uploadId);
     if (pending?.room_id === room.id && pending.status === 'pending') mediaIds.push(pending.id);
   }
-  const rows = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds));
+  const rows = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds)).filter(media=>media.status==='pending'&&(!media.upload_device_id||media.upload_device_id===deviceId));
   for (const media of rows) {
     const cleanupInput = { mediaKind: media.media_kind, media };
     if (fpEncryptedImageUpload179.handles(cleanupInput)) fpEncryptedImageUpload179.cleanup(cleanupInput);
     else cleanupPendingMediaFiles179(media);
   }
-  q.deletePendingMediaByIds.run(room.id, JSON.stringify(mediaIds));
+  q.deletePendingMediaByIds.run(room.id, JSON.stringify(rows.map(media=>media.id)));
   res.json({ ok: true, deleted: rows.length });
 });
 
@@ -1252,7 +1257,7 @@ wss.on('connection', (ws, req) => {
         mediaIds = Array.isArray(payload.mediaIds) ? [...new Set(payload.mediaIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))] : [];
         if (!mediaIds.length) return;
         mediaItems = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds));
-        if (mediaItems.length !== mediaIds.length || mediaItems.some((media) => media.status !== 'pending' || media.message_id !== null)) return;
+        if (mediaItems.length !== mediaIds.length || mediaItems.some((media) => media.status !== 'pending' || media.message_id !== null || (media.upload_device_id && media.upload_device_id !== ws.deviceId))) return;
       }
       let messageId;
       try {
@@ -1411,7 +1416,7 @@ installVoiceServer({
 
 require('./src/scheduled-messages193').installScheduled193({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
-  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage
+  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179
 });
 
 cleanupExpiredSoloRooms();
