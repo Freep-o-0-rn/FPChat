@@ -1416,7 +1416,8 @@ installVoiceServer({
 
 require('./src/scheduled-messages193').installScheduled193({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
-  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179
+  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,
+  mediaThumbnailUrl:media=>`${PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
 });
 
 cleanupExpiredSoloRooms();

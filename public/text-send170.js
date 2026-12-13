@@ -71,9 +71,10 @@
   async function refreshCount193(form,context){
     const button=form.querySelector('.fp-scheduled193-calendar'),deviceId=roomStoredDevice(context.roomId);
     if(!button||!deviceId||!contexts.isCurrent(context))return;
+    const countRequest=Number(button.dataset.request193||0)+1;button.dataset.request193=String(countRequest);
     try{
       const data=await request193(context,deviceId,'GET','',null,context.signal);
-      if(!contexts.isCurrent(context)||!button.isConnected)return;
+      if(!contexts.isCurrent(context)||!button.isConnected||Number(button.dataset.request193)!==countRequest)return;
       if(data.items.length)button.dataset.count=String(data.items.length);else delete button.dataset.count;
     }catch{}
   }
@@ -220,7 +221,7 @@
     send.addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel();});
     send.addEventListener('pointerup',cancel);send.addEventListener('pointercancel',cancel);send.addEventListener('pointerleave',cancel);
     send.addEventListener('click',e=>{if(scheduledOverlay||Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();suppressUntil=0;}},true);
-    send.addEventListener('contextmenu',e=>{if(send.disabled||!eligible())return;e.preventDefault();cancel();suppressUntil=Date.now()+1200;open();});
+    send.addEventListener('contextmenu',e=>{if(send.disabled||!eligible())return;e.preventDefault();if(scheduledOverlay)return;cancel();suppressUntil=Date.now()+1200;open();});
     context.signal?.addEventListener('abort',cancel,{once:true});
   }
   function bindMedia193(root,preview){

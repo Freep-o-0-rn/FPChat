@@ -24,7 +24,7 @@ run(async({newClient,origin,temp,root,errors})=>{
    await page.evaluate(({roomId,id})=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'open-chat',roomId,messageId:id}})),{roomId:fixture.roomId,id});
  }
  const visible=id=>page.waitForFunction(id=>{
-   if(chatViewReadyRoomId!==state.roomId)return false;
+   if(typeof chatViewReadyRoomId==='undefined'||chatViewReadyRoomId!==state.roomId)return false;
    const el=findMessageElement(id),box=document.getElementById('messages');if(!el||!box)return false;
    const a=el.getBoundingClientRect(),b=box.getBoundingClientRect();return a.bottom>b.top&&a.top<b.bottom;
  },id,{timeout:15000});

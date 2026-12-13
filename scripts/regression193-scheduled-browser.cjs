@@ -13,7 +13,10 @@ run(async({newClient,origin,errors})=>{
  await page.locator('.fp-scheduled193-calendar').waitFor({state:'attached'});
  assert.equal(await page.locator('.fp-scheduled193-calendar').isVisible(),false);
  await page.locator('#msgInput').fill('отложенный текст');
+ await page.locator('#msgInput').focus();
  const send=page.locator('#sendBtn');await send.hover();await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();
+ await page.locator('.fp-scheduled193-overlay').waitFor();
+ assert.equal(await page.evaluate(()=>document.activeElement?.id==='msgInput'),false);
  await page.locator('.fp-scheduled193-panel').getByText('Отправить позже').click();
  await page.getByRole('button',{name:'Запланировать',exact:true}).click();
  await page.locator('.fp-scheduled193-overlay').waitFor({state:'detached'});
