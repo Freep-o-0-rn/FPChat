@@ -24,13 +24,11 @@
   const assetCache = new Map();
 
   const boot = () => {
-    if (typeof openMediaViewer !== 'function' || typeof renderMediaViewer !== 'function' || typeof decryptBlobWithIvPrefix !== 'function') {
+    if (!window.FPGesture135 || typeof openMediaViewer !== 'function' || typeof renderMediaViewer !== 'function' || typeof decryptBlobWithIvPrefix !== 'function') {
       if (bootAttempts++ < 100) setTimeout(boot, 50);
       return;
     }
     if (window.__fpMediaGallery134Installed) return;
-    window.__fpMediaGallery134Installed = true;
-
     openMediaViewer = function openMediaViewer134(messageMedia, startIndex = 0) {
       const source = Array.isArray(messageMedia) ? messageMedia : [];
       const sourceItem = source[Number(startIndex) || 0] || source[0] || null;
@@ -67,6 +65,7 @@
     installTouchGuard();
     installKeyboardNavigation();
     installViewerLifecycle185();
+    window.__fpMediaGallery134Installed = true;
   };
 
   function openViewerWorker177(viewer) {

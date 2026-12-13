@@ -140,15 +140,9 @@
     document.body.appendChild(systemUi);
   };
 
-  if (!document.querySelector('script[data-fp-gesture-manager135]')) {
-    const gestures = document.createElement('script');
-    gestures.src = `/gesture-manager135.js${suffix}`;
-    gestures.dataset.fpGestureManager135 = '1';
-    gestures.onload = loadSystemUi148;
-    document.body.appendChild(gestures);
-  } else {
-    loadSystemUi148();
-  }
+  // Share the same dependency promise with the early photo-open entry.
+  const viewerStartup=window.FPViewerStartup192;
+  void viewerStartup.gestures().then(loadSystemUi148,loadSystemUi148);
 
   if (!document.querySelector('script[data-fp-viewport-layout136]')) {
     const viewportLayout = document.createElement('script');
@@ -157,20 +151,7 @@
     document.body.appendChild(viewportLayout);
   }
 
-  if (!document.querySelector('link[data-fp-media-gallery134]')) {
-    const galleryCss = document.createElement('link');
-    galleryCss.rel = 'stylesheet';
-    galleryCss.href = `/media-gallery134.css${suffix}`;
-    galleryCss.dataset.fpMediaGallery134 = '1';
-    document.head.appendChild(galleryCss);
-  }
-
-  if (!document.querySelector('script[data-fp-media-gallery134]')) {
-    const gallery = document.createElement('script');
-    gallery.src = `/media-gallery134.js${suffix}`;
-    gallery.dataset.fpMediaGallery134 = '1';
-    document.body.appendChild(gallery);
-  }
+  void viewerStartup.ensure().catch(error=>console.warn(error.message));
 
   if (!document.querySelector('script[data-fp-boot-ready152]')) {
     const bootReady = document.createElement('script');

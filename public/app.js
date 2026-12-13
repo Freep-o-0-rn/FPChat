@@ -1165,7 +1165,29 @@ const mediaFileInput=document.getElementById('mediaFileInput');const attachBtn=d
  async function fetchMediaThumbUrl(media,trace=null){const view=captureRoomView170();const diagnostic=window.FPRuntime169?.loading;const persisted=STORAGE.get(STORAGE.roomState(view.roomId));if(!persisted?.deviceId||!media?.public_id){diagnostic?.fail(trace,'fetch');return'';}try{const dec=await readEncryptedMedia174(`/api/media/${media.public_id}/thumb?deviceId=${encodeURIComponent(persisted.deviceId)}`,'image/webp',view.key,{signal:view.context?.signal,fpTrace186:trace,fpConsumer186:'chat-thumbnail'});if(!isRoomViewCurrent170(view)){diagnostic?.finish(trace,'cancelled');return'';}const url=URL.createObjectURL(dec);diagnostic?.step(trace,'url-ready');return url;}catch(error){diagnostic?.fail(trace,'fetch',error);return'';}}
 const fetchMediaThumbUrlWithoutTracking=fetchMediaThumbUrl;
 fetchMediaThumbUrl=async function(...args){pendingMediaThumbLoads+=1;try{return await fetchMediaThumbUrlWithoutTracking(...args);}finally{pendingMediaThumbLoads=Math.max(0,pendingMediaThumbLoads-1);}};
-function openMediaViewer(messageMedia,startIndex=0){mediaViewerState={messageMedia,index:startIndex,loaded:new Map()};renderMediaViewer();}
+function openMediaViewer(messageMedia,startIndex=0){
+  // Build 192.5: photo/video requests must never enter the compatibility viewer
+  // while the shared gesture/gallery assets are still loading.
+  const source=Array.isArray(messageMedia)?messageMedia:[];
+  const item=source[Number(startIndex)||0]||source[0];
+  if(item?.public_id&&['image','video'].includes(String(item.media_kind))){
+    const view=captureRoomView170();
+    const request={};
+    openMediaViewer.pending192=request;
+    const startup=window.FPViewerStartup192;
+    if(!startup){alert('Просмотрщик не готов. Обновите приложение.');return;}
+    const entry=openMediaViewer;
+    void startup.ensure().then(()=>{
+      if(entry.pending192!==request||!isRoomViewCurrent170(view))return;
+      if(window.__fpMediaGallery134Installed&&openMediaViewer!==entry)openMediaViewer(messageMedia,startIndex);
+    },()=>{
+      if(entry.pending192===request&&isRoomViewCurrent170(view))alert('Не удалось загрузить просмотрщик. Нажмите на фото ещё раз.');
+    });
+    return;
+  }
+  openMediaViewer.pending192=null;
+  mediaViewerState={messageMedia,index:startIndex,loaded:new Map()};renderMediaViewer();
+}
 function renderMediaViewer(){const root=document.getElementById('mediaViewerRoot')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'mediaViewerRoot'}));const v=mediaViewerState;if(!v){root.innerHTML='';return;}const m=v.messageMedia[v.index];root.innerHTML=`<div class="media-viewer-overlay"><button class="media-viewer-close" type="button">×</button><div class="media-viewer-content"><div class="media-progress-ring">Загрузка...</div></div>${v.messageMedia.length>1?'<button class="media-viewer-nav prev">←</button><button class="media-viewer-nav next">→</button>':''}</div>`;root.querySelector('.media-viewer-overlay').onclick=(e)=>{if(e.target.classList.contains('media-viewer-overlay')){mediaViewerState=null;renderMediaViewer();}};root.querySelector('.media-viewer-close').onclick=()=>{mediaViewerState=null;renderMediaViewer();};root.querySelector('.prev')?.addEventListener('click',(e)=>{e.stopPropagation();if(v.index>0){v.index--;renderMediaViewer();}});root.querySelector('.next')?.addEventListener('click',(e)=>{e.stopPropagation();if(v.index<v.messageMedia.length-1){v.index++;renderMediaViewer();}});loadViewerMedia(m,root.querySelector('.media-viewer-content'));}
 async function loadViewerMedia(media,container){try{const persisted=STORAGE.get(STORAGE.roomState(state.roomId));const key=state.key;const plain=await readEncryptedMedia174(`/api/media/${media.public_id}/blob?deviceId=${encodeURIComponent(persisted.deviceId)}`,media.mime_type,key);const url=URL.createObjectURL(plain);container.innerHTML=media.media_kind==='video'?`<video controls autoplay src="${url}"></video>`:`<img src="${url}" alt="media">`;}catch{container.innerHTML='<div class="media-error-box">Не удалось загрузить медиа <button type="button" class="btn btn-secondary">Повторить</button></div>';container.querySelector('button')?.addEventListener('click',()=>loadViewerMedia(media,container));}}
 function appendMessage(box,m,txt,mine,autoScroll=true){

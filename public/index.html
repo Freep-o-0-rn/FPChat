@@ -152,11 +152,11 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=192.4">
-  <script src="/checklist189.js?v=192.4"></script>
-  <script src="/scroll-state190.js?v=192.4"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=192.4">
-  <script src="/room-media191.js?v=192.4"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=192.5">
+  <script src="/checklist189.js?v=192.5"></script>
+  <script src="/scroll-state190.js?v=192.5"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=192.5">
+  <script src="/room-media191.js?v=192.5"></script>
   <script>
     (async () => {
       // Build 153: keep the Build 152 readiness gate, and mirror the original
@@ -304,6 +304,41 @@
         window.FPBoot152.mark186('version-ready',res.ok);
       } catch { window.FPBoot152.mark186('version-error'); }
 
+      // Build 192.5: one shared viewer startup path for both the normal
+      // compatibility loader and a photo opened before that loader arrives.
+      // A script onload alone is not readiness: verify the installed owner.
+      let gestureReady192=null, galleryStyleReady192=null, viewerReady192=null;
+      const loadViewerAsset192=(name, dataKey, isStyle, installed)=>new Promise((resolve,reject)=>{
+        const node=document.createElement(isStyle?'link':'script');
+        node.dataset[dataKey]='1';
+        if(isStyle){node.rel='stylesheet';node.href='/'+name+buildSuffix;}
+        else node.src='/'+name+buildSuffix;
+        const fail=()=>{node.remove();reject(new Error('[FPChat] Viewer dependency unavailable: '+name));};
+        node.addEventListener('error',fail,{once:true});
+        node.addEventListener('load',()=>{
+          if(installed&&!installed()){fail();return;}
+          resolve();
+        },{once:true});
+        (isStyle?document.head:document.body).appendChild(node);
+      });
+      const ensureGestures192=()=>{
+        if(window.FPGesture135)return Promise.resolve();
+        if(!gestureReady192)gestureReady192=loadViewerAsset192('gesture-manager135.js','fpGestureManager135',false,()=>Boolean(window.FPGesture135)).catch(error=>{gestureReady192=null;throw error;});
+        return gestureReady192;
+      };
+      const ensureGalleryStyle192=()=>{
+        if(!galleryStyleReady192)galleryStyleReady192=loadViewerAsset192('media-gallery134.css','fpMediaGallery134',true).catch(error=>{galleryStyleReady192=null;throw error;});
+        return galleryStyleReady192;
+      };
+      const ensureViewer192=()=>{
+        if(window.__fpMediaGallery134Installed)return Promise.resolve();
+        if(!viewerReady192)viewerReady192=Promise.all([ensureGestures192(),ensureGalleryStyle192()])
+          .then(()=>loadViewerAsset192('media-gallery134.js','fpMediaGallery134',false,()=>Boolean(window.__fpMediaGallery134Installed)))
+          .catch(error=>{viewerReady192=null;throw error;});
+        return viewerReady192;
+      };
+      window.FPViewerStartup192=Object.freeze({gestures:ensureGestures192,ensure:ensureViewer192});
+
       // Preload fetches early, but never executes scripts out of dependency order.
       // Edges below document the existing execution chains and the room-entry gate.
       const startupDependencies174 = {
@@ -316,6 +351,8 @@
         'message-actions.js':['message-context-fix.js'],
         'message-pins.js':['message-actions.js'],
         'message-pins-screen114.js':['message-pins.js'],
+        'gesture-manager135.js':['app.js'],
+        'media-gallery134.js':['app.js','gesture-manager135.js','media-gallery134.css'],
         'settings-fix.js':['app.js','notification-manager181.js'],
         'room-lifecycle.js':['app.js','notification-manager181.js','settings-fix.js'],
         'sync-coordinator176.js':['app.js','connection170.js'],

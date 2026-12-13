@@ -88,7 +88,7 @@ assert(!functionSource(context, 'closeViewerBackToContext').includes('mediaViewe
 // Build 185 adds photo binding/navigation. Build 186 adds explicit passive
 // observations to mountSlot/loadAsset, covered by regression186-loading-browser
 // and the unchanged photo-zoom suite. Transport/cache order and cleanup are
-// unchanged; saves and the compatibility viewer keep their original guards.
+// unchanged; Build 192.5 gates the legacy open entry for photos/videos until the shared gallery is ready.
 const FROZEN = Object.freeze({
   gallery: {
     mountSlot: '28317ae624b001d9',
@@ -106,7 +106,7 @@ const FROZEN = Object.freeze({
     download: 'fcaf9e718a118f05'
   },
   legacyApp: {
-    openMediaViewer: '22060c6832a8e356',
+    openMediaViewer: 'c1232c8f66836201',
     renderMediaViewer: 'e89130e650994f54',
     loadViewerMedia: '028898e354367a01'
   }
