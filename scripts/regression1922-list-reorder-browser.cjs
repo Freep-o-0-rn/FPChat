@@ -36,8 +36,12 @@ run(async({newClient,errors})=>{
  assert.deepEqual(await order(),['B','C','A','D']);
  let moves=[];page.on('request',r=>{if(r.method()==='PATCH'&&r.url().includes('/checklist')){const body=r.postDataJSON();if(body.operation?.op==='move')moves.push(body.operation);}});
  const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ await page.evaluate(()=>{window.dragTrace=[];for(const type of ['pointerdown','gotpointercapture','lostpointercapture','pointercancel','pointerup','touchstart','touchcancel','touchend'])window.addEventListener(type,e=>dragTrace.push({type,target:e.target?.className,pointer:e.pointerId,x:e.clientX,y:e.clientY,button:e.button,drag:!!document.querySelector('.fp-checklist-dragging192'),session:FPGesture135.snapshot().pointer}),true);});
  async function touchDrag(from,to,cancel=false){
+   await from.scrollIntoViewIfNeeded();
    const a=await center(from),b=await center(to);
+   console.log('touch geometry',JSON.stringify({a,b,hit:await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.outerHTML.slice(0,260),a)}));
    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:a.x,y:a.y}]});
    for(let i=1;i<=12;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:a.x+(b.x-a.x)*i/12,y:a.y+(b.y-a.y+8)*i/12}]});await page.waitForTimeout(18);}
    await page.waitForTimeout(100);
@@ -46,6 +50,7 @@ run(async({newClient,errors})=>{
  await touchDrag(published.first(),published.last(),true);
  assert.deepEqual(await order(),['B','C','A','D']);assert.equal(moves.length,0);
  await touchDrag(published.first(),published.last());
+ console.log('touch result',JSON.stringify({order:await order(),moves,trace:await page.evaluate(()=>dragTrace)}));
  await page.waitForFunction(()=>{const n=document.querySelector('#messages .fp-checklist189');return n&&!n.hasAttribute('aria-busy')&&[...n.querySelectorAll('.fp-checklist-item-text189>span')].map(x=>x.textContent).join(',')==='C,A,D,B';});
  assert.equal(moves.length,1);assert.equal(moves[0].beforeId,null);
  const id=await row.getAttribute('data-message-id');
