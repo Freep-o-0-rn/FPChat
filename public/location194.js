@@ -135,7 +135,7 @@
     const s={ctx,id,data,watch:null,inflight:null,last:0,latest:null,stopping:false,error:'',timer:null};sessions.set(k,s);
     function tick(){
       if(s.stopping)return;
-      if(!STORAGE.get(STORAGE.roomState(ctx.roomId))?.deviceId||Date.now()>=s.data.expiresAt+s.offset){finish(s);return;}
+      if(STORAGE.get(STORAGE.roomState(ctx.roomId))?.deviceId!==ctx.deviceId||Date.now()>=s.data.expiresAt+s.offset){finish(s);return;}
       if(s.latest&&!s.inflight&&Date.now()-s.last>=5000){
         const p=s.latest;s.latest=null;s.last=Date.now();
         s.inflight=(async()=>{
@@ -160,16 +160,17 @@
   function paintActive(){
     const header=document.querySelector('.chat-view .chat-header');
     let bar=document.getElementById('fp-location-active194');
-    const active=[...sessions.values()].filter(s=>s.ctx.roomId===state.roomId);
+    const active=[...sessions.values()];
     const people=roomFeed?.ctx.roomId===state.roomId?roomFeed.items:[];
     if(!header||(!active.length&&!people.length)){bar?.remove();return;}
     if(!bar){bar=el('div','fp-loc-active194');bar.id='fp-location-active194';header.after(bar);}
-    const count=Math.max(active.length,people.length);
-    const title=el('span','fp-loc-live-label194','● Геопозиция · '+count);
+    const count=Math.max(active.filter(s=>s.ctx.roomId===state.roomId).length,people.length);
+    const signature=JSON.stringify([state.roomId,count,active.map(s=>[s.id,s.ctx.roomId,s.error])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
+    const title=el('span','fp-loc-live-label194',count?'● Геопозиция · '+count:'● Трансляция в другом чате');
     const open=btn('На карте',()=>openRoomMap(state.roomId));open.classList.add('fp-loc-link194');
-    bar.replaceChildren(title,open);
+    bar.replaceChildren(title);if(count)bar.append(open);
     for(const s of active){
-      const stopButton=btn('Остановить',()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
+      const stopButton=btn(s.ctx.roomId===state.roomId?'Остановить':'Остановить · '+(state.roomNames[s.ctx.roomId]||'другой чат'),()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
       if(s.error)bar.append(el('small','fp-loc-error194',s.error));
       bar.append(stopButton);
     }
@@ -232,7 +233,7 @@
       const r=await api(rec.ctx,rec.id,'GET',{},rec.ctx.view.context?.signal),p=await dec(rec.ctx,r.location.point);
       if(ticket!==rec.ticket||!current(rec.ctx))return;
       rec.data=r.location;rec.offset=Date.now()-r.location.serverTime;rec.point=p;render(rec);
-    }catch(e){if(ticket===rec.ticket&&current(rec.ctx)){rec.status.textContent='Геопозиция недоступна';if(e.status===403||e.status===404){rec.data=null;rec.point=null;rec.coord.textContent='';rec.frame?.destroy();rec.frame=null;rec.actions.replaceChildren();}}}
+    }catch(e){if(ticket===rec.ticket&&current(rec.ctx)){rec.status.textContent='Геопозиция недоступна';if(e.status===403||e.status===404){rec.data=null;rec.point=null;rec.coord.textContent='';rec.frame?.destroy();rec.frame=null;rec.actions.replaceChildren();rec.actionState=null;}}}
   }
   function mount(row,roomId,message){
     if(!['location','live_location'].includes(message.type))return;
@@ -250,7 +251,7 @@
   }
   function refreshMounted(id=null){document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec&&(!id||rec.id===Number(id)))void refresh(rec);});paintActive();}
   function ingest(p){if(p?.type!=='location:update')return false;if(p.roomId===state.roomId){refreshMounted(p.messageId);queueFeed();}return true;}
-  setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;if(rec.data.status==='active'&&Date.now()-rec.offset>=rec.data.expiresAt)rec.actions.replaceChildren();}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
+  setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;if(rec.data.status==='active'&&Date.now()-rec.offset>=rec.data.expiresAt){rec.actions.replaceChildren();rec.actionState=null;}}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
   let lastRoom=null,lastFeed=0;
   setInterval(()=>{const room=state.roomId;if(room!==lastRoom){lastRoom=room;roomFeed=null;feedSequence++;paintActive();queueFeed();}else if(room&&!document.hidden&&Date.now()-lastFeed>=5000&&(roomMap||roomFeed?.items.length||sessions.size)){lastFeed=Date.now();queueFeed();}},1000);
   window.addEventListener('pagehide',()=>{for(const s of sessions.values()){s.stopping=true;s.latest=null;clearWatch(s);}sessions.clear();});

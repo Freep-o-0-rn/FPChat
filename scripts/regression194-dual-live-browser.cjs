@@ -1,0 +1,86 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run}=require('./browser-harness174.cjs');
+run(async({newClient,origin,errors})=>{
+ const sender=await newClient(),receiver=await newClient();
+ for(const page of [sender,receiver])await page.setViewportSize({width:390,height:844});
+ for(const page of [sender,receiver])await page.context().grantPermissions(['geolocation'],{origin});
+ await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
+ await receiver.context().setGeolocation({latitude:55.031,longitude:82.922,accuracy:10});
+ const a=await sender.evaluate(async()=>{
+   const deviceId=getOrCreateDeviceId(),secret='location194-'+crypto.randomUUID();
+   const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
+   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Sender194',roomSecret:secret,...recovery})});
+   if(!r.ok)throw Error('room create '+r.status);
+   const d=await r.json();
+   STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink,inviteExpiresAt:d.inviteExpiresAt});
+   upsertChat(d.publicId,{});return {roomId:d.publicId,deviceId,inviteLink:d.inviteLink};
+ });
+ const b=await receiver.evaluate(async invite=>{
+   const code=String(invite).split('/i/')[1]?.split(/[?#]/)[0]||'';
+   const deviceId=getOrCreateDeviceId();
+   const r=await fetch('/api/invites/'+encodeURIComponent(code)+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Receiver194'})});
+   if(!r.ok)throw Error('invite join '+r.status);
+   const d=await r.json();STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});
+   return {roomId:d.publicId,deviceId};
+ },a.inviteLink);
+ assert.equal(a.roomId,b.roomId);
+ for(const page of [sender,receiver]){
+   await page.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
+   await page.waitForFunction(room=>state.roomId===room&&state.ws?.readyState===WebSocket.OPEN&&document.querySelector('#sendForm')&&window.FPLocation194,a.roomId);
+ }
+ const open=async page=>{
+   await page.locator('.composer-attach').click();
+   await page.getByRole('button',{name:'Геолокация',exact:true}).click();
+   const dialog=page.locator('.fp-loc-dialog194[open]');
+   await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
+   await dialog.getByRole('button',{name:'Начать трансляцию'}).click();
+   await dialog.waitFor({state:'detached'});
+ };
+ await Promise.all([open(sender),open(receiver)]);
+ const base=origin+'/api/rooms/'+a.roomId+'/locations';
+ const feed=async device=>{const r=await fetch(base+'?deviceId='+encodeURIComponent(device));assert(r.ok);return (await r.json()).items;};
+ for(const page of [sender,receiver]){
+   await page.waitForFunction(()=>document.querySelectorAll('#messages .msg[data-message-type="live_location"]').length===2);
+   await page.locator('#fp-location-active194').getByText('● Геопозиция · 2',{exact:true}).waitFor();
+ }
+ const items=await feed(a.deviceId);
+ assert.equal(items.length,2);assert.equal(items.filter(x=>x.own).length,1);
+ assert(items.every(x=>!('latitude' in x.point)&&!('longitude' in x.point)));
+ const own=items.find(x=>x.own),other=items.find(x=>!x.own);
+ for(const page of [sender,receiver])await page.locator('#fp-location-active194').getByRole('button',{name:'На карте',exact:true}).click();
+ const maps=[sender,receiver].map(p=>p.frameLocator('.fp-loc-dialog194[open] iframe'));
+ for(const frame of maps){
+   await frame.locator('.fp-person-marker').first().waitFor({timeout:30000});
+   await frame.locator('.fp-person-marker[data-person-id="'+own.authorId+'"]').waitFor();
+   await frame.locator('.fp-person-marker[data-person-id="'+other.authorId+'"]').waitFor();
+   assert.equal(await frame.locator('.fp-person-marker').count(),2);
+   assert.equal(await frame.locator('.fp-person-marker.own').count(),1);
+ }
+ const positions=async frame=>Promise.all([own,other].map(x=>frame.locator('.fp-person-marker[data-person-id="'+x.authorId+'"]').evaluate(el=>el.style.transform)));
+ const before=await Promise.all(maps.map(positions));
+ await Promise.all([sender.context().setGeolocation({latitude:55.0303,longitude:82.9203,accuracy:10}),receiver.context().setGeolocation({latitude:55.0313,longitude:82.9223,accuracy:10})]);
+ for(const page of [sender,receiver]){
+   await page.locator('#messages .msg[data-message-type="live_location"]').getByText('55.03030, 82.92030',{exact:true}).waitFor({timeout:20000,state:'attached'});
+   await page.locator('#messages .msg[data-message-type="live_location"]').getByText('55.03130, 82.92230',{exact:true}).waitFor({timeout:20000,state:'attached'});
+ }
+ for(let i=0;i<maps.length;i++){
+   const frame=maps[i];
+   for(let k=0;k<2;k++){
+     const marker=frame.locator('.fp-person-marker[data-person-id="'+[own,other][k].authorId+'"]');
+     await marker.evaluate((node,old)=>new Promise((resolve,reject)=>{const t=setInterval(()=>{if(node.style.transform!==old){clearInterval(t);resolve(true);}},100);setTimeout(()=>{clearInterval(t);reject(Error('marker did not move'));},15000);}),before[i][k]);
+   }
+ }
+ await sender.locator('.fp-loc-dialog194[open]').getByRole('button',{name:'Закрыть',exact:true}).click();
+ await sender.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
+ await receiver.locator('.fp-loc-dialog194[open]').getByText('Участников на карте: 1',{exact:true}).waitFor({timeout:15000});
+ await maps[1].locator('.fp-person-marker[data-person-id="'+own.authorId+'"]').waitFor({state:'detached'});
+ assert.equal(await maps[1].locator('.fp-person-marker').count(),1);
+ assert.equal((await feed(b.deviceId))[0].authorId,other.authorId);
+ await receiver.locator('.fp-loc-dialog194[open]').getByRole('button',{name:'Закрыть',exact:true}).click();
+ await receiver.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
+ await receiver.locator('#fp-location-active194').waitFor({state:'detached'});
+ assert.equal((await feed(a.deviceId)).length,0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS simultaneous independent live shares, two maps with two moving markers, independent stop, encrypted room feed');
+}).catch(e=>{console.error(e);process.exitCode=1;});
