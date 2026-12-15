@@ -2,7 +2,7 @@ name: Build 194 Live Map Browser
 on:
   push:
     branches: ['feature/location-194']
-    paths: ['.github/workflows/build194-map-browser.yml']
+    paths: ['.github/workflows/build194-map-browser.yml', 'public/location-map194.html', 'public/location-map194.js']
   workflow_dispatch:
 permissions:
   contents: read
