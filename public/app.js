@@ -543,6 +543,7 @@ function showBackExitToast(){
 }
 function handleAndroidBackNavigation(){
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
+  if(window.FPLocation194?.back())return true;
   if(window.FPBack192?.back())return true;
   if(window.FPPinsScreen115?.back())return true;
   if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
@@ -1291,7 +1292,7 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
   const replyRowIsCurrent=()=>w.isConnected&&w.parentElement===document.getElementById('messages')&&isRoomViewCurrent170(swipeRoomView);
   w.addEventListener('touchstart',(e)=>{
     cancelReplySwipe();
-    if(e.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189'))return;
+    if(e.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194'))return;
     if(e.touches.length!==1||!bubble)return;
     if(window.FPGesture135&&FPGesture135.currentLayer(e,e.target)!=='chat')return;
     const t=e.touches[0];
@@ -1361,6 +1362,7 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
   box.appendChild(w);
   window.FPReactionRenderer188?.mount?.(w,state.roomId,m);
   window.FPChecklist189?.mount?.(w,state.roomId,m);
+  window.FPLocation194?.mount?.(w,state.roomId,m);
   const previewText=isMedia?buildMediaFallbackText(mediaList,caption):renderText==='[cannot decrypt]'?'Сообщение недоступно':makeReplyPreview(renderText);
   const numericMessageId=Number(m.id);
   if(Number.isSafeInteger(numericMessageId)&&numericMessageId>0){
@@ -1709,6 +1711,7 @@ function sendStableClientState(visibleOverride=null){
   try{ws.send(JSON.stringify({type:'client:state',activeRoomId:state.roomId||null,visible}));return true;}catch{return false;}
 }
 function handleStableWsPayload(payload,deviceId){
+  if(window.FPLocation194?.ingest(payload))return Promise.resolve();
   if(window.FPChecklist189?.ingest(payload))return Promise.resolve();
   if(handleWsPresenceUpdate(payload)||handleWsMessageAck(payload)||handleWsMessageStatus(payload)||handleWsUnreadState(payload)||handleWsReactionUpdate188(payload))return Promise.resolve();
   if(payload?.type==='message:new'&&payload.message&&payload.roomId){noteUnreadEvent(payload.roomId);return processStableIncomingMessage(payload.roomId,payload.message,deviceId,{notify:true});}
@@ -1735,7 +1738,7 @@ function connectStableWs(deviceId,timeoutMs=8000){
     const timer=setTimeout(()=>{if(settled)return;window.FPConnection170?.requestClose?.(ws);finish(false);},timeoutMs);
     const finish=(ok)=>{if(settled)return;settled=true;clearTimeout(timer);if(stableWsConnectPromise===promise)stableWsConnectPromise=null;resolve(Boolean(ok&&ws.isFpCurrent()&&ws.readyState===WebSocket.OPEN));};
     let incomingChain=Promise.resolve();
-    ws.onopen=()=>{if(!ws.isFpCurrent())return;window.FPConnection170?.resetReconnectAttempt?.();window.FPConnection170?.setManualClose?.(false);setLocalConnectionState('connected');sendStableClientState();resetPendingReadAttempts();flushPendingReads(state.roomId,safeDeviceId);resendPendingTextMessages();finish(true);window.FPChecklist189?.refreshMounted();void window.FPSyncCoordinator176.syncAfterReconnect(safeDeviceId);};
+    ws.onopen=()=>{if(!ws.isFpCurrent())return;window.FPConnection170?.resetReconnectAttempt?.();window.FPConnection170?.setManualClose?.(false);setLocalConnectionState('connected');sendStableClientState();resetPendingReadAttempts();flushPendingReads(state.roomId,safeDeviceId);resendPendingTextMessages();finish(true);window.FPChecklist189?.refreshMounted();window.FPLocation194?.refreshMounted();void window.FPSyncCoordinator176.syncAfterReconnect(safeDeviceId);};
     ws.onerror=()=>{if(!ws.isFpCurrent())return;setLocalConnectionState('disconnected');window.FPConnection170?.requestClose?.(ws);};
     ws.onclose=()=>{if(!ws.isFpCurrent()){finish(false);return;}window.FPConnection170.releaseCurrent(ws,socketGeneration);resetPendingReadAttempts();setLocalConnectionState('disconnected');finish(false);if(!window.FPConnection170.isManualClose()&&stableWsShouldRun())scheduleStableWsReconnect();};
     ws.onmessage=(event)=>{if(!ws.isFpCurrent())return;incomingChain=incomingChain.then(async()=>{let payload;try{payload=JSON.parse(event.data);}catch{return;}await handleStableWsPayload(payload,safeDeviceId);}).catch(()=>{});};
