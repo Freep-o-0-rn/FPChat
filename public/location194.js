@@ -198,7 +198,7 @@
     const bubble=row.querySelector('.bubble');if(!bubble)return;
     const root=el('div','fp-location194'),status=el('small','','Загрузка…'),coord=el('small'),host=el('div'),actions=el('div','fp-loc-actions194');
     const rec={root,ctx,id:Number(message.id),status,coord,actions,data:null,point:null,frame:null,ticket:0,offset:0};
-    const show=btn('Открыть карту',()=>{if(!rec.point||rec.frame)return;rec.frame=mapFrame(host,rec.point,false,()=>{},ctx.view.context?.signal);show.hidden=true;});
+    const show=btn('Открыть карту',()=>{if(rec.frame){rec.frame.destroy();rec.frame=null;show.textContent='Открыть карту';return;}if(!rec.point)return;rec.frame=mapFrame(host,rec.point,false,()=>{},ctx.view.context?.signal);show.textContent='Закрыть карту';});
     root.append(status,coord,show,host,actions);for(const e of ['click','pointerdown','touchstart','contextmenu'])root.addEventListener(e,x=>x.stopPropagation());
     bubble.insertBefore(root,bubble.querySelector('.meta'));records.set(root,rec);void refresh(rec);
   }
@@ -207,5 +207,6 @@
   setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
   window.addEventListener('pagehide',()=>{for(const s of sessions.values())clearWatch(s);sessions.clear();});
   window.addEventListener('online',()=>refreshMounted());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMounted();});
   window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,back(){const d=document.querySelector('.fp-loc-dialog194[open]');if(!d)return false;d.close();return true;}});
 })();
