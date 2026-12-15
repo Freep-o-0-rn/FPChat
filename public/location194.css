@@ -1,0 +1,23 @@
+.fp-loc-dialog194{box-sizing:border-box;max-width:min(420px,calc(100vw - 24px));width:100%;max-height:90dvh;padding:0;border:1px solid var(--border, #8885);border-radius:18px;background:var(--panel,var(--bg,#20242b));color:var(--text,#fff);overflow:auto;overscroll-behavior:contain}
+.fp-loc-dialog194::backdrop{background:#0008}
+.fp-loc-panel194{display:flex;flex-direction:column;gap:10px;padding:15px}
+.fp-loc-head194,.fp-loc-active-row194{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fp-loc-btn194{font:inherit;border:0;border-radius:9px;padding:10px 12px;background:var(--accent,#2786d6);color:white;cursor:pointer;min-height:40px;overflow-wrap:anywhere}
+.fp-loc-btn194:disabled{opacity:.45;cursor:default}
+.fp-loc-btn194[hidden],.fp-loc-custom194[hidden],.fp-loc-panel194 [hidden]{display:none!important}
+.fp-loc-options194{display:flex;flex-direction:column;gap:7px}
+.fp-loc-option194{display:flex;align-items:center;gap:10px;padding:5px 0;cursor:pointer}
+.fp-loc-option194 input{accent-color:var(--accent,#2786d6)}
+.fp-loc-error194{color:#e45454;font-size:.85em;overflow-wrap:anywhere}
+.fp-loc-wheels194{display:flex;justify-content:center;gap:16px;padding:6px;border-radius:12px;background:#8881}
+.fp-loc-wheel-col194{width:95px;text-align:center;position:relative}
+.fp-loc-wheel-col194:after{content:'';position:absolute;pointer-events:none;top:calc(50% + 9px);transform:translateY(-50%);left:0;right:0;height:38px;border:1px solid #8886;border-radius:8px}
+.fp-loc-wheel194{height:190px;box-sizing:border-box;overflow-y:auto;padding-block:76px;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-y}
+.fp-loc-wheel194::-webkit-scrollbar{display:none}
+.fp-loc-wheel-item194{height:38px;line-height:38px;scroll-snap-align:center;font-variant-numeric:tabular-nums;font-size:24px;cursor:pointer}
+.fp-location194{display:flex;flex-direction:column;gap:6px;min-width:min(240px,65vw);max-width:100%;overflow:hidden}
+.fp-location194 small{overflow-wrap:anywhere}
+.fp-loc-map194{display:block;width:100%;height:230px;border:0;border-radius:10px;background:#8882}
+.fp-loc-actions194{display:flex;gap:6px;flex-wrap:wrap}
+.fp-loc-active194{display:flex;flex-direction:column;gap:4px;padding:6px 12px;border-bottom:1px solid #8884;font-size:.85em;background:var(--panel,var(--bg,#20242b));color:var(--text,#fff)}
+.fp-loc-active194 .fp-loc-btn194{min-height:32px;padding:6px 8px}
