@@ -33,7 +33,7 @@
     const send=(type,extra)=>{if(!closed)f.contentWindow?.postMessage({scope:'fp-location-map194',token,type,...extra},'*');};
     const listener=e=>{
       if(e.source!==f.contentWindow||e.origin!=='null'||e.data?.scope!=='fp-location-map194')return;
-      if(e.data.type==='ready'){ready=true;send('init',{point,selectable,dark:document.documentElement.dataset.theme==='dark'||matchMedia('(prefers-color-scheme: dark)').matches});}
+      if(e.data.type==='ready'){ready=true;send('init',{point,selectable,dark:document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches});}
       else if(e.data.token===token&&e.data.type==='selected'&&selectable){try{point=C.position(e.data.point);onSelect(point);}catch{}}
     };
     function destroy(){if(closed)return;closed=true;window.removeEventListener('message',listener);signal?.removeEventListener('abort',destroy);observer.disconnect();f.remove();}
@@ -122,11 +122,11 @@
     });
   }
   function clearWatch(s){if(s.watch!=null){navigator.geolocation.clearWatch(s.watch);s.watch=null;}clearTimeout(s.timer);}
-  function finish(s){clearWatch(s);sessions.delete(sessionKey(s.ctx,s.id));refreshMounted(s.id);}
+  function finish(s){s.stopping=true;s.latest=null;clearWatch(s);sessions.delete(sessionKey(s.ctx,s.id));refreshMounted(s.id);}
   async function stop(s){
-    s.stopping=true;clearWatch(s);
+    if(s.stopPending)return;s.stopPending=true;s.stopping=true;s.latest=null;clearWatch(s);
     try{await s.inflight;let result=await api(s.ctx,s.id,'GET');if(result.location.status==='active'){try{result=await api(s.ctx,s.id,'PATCH',{op:'stop',revision:result.location.revision});}catch(e){if(e.code!=='LOCATION_REVISION_CONFLICT')throw e;result=await api(s.ctx,s.id,'GET');await api(s.ctx,s.id,'PATCH',{op:'stop',revision:result.location.revision});}}finish(s);}
-    catch(e){s.error='Передача остановлена на устройстве; серверное подтверждение не получено. Повторите остановку.';paintActive();}
+    catch(e){s.error='Передача остановлена на устройстве; серверное подтверждение не получено. Повторите остановку.';paintActive();}finally{s.stopPending=false;}
   }
   function start(ctx,data){
     const id=data.messageId,k=sessionKey(ctx,id);if(sessions.has(k)||data.status!=='active')return;
@@ -152,7 +152,7 @@
       if(sessions.has(k))s.timer=setTimeout(tick,1000);
     }
     s.offset=Date.now()-data.serverTime;
-    try{s.watch=navigator.geolocation.watchPosition(v=>{if(!s.stopping){try{s.latest=C.position(v.coords);}catch{}}},()=>{s.error='Геопозиция недоступна';paintActive();},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}catch{void stop(s);}
+    try{s.watch=navigator.geolocation.watchPosition(v=>{if(!s.stopping){try{s.latest=C.position(v.coords);}catch{}}},error=>{s.error='Геопозиция недоступна';if(error?.code===1){void stop(s);return;}paintActive();},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}catch{void stop(s);}
     tick();paintActive();
   }
   function paintActive(){
@@ -190,7 +190,7 @@
       const r=await api(rec.ctx,rec.id,'GET',{},rec.ctx.view.context?.signal),p=await dec(rec.ctx,r.location.point);
       if(ticket!==rec.ticket||!current(rec.ctx))return;
       rec.data=r.location;rec.offset=Date.now()-r.location.serverTime;rec.point=p;render(rec);
-    }catch(e){if(ticket===rec.ticket&&current(rec.ctx))rec.status.textContent='Геопозиция недоступна';}
+    }catch(e){if(ticket===rec.ticket&&current(rec.ctx)){rec.status.textContent='Геопозиция недоступна';if(e.status===403||e.status===404){rec.data=null;rec.point=null;rec.coord.textContent='';rec.frame?.destroy();rec.frame=null;rec.actions.replaceChildren();}}}
   }
   function mount(row,roomId,message){
     if(!['location','live_location'].includes(message.type))return;
@@ -204,8 +204,8 @@
   }
   function refreshMounted(id=null){document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec&&(!id||rec.id===Number(id)))void refresh(rec);});paintActive();}
   function ingest(p){if(p?.type!=='location:update')return false;if(p.roomId===state.roomId)refreshMounted(p.messageId);return true;}
-  setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
-  window.addEventListener('pagehide',()=>{for(const s of sessions.values())clearWatch(s);sessions.clear();});
+  setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;if(rec.data.status==='active'&&Date.now()-rec.offset>=rec.data.expiresAt)rec.actions.replaceChildren();}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
+  window.addEventListener('pagehide',()=>{for(const s of sessions.values()){s.stopping=true;s.latest=null;clearWatch(s);}sessions.clear();});
   window.addEventListener('online',()=>refreshMounted());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMounted();});
   window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,back(){const d=document.querySelector('.fp-loc-dialog194[open]');if(!d)return false;d.close();return true;}});
