@@ -15,6 +15,12 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
   const find=db.prepare(`SELECT l.session_json,m.sender_id,m.type FROM message_locations194 l
     JOIN messages m ON m.id=l.message_id AND m.room_id=l.room_id
     WHERE l.room_id=? AND l.message_id=? AND COALESCE(m.deleted_for_all,0)=0`);
+  const roomLocations=db.prepare(`SELECT l.message_id,l.session_json,p.display_name FROM message_locations194 l
+    JOIN messages m ON m.id=l.message_id AND m.room_id=l.room_id
+    JOIN participants p ON p.id=m.sender_id AND p.room_id=l.room_id
+    WHERE l.room_id=? AND m.type='live_location' AND COALESCE(m.deleted_for_all,0)=0 AND COALESCE(p.access_revoked,0)=0
+    AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.room_id=l.room_id AND h.message_id=l.message_id AND h.device_id=?)
+    ORDER BY l.message_id DESC`);
   const hidden=db.prepare('SELECT 1 FROM message_hidden WHERE room_id=? AND message_id=? AND device_id=?');
   const insert=db.prepare('INSERT INTO message_locations194(message_id,room_id,session_json) VALUES (?,?,?)');
   const update=db.prepare('UPDATE message_locations194 SET session_json=? WHERE room_id=? AND message_id=?');
@@ -63,6 +69,16 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
     if(next!==current)update.run(JSON.stringify(next),ctx.room.id,id);
     return {location:dto(ctx,id,next),changed:next!==current};
   });
+  app.get('/api/rooms/:publicId/locations',route((req,res)=>{
+    const ctx=auth(req,false),items=[],seen=new Set(),now=Date.now();
+    if(isRoomOpen(ctx.room))for(const row of roomLocations.all(ctx.room.id,ctx.deviceId)){
+      const s=JSON.parse(row.session_json);
+      if(contract.status(s,now)!=='active'||seen.has(s.authorId))continue;
+      seen.add(s.authorId);
+      items.push({...s,messageId:row.message_id,status:'active',serverTime:now,name:String(row.display_name||'Участник'),own:s.authorId===ctx.actor.id});
+    }
+    res.json({ok:true,items,serverTime:now});
+  }));
   app.post('/api/rooms/:publicId/locations',route((req,res)=>{
     const ctx=auth(req,true),result=create(ctx,req.body||{});
     if(result.created){
