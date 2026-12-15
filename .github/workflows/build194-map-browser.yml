@@ -43,10 +43,13 @@ jobs:
             await new Promise(r=>server.listen(0,'127.0.0.1',r));
             let browser;
             try{
-              browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined,args:['--no-sandbox','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+              browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
               for(const dark of [false,true]){
                 const page=await browser.newPage({viewport:{width:390,height:844}});
-                const diagnostics=[],responses=[];
+                const diagnostics=[],responses=[],requests=[];
+                page.on('request',r=>{if(r.url().includes('openfreemap.org'))requests.push(r.url());});
+                page.on('worker',w=>diagnostics.push('worker '+w.url()));
+                await page.addInitScript(()=>{const OriginalWorker=window.Worker; if(!OriginalWorker)return; window.Worker=class extends OriginalWorker{constructor(...args){super(...args);this.addEventListener('error',e=>console.error('map worker error',e.message));this.addEventListener('messageerror',()=>console.error('map worker messageerror'));}};});
                 page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')diagnostics.push(m.text());});
                 page.on('pageerror',e=>diagnostics.push(e.message));
                 page.on('requestfailed',r=>diagnostics.push(r.url()+' '+r.failure()?.errorText));
@@ -56,7 +59,7 @@ jobs:
                   await page.waitForFunction(()=>events.some(e=>e.type==='ready'),null,{timeout:30000});
                   const token='synthetic-map-test';
                   await page.evaluate(({dark,token})=>document.querySelector('iframe').contentWindow.postMessage({scope:'fp-location-map194',type:'init',token,selectable:true,dark,point:{latitude:55.03,longitude:82.92,accuracy:10}},'*'),{dark,token});
-                  await page.waitForFunction(()=>events.some(e=>e.type==='loaded'),null,{timeout:60000});
+                  await page.waitForFunction(()=>events.some(e=>e.type==='loaded'),null,{timeout:90000});
                   const frame=page.frameLocator('iframe');
                   await frame.locator('canvas.maplibregl-canvas').waitFor();
                   await frame.locator('.maplibregl-marker').waitFor();
@@ -69,7 +72,7 @@ jobs:
                   await page.evaluate(token=>document.querySelector('iframe').contentWindow.postMessage({scope:'fp-location-map194',type:'point',token,point:{latitude:55.04,longitude:82.93,accuracy:10},recenter:true},'*'),token);
                   await frame.locator('.maplibregl-marker').waitFor();
                   console.log('PASS '+(dark?'dark':'light')+' style, live tiles, marker, selection, sandbox');
-                }catch(e){console.error('map diagnostics',JSON.stringify({dark,diagnostics,responses:responses.slice(-20)}));throw e;}
+                }catch(e){console.error('map diagnostics',JSON.stringify({dark,diagnostics,requests:requests.slice(-50),responses:responses.slice(-50),events:await page.evaluate(()=>window.events||[]).catch(()=>[]),notice:await page.frameLocator('iframe').locator('#notice').textContent({timeout:3000}).catch(()=>null)}));throw e;}
                 finally{await page.close();}
               }
             }finally{await browser?.close();await new Promise(r=>server.close(r));}
