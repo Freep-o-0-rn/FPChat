@@ -48,4 +48,26 @@ blocked=true;assert.equal(call('patch',item,{id,body:{op:'update',revision:1,poi
 const stopped=call('patch',item,{id,body:{op:'stop',revision:1}});assert.equal(stopped.location.status,'stopped');
 blocked=false;assert.equal(call('patch',item,{id,body:{op:'update',revision:2,point:envelope('D')}}).status,409);
 db.prepare('UPDATE messages SET deleted_for_all=1 WHERE id=?').run(id);assert.equal(call('get',item,{id}).status,404);assert.equal(db.prepare('SELECT COUNT(*) n FROM message_locations194').get().n,0);
+// Future group membership: fixture only, no production group-chat implementation.
+db.prepare("INSERT INTO participants VALUES(4,1,'third','Third',0)").run();
+const make=(device,n)=>call('post',create,{device,body:{...body,clientMessageId:'00000000-0000-4000-8000-00000000000'+n,point:envelope('E')}}).message.id;
+const ids=[make('author',2),make('peer',3),make('third',4)];
+const list=(device='author')=>call('get',create,{device});
+assert.equal(list().items.length,3);
+assert.equal(list('peer').items.find(x=>x.own).name,'Peer');
+assert.equal(list('outsider').status,403);
+assert.equal(call('get',create,{device:'outsider',room:'r2'}).items.length,0);
+assert.equal(call('patch',item,{id:ids[1],device:'author',body:{op:'update',revision:0,point:envelope('F')}}).status,403);
+for(const [i,device] of ['author','peer','third'].entries()){
+  assert.equal(call('patch',item,{id:ids[i],device,body:{op:'update',revision:0,point:envelope('G')}}).location.revision,1);
+}
+assert(list().items.every(x=>x.revision===1&&x.point.iv===envelope('G').iv));
+call('patch',item,{id:ids[0],device:'author',body:{op:'stop',revision:1}});
+assert.deepEqual(list().items.map(x=>x.messageId).sort((a,b)=>a-b),ids.slice(1));
+db.prepare("INSERT INTO message_hidden VALUES(1,?,'peer')").run(ids[2]);
+assert.equal(list('peer').items.length,1);
+db.prepare("UPDATE participants SET access_revoked=1 WHERE id=4").run();
+assert.equal(list().items.length,1);
+assert.equal(list('third').status,403);
+console.log('PASS three-participant room feed, independent updates/stop, authorization, hidden and revoked');
 db.close();console.log('PASS location server persistence, room authorization, idempotency, revisions, stop, deletion and push privacy');
