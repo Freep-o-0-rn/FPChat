@@ -49,6 +49,13 @@ run(async({newClient,origin,errors})=>{
  assert(items.every(x=>!('latitude' in x.point)&&!('longitude' in x.point)));
  const own=items.find(x=>x.own),other=items.find(x=>!x.own);
  for(const page of [sender,receiver])await page.locator('#fp-location-active194').getByRole('button',{name:'На карте',exact:true}).click();
+ for(const page of [sender,receiver]){
+   const dialog=page.locator('.fp-loc-fullscreen194[open]');
+   const bounds=await dialog.boundingBox(),vp=page.viewportSize();
+   assert(bounds&&bounds.width>=vp.width-2&&bounds.height>=vp.height-2,'room map must fill viewport');
+   const frameBounds=await dialog.locator('iframe').boundingBox();
+   assert(frameBounds&&frameBounds.height>vp.height*0.65,'map must occupy most of viewport');
+ }
  const maps=[sender,receiver].map(p=>p.frameLocator('.fp-loc-dialog194[open] iframe'));
  for(const frame of maps){
    await frame.locator('.fp-person-marker').first().waitFor({timeout:30000});

@@ -46,6 +46,7 @@
       try{
         if(!window.maplibregl)throw Error('SDK unavailable');
         map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/'+(d.dark?'dark':'liberty'),center:valid(d.point)?[d.point.longitude,d.point.latitude]:[0,0],zoom:valid(d.point)?15:1,renderWorldCopies:false});
+        if(typeof ResizeObserver==='function')new ResizeObserver(()=>map.resize()).observe(document.getElementById('map'));
         map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
         point(d.point,false);
         if(Array.isArray(d.people))people(d.people,true);

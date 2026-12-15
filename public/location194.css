@@ -50,3 +50,18 @@
 .fp-loc-room-map194 .fp-loc-map194{height:min(50dvh,420px)}
 .fp-loc-people194{display:flex;flex-wrap:wrap;gap:6px}
 .fp-loc-person194{padding:6px 10px;border-radius:14px;background:var(--accent-soft);color:var(--text);font-size:12px}
+
+/* Expanded maps: viewport-sized in-app dialog, including iOS/PWA safe areas. */
+.fp-loc-map-controls194{display:flex;align-items:center;border-top:1px solid #8883;gap:6px;min-width:0}
+.fp-loc-map-controls194 .fp-loc-map-link194{border-top:0;flex:1;min-width:0;width:auto}
+.fp-loc-expand194{background:transparent;color:var(--accent,#3390ec);font-size:12px;font-weight:600;min-height:36px;padding:5px 6px;white-space:nowrap}
+.fp-loc-fullscreen194{position:fixed;inset:0;margin:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;border:0;border-radius:0;overflow:hidden}
+.fp-loc-fullscreen194 .fp-loc-panel194{height:100%;min-height:0;padding:0;gap:0}
+.fp-loc-fullscreen194 .fp-loc-head194{flex:none;min-height:52px;padding:calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 6px calc(12px + env(safe-area-inset-left));border-bottom:1px solid #8883;justify-content:flex-start;gap:10px}
+.fp-loc-fullscreen194 .fp-loc-head194 .fp-loc-dismiss194{order:-1;font-size:32px;line-height:1;min-height:40px}
+.fp-loc-fullscreen194 .fp-loc-room-map194{flex:1 1 0;min-height:0;min-width:0;position:relative}
+.fp-loc-fullscreen194 .fp-loc-room-map194 .fp-loc-map194{position:absolute;inset:0;width:100%;height:100%;border-radius:0}
+.fp-loc-full-footer194{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;flex:none;max-height:32%;overflow:auto;padding:8px calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));border-top:1px solid #8883}
+.fp-loc-full-footer194 .fp-loc-summary194{flex:1}
+.fp-loc-full-footer194 .fp-loc-people194{flex-basis:100%}
+.fp-loc-fullscreen194 .fp-loc-error194:empty{display:none}

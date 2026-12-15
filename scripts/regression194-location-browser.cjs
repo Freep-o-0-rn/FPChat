@@ -44,6 +44,17 @@ run(async({newClient,origin,errors})=>{
  await staticRow.getByText('55.03000, 82.92000',{exact:true}).waitFor();
  assert.equal(await staticRow.count(),1);
  assert.equal(mapRequests,0,'maps must not load automatically');
+ const scrollBefore=await receiver.locator('#messages').evaluate(n=>n.scrollTop);
+ await staticRow.getByRole('button',{name:'Развернуть карту на весь экран'}).click();
+ const full=receiver.locator('.fp-loc-fullscreen194[open]');
+ await full.waitFor();
+ const bounds=await full.boundingBox(),vp=receiver.viewportSize();
+ assert(bounds&&bounds.width>=vp.width-2&&bounds.height>=vp.height-2,'point map must fill viewport');
+ await full.locator('iframe').waitFor();
+ await full.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await full.waitFor({state:'detached'});
+ assert(Math.abs(await receiver.locator('#messages').evaluate(n=>n.scrollTop)-scrollBefore)<=2,'closing map must preserve chat position');
+
  await open();
  await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
  await dialog.getByRole('radio',{name:'Указать своё время'}).check();
