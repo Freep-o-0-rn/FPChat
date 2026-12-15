@@ -1,0 +1,73 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run}=require('./browser-harness174.cjs');
+run(async({newClient,origin,errors})=>{
+ const sender=await newClient(),receiver=await newClient();
+ for(const page of [sender,receiver])await page.setViewportSize({width:390,height:844});
+ await sender.context().grantPermissions(['geolocation'],{origin});
+ await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
+ const a=await sender.evaluate(async()=>{
+   const deviceId=getOrCreateDeviceId(),secret='location194-'+crypto.randomUUID();
+   const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
+   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Sender194',roomSecret:secret,...recovery})});
+   if(!r.ok)throw Error('room create '+r.status);
+   const d=await r.json();
+   STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink,inviteExpiresAt:d.inviteExpiresAt});
+   upsertChat(d.publicId,{});return {roomId:d.publicId,deviceId,inviteLink:d.inviteLink};
+ });
+ const b=await receiver.evaluate(async invite=>{
+   const code=String(invite).split('/i/')[1]?.split(/[?#]/)[0]||'';
+   const deviceId=getOrCreateDeviceId();
+   const r=await fetch('/api/invites/'+encodeURIComponent(code)+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Receiver194'})});
+   if(!r.ok)throw Error('invite join '+r.status);
+   const d=await r.json();STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});
+   return {roomId:d.publicId,deviceId};
+ },a.inviteLink);
+ assert.equal(a.roomId,b.roomId);
+ for(const page of [sender,receiver]){
+   await page.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
+   await page.waitForFunction(room=>state.roomId===room&&state.ws?.readyState===WebSocket.OPEN&&document.querySelector('#sendForm')&&window.FPLocation194,a.roomId);
+ }
+ let mapRequests=0;
+ for(const page of [sender,receiver])page.on('request',r=>{if(r.url().includes('location-map194.html')||r.url().includes('tiles.openfreemap.org'))mapRequests++;});
+ const open=async()=>{
+   await sender.locator('.composer-attach').click();
+   await sender.getByRole('button',{name:'Геолокация',exact:true}).click();
+   await sender.locator('.fp-loc-dialog194[open]').waitFor();
+ };
+ await open();
+ await sender.getByRole('button',{name:'Моё местоположение',exact:true}).click();
+ const dialog=sender.locator('.fp-loc-dialog194[open]');
+ await dialog.getByText('Точка: 55.03000, 82.92000',{exact:false}).waitFor();
+ await dialog.getByRole('button',{name:'Отправить точку',exact:true}).click();
+ const staticRow=receiver.locator('#messages .msg[data-message-type="location"]');
+ await staticRow.getByText('55.03000, 82.92000',{exact:true}).waitFor();
+ assert.equal(await staticRow.count(),1);
+ assert.equal(mapRequests,0,'maps must not load automatically');
+ await open();
+ await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
+ await dialog.getByRole('radio',{name:'Указать своё время'}).check();
+ const hours=dialog.getByRole('spinbutton',{name:'Часы'});
+ const minutes=dialog.getByRole('spinbutton',{name:'Минуты'});
+ await hours.press('Home');await minutes.press('Home');
+ await sender.waitForFunction(()=>document.querySelector('[aria-label="Часы"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='0'&&document.querySelector('[aria-label="Минуты"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='1');
+ await hours.press('End');
+ await sender.waitForFunction(()=>document.querySelector('[aria-label="Часы"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='24'&&document.querySelector('[aria-label="Минуты"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='0');
+ await dialog.getByRole('radio',{name:'15 мин.',exact:true}).check();
+ await dialog.getByRole('button',{name:'Начать трансляцию'}).click();
+ const live=receiver.locator('#messages .msg[data-message-type="live_location"]');
+ await live.getByText('55.03000, 82.92000',{exact:true}).waitFor();
+ const id=Number(await live.getAttribute('data-message-id'));
+ const endpoint=origin+'/api/rooms/'+a.roomId+'/messages/'+id+'/location';
+ const get=async()=>{const r=await fetch(endpoint+'?deviceId='+encodeURIComponent(b.deviceId));assert(r.ok);return (await r.json()).location;};
+ let d=await get();assert.equal(d.status,'active');assert.equal(d.expiresAt-d.startedAt,900000);assert(!('latitude' in d.point));assert(!('longitude' in d.point));
+ await sender.context().setGeolocation({latitude:55.04,longitude:82.93,accuracy:10});
+ await live.getByText('55.04000, 82.93000',{exact:true}).waitFor({timeout:20000});
+ await sender.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
+ await live.getByText('Трансляция завершена',{exact:true}).waitFor({timeout:15000});
+ d=await get();assert.equal(d.status,'stopped');
+ await sender.locator('#msgInput').fill('Контроль 194');await sender.locator('#sendBtn').click();
+ await receiver.locator('#messages .msg[data-message-type="text"]').filter({hasText:'Контроль 194'}).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('PASS two-client location, no automatic map requests, duration wheel limits, live movement, stop and ordinary message');
+}).catch(e=>{console.error(e);process.exitCode=1;});
