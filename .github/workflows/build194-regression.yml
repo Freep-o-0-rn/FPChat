@@ -4,11 +4,14 @@ on:
     branches: ['feature/location-194']
     paths: ['public/**', 'src/**', 'server.js', 'package.json', 'package-lock.json', 'scripts/**', '.github/workflows/build194-regression.yml']
   workflow_dispatch:
+concurrency:
+  group: build194-regression-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   location:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +24,7 @@ jobs:
       - run: node scripts/regression194-location-server.cjs
       - run: node --check public/location194.js && node --check public/location-map194.js && node --check server.js
   cumulative:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -34,4 +37,8 @@ jobs:
       - run: npm ci --omit=dev --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
       - run: npx playwright install --with-deps chromium
-      - run: node scripts/run18012-cumulative.cjs
+      - name: Two-client location browser regression
+        run: node scripts/regression194-location-browser.cjs
+      - name: Full accumulated regression
+        if: ${{ !cancelled() }}
+        run: node scripts/run18012-cumulative.cjs
