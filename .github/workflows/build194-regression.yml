@@ -36,9 +36,22 @@ jobs:
           cache: npm
       - run: npm ci --omit=dev --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare browser (bundled Chromium or installed Chrome)
+        id: browser
+        run: |
+          if npx playwright install --with-deps chromium; then
+            echo "Using Playwright Chromium"
+          else
+            chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+            test -n "$chrome" && test -x "$chrome"
+            "$chrome" --version
+            echo "BROWSER_EXECUTABLE_PATH=$chrome" >> "$GITHUB_ENV"
+          fi
+      - name: Verify browser launch
+        id: browser_smoke
+        run: node -e 'const {chromium}=require("playwright"); (async()=>{const b=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined,args:["--no-sandbox"]}); console.log(await b.version()); await b.close()})().catch(e=>{console.error(e);process.exit(1)})'
       - name: Two-client location browser regression
         run: node scripts/regression194-location-browser.cjs
       - name: Full accumulated regression
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.browser_smoke.outcome == 'success' }}
         run: node scripts/run18012-cumulative.cjs
