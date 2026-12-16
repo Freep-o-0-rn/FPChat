@@ -39,3 +39,40 @@ jobs:
           path: visual-review/
           retention-days: 3
           if-no-files-found: warn
+
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - name: Prepare browser
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -n "$chrome" ]; then
+            echo "BROWSER_EXECUTABLE_PATH=$chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Run cumulative diagnostics and require browser tests to pass
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/run18012-cumulative.cjs --probe 2>&1 | tee "$RUNNER_TEMP/results.log"
+          python3 - "$RUNNER_TEMP/results.log" <<'PY'
+          import json, sys, os
+          rows = [json.loads(line.partition(' ')[2]) for line in open(sys.argv[1]) if line.startswith('FP18012_RESULT ')]
+          browser = [row for row in rows if 'browser' in row['file']]
+          failed = [row for row in rows if row['status'] != 'PASS']
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print(f"{len(rows)} checks including {len(browser)} browser suites", file=summary)
+              for row in failed:
+                  print(f"- {row['status']} — {row['file']}", file=summary)
+          assert browser and all(row['status']=='PASS' for row in browser), 'Browser regression failed'
+          PY

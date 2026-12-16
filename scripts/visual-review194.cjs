@@ -25,7 +25,7 @@ run(async({newClient,errors})=>{
     const outside=elements.filter(n=>{const r=n.getBoundingClientRect();return r.left< -1||r.right>innerWidth+1;}).map(n=>n.id||n.className).slice(0,6);
     const heights=sel=>[...root.querySelectorAll(sel)].filter(visible).map(n=>rect(n)[3]);
     const dims={};
-    for(const sel of ['#mobileMenuBtn','#chatSearch','#backMob','#menuBtn','#roomInfo191','#msgInput','.composer-attach','#sendBtn','.fp-voice-record-btn','.chat-header','.composer','.messages']){
+    for(const sel of ['#mobileMenuBtn','#chatSearch','#backMob','#menuBtn','#roomInfo191','#msgInput','.composer-attach','.composer-emoji','#sendBtn','.fp-voice-record-btn','.chat-header','.composer','.messages']){
      const n=root.querySelector(sel);if(n&&visible(n))dims[sel]=rect(n);
     }
     const small=elements.filter(n=>n.tagName==='BUTTON'&&(rect(n)[2]<36||rect(n)[3]<36)).map(n=>n.id||n.className).slice(0,6);
@@ -107,6 +107,8 @@ run(async({newClient,errors})=>{
   console.log('FP_TIMING '+JSON.stringify({width,...timings,batch}));
   await both('conversation','.chat-view');
   if(width===390){
+   await page.locator('#roomInfo191').click();await page.locator('.fp-media191-summary').waitFor();
+   await screen('info','dark','.fp-room-media191');await page.keyboard.press('Escape');
    await page.locator('#menuBtn').click();await screen('room-menu','light','#contextMenu');await page.evaluate(()=>hideMenu());
    await page.locator('.composer-attach').click();
    const dialog=page.locator('dialog.fp-checklist-dialog189[open]');
@@ -118,6 +120,12 @@ run(async({newClient,errors})=>{
    await page.locator('input[aria-label="Название списка"]').waitFor();await screen('checklist','light','dialog[open]');
    await page.keyboard.press('Escape');
   }
+  await page.evaluate(()=>{
+    const box=document.getElementById('messages');
+    appendMessage(box,{id:420,type:'text',status:'read',sender_name:'Аня Крылова',sender_id:2,created_at:new Date().toISOString()},'Первая строка\nСсылка https://example.org/'+('a'.repeat(105)),false,false);
+    box.lastElementChild?.scrollIntoView({block:'end'});
+  });
+  await screen('long-text','light','.chat-view');
   await page.close();
  }
  if(out)fs.writeFileSync(path.join(out,'measurements.json'),JSON.stringify(reports,null,2));

@@ -134,8 +134,10 @@
     return [...(rows || [])].filter((r) => r?.direction === 'outgoing' && r?.status === 'pending').sort((a,b) => (dateOf(b.createdAt)?.getTime() || 0) - (dateOf(a.createdAt)?.getTime() || 0))[0] || null;
   }
   function buildSystemRow(request) {
-    const row = document.createElement('div'); row.className = 'chat-row fp-system145-row'; row.setAttribute('role','button'); row.tabIndex = 0;
-    row.innerHTML = `<div class="row-top"><div><div><strong><span class="fp-system145-icon">FP</span>FPChat</strong></div><div class="sys">Системный чат</div></div><div class="chat-row-meta"><span class="chat-time">${listTime(request.createdAt)}</span></div></div><div class="row-top"><div class="last"></div></div>`;
+    const row = document.createElement('div'); row.className = 'chat-row fp-system145-row fp-row194'; row.setAttribute('role','button'); row.tabIndex = 0;
+    row.innerHTML = `<span class="fp-avatar194 fp-system145-icon" aria-hidden="true">FP</span>
+      <div class="row-top"><strong>FPChat · Системный чат</strong><span class="chat-row-meta"><span class="chat-time">${listTime(request.createdAt)}</span></span></div>
+      <div class="row-top"><div class="last"></div></div>`;
     row.querySelector('.last').textContent = preview(request); return row;
   }
   function ensureSystemRow(rows = [...requests.values()]) {

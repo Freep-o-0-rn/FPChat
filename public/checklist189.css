@@ -95,3 +95,18 @@
    Normal bubble/content scrolling must retain pan-y. */
 .chat-view .messages .msg .fp-checklist-handle192{touch-action:none}
 .fp-checklist-dialog189 .fp-checklist-row189 .fp-checklist-danger189,.fp-checklist189 .fp-checklist-tools189 .fp-checklist-danger189{color:var(--fp-list-danger);border-color:color-mix(in srgb,var(--fp-list-danger) 35%,transparent);background:var(--danger-soft)}
+
+/* Existing attachment dialog, shared input and back handling. */
+dialog.fp-attachments194{border:0;border-radius:20px;padding:12px 12px 14px;background:var(--panel);color:var(--text)}
+.fp-attachments194 .fp-checklist-panel189{gap:2px}
+.fp-attachments194 .fp-checklist-head189{padding-left:10px;margin-bottom:4px;font-size:18px}
+.fp-attachments194 .fp-checklist-head-actions189 button{width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%;background:var(--fp-field194);color:var(--fp-subtle194);border:0}
+.fp-attachments194 .fp-attach194{display:flex;gap:14px;align-items:center;min-height:54px;padding:7px 10px;border:0;border-radius:12px;text-align:left}
+.fp-attachments194 .fp-attach194:active{background:var(--accent-soft)}
+.fp-attachments194 .fp-icon194{width:38px;height:38px;padding:8px;border-radius:50%;background:#328fdf;color:#fff}
+.fp-attachments194 .fp-attach194-list .fp-icon194{background:#8366d7}
+.fp-attachments194 .fp-attach194-pin .fp-icon194{background:#219970}
+.fp-attachments194 .fp-checklist-error189:empty{display:none}
+@media(max-width:650px){
+  dialog.fp-attachments194{inset:auto 0 0;margin:0;width:100%;max-width:100%;border-radius:24px 24px 0 0;padding:10px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+}

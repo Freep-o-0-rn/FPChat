@@ -218,7 +218,7 @@
           saveRoomNames(); renderChats(); if (state.roomId === roomId) openChat(roomId);
         }
       }],
-      [state.roomMute[roomId] ? 'Включить уведомления в этом чате' : 'Выключить уведомления в этом чате', () => {
+      [state.roomMute[roomId] ? 'Включить уведомления' : 'Выключить уведомления', () => {
         state.roomMute[roomId] = !state.roomMute[roomId];
         saveRoomMute(); renderChats();
         const local = STORAGE.get(STORAGE.roomState(roomId));
@@ -227,7 +227,7 @@
           if (!state.roomMute[roomId]) syncRoomPushSubscription(roomId).catch(() => {});
         }
       }],
-      ['Скопировать invite-ссылку', () => {
+      ['Скопировать приглашение', () => {
         if (closed) { alert('Эта комната закрыта. Invite-ссылка больше недоступна.'); return; }
         const local = STORAGE.get(STORAGE.roomState(roomId));
         if (!local?.inviteLink) { alert('Invite-ссылка уже использована или устарела.'); return; }
@@ -241,6 +241,8 @@
       button.className = 'context-item' + (title.includes('Удалить') ? ' danger' : '');
       if (index > 0) button.dataset.sep = '1';
       button.textContent = title;
+      const icon=['new',state.roomMute[roomId]?'bell':'mute','link','remove','trash'][index];
+      button.insertAdjacentHTML('afterbegin',fpIcon194(icon));
       button.onclick = () => { hideMenu(); action(); };
       els.context.appendChild(button);
     });
@@ -258,7 +260,7 @@
 
   // Improve recovery errors without changing the recovery protocol.
   renderRestore = function renderRestoreWithRevokedMessage() {
-    els.content.innerHTML = `<div class='panel'><h2>Восстановить</h2><label>Ваш ник</label><input id="nickRestore" value="${safeText(state.nick)}"/><label>Recovery-код</label><input id='recCode'/><div class='panel-actions'><button id='restoreBtn' class='btn btn-primary'>Восстановить</button><button id='backBtn' class='btn btn-secondary'>Назад</button></div><div id='restoreOut'></div></div>`;
+    els.content.innerHTML = `<div class='panel'><h2>Восстановить</h2><label for="nickRestore">Ваш ник</label><input id="nickRestore" value="${safeText(state.nick)}"/><label for="recCode">Код восстановления</label><input id='recCode'/><div class='panel-actions'><button id='restoreBtn' class='btn btn-primary'>Восстановить</button><button id='backBtn' class='btn btn-secondary'>Назад</button></div><div id='restoreOut'></div></div>`;
     document.getElementById('backBtn').onclick = () => setView('chats');
     document.getElementById('restoreBtn').onclick = async () => {
       const restoreBtn = document.getElementById('restoreBtn');

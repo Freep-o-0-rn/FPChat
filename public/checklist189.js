@@ -292,10 +292,19 @@
   }
   function attachments(roomId,input){
     let ctx;try{ctx=context(roomId);}catch{return;}
-    modal(ctx,'Вложения',(panel,err,close)=>{
-      panel.append(button('Фото и файлы',()=>{close();input.click();}),button(creationDraft?'Продолжить список':'Список',()=>{close();create(roomId);}));
-      if(window.FPLocation194)panel.append(button('Геолокация',()=>{close();window.FPLocation194.create(roomId);}));
+    const dialog=modal(ctx,'Вложения',(panel,err,close)=>{
+      function option(icon,text,open){
+        const action=button(text,()=>{close();open();});
+        action.classList.add('fp-attach194','fp-attach194-'+icon);
+        action.insertAdjacentHTML('afterbegin',fpIcon194(icon));
+        panel.append(action);
+      }
+      option('photo','Фото и файлы',()=>input.click());
+      option('list',creationDraft?'Продолжить список':'Список',()=>create(roomId));
+      if(window.FPLocation194)option('pin','Геолокация',()=>window.FPLocation194.create(roomId));
     });
+    dialog?.classList.add('fp-attachments194');
+    dialog?.setAttribute('aria-label','Вложения');
   }
   function editItem(rec,item,text){
     modal(rec.ctx,item?'Редактировать пункт':'Добавить пункт',(panel,err,close)=>{

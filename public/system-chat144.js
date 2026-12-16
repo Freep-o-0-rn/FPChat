@@ -11,7 +11,6 @@
     .fp-system145-host{padding:0}
     .fp-system145-row{cursor:pointer;user-select:none}
     .fp-system145-row:active{transform:scale(.995)}
-    .fp-system145-icon{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-right:5px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:800;vertical-align:-2px}
 
     .fp-system145-overlay{position:fixed;inset:0;z-index:4550;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.5);backdrop-filter:blur(2px)}
     .fp-system145-sheet{width:min(560px,100%);height:min(720px,calc(100dvh - 40px));display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(120,130,145,.22);border-radius:22px;background:var(--panel);box-shadow:0 24px 70px rgba(0,0,0,.34)}
@@ -183,14 +182,16 @@
 
     host.hidden = false;
     const row = document.createElement('div');
-    row.className = `chat-row fp-system145-row${Number(cachedState.unread || 0) > 0 ? ' unread' : ''}`;
+    row.className = `chat-row fp-system145-row fp-row194${Number(cachedState.unread || 0) > 0 ? ' unread' : ''}`;
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
 
     const unread = Number(cachedState.unread || 0);
     const preview = previewFor(latestEvent);
     const time = formatListTime(latestEvent?.createdAt || cachedState.latestAt);
-    row.innerHTML = `<div class="row-top"><div><div><strong><span class="fp-system145-icon">FP</span>FPChat</strong></div><div class="sys">Системный чат</div></div><div class="chat-row-meta">${unread > 0 ? `<span class="chat-unread-badge">${unread > 99 ? '99+' : unread}</span>` : ''}<span class="chat-time">${time}</span></div></div><div class="row-top"><div class="last"></div></div>`;
+    row.innerHTML = `<span class="fp-avatar194 fp-system145-icon" aria-hidden="true">FP</span>
+      <div class="row-top"><strong>FPChat · Системный чат</strong><span class="chat-row-meta"><span class="chat-time">${time}</span></span></div>
+      <div class="row-top"><div class="last"></div>${unread > 0 ? `<span class="chat-unread-badge">${unread > 99 ? '99+' : unread}</span>` : ''}</div>`;
     row.querySelector('.last').textContent = preview;
     row.onclick = () => void openSystemChat();
     row.onkeydown = (event) => {
