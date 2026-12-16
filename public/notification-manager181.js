@@ -172,12 +172,12 @@
     }
   }
 
-  async function syncAll({ requestPermission = false, showErrors = false, subscription = null } = {}) {
+  async function syncAll({ requestPermission = false, showErrors = false, subscription = null, requireAll = false } = {}) {
     if (!state.notif.enabled) return false;
     const pushSubscription = subscription || await ensureSubscription({ requestPermission, showErrors });
     const bodySubscription = serialized(pushSubscription);
     if (!bodySubscription) return false;
-    let synced = false;
+    let synced = false, failed = false;
     for (const { roomId, deviceId } of getLocalRoomDevicePairs()) {
       if (state.roomMute[roomId]) continue;
       try {
@@ -192,13 +192,13 @@
           })
         });
         if (response.ok) synced = true;
-        else if (showErrors) console.warn('Push subscription sync failed', roomId, response.status);
+        else { failed = true; if (showErrors) console.warn('Push subscription sync failed', roomId, response.status); }
       } catch (error) {
-        if (showErrors) console.warn('Push subscription sync failed', roomId, error);
+        failed = true; if (showErrors) console.warn('Push subscription sync failed', roomId, error);
       }
     }
     const deviceSynced = await syncDevice({ subscription: pushSubscription, showErrors });
-    return synced || deviceSynced;
+    return requireAll ? deviceSynced && !failed : synced || deviceSynced;
   }
 
   async function updateAllSettings({ showErrors = false } = {}) {
@@ -270,6 +270,13 @@
     if (subscription) await syncAll({ subscription });
     renderNotificationPermissionStatus();
     return subscription;
+  }
+
+  async function restoreAfterMigration() {
+    if (!state.notif.enabled) return 'disabled';
+    const subscription = await ensureSubscription({ requestPermission: true });
+    if (!subscription) return permission() === 'granted' ? 'retry' : permission();
+    return await syncAll({ subscription, requireAll: true }) ? 'ready' : 'retry';
   }
 
   async function enableFromSettings() {
@@ -371,6 +378,7 @@
     updateAllSettings,
     unsubscribeAll,
     initialize,
+    restoreAfterMigration,
     openSystemTarget,
     owner: 'NotificationManager181'
   });

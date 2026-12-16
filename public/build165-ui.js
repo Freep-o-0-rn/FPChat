@@ -3,11 +3,11 @@
   if (window.__fpBuild165UiInstalled) return;
   window.__fpBuild165UiInstalled = true;
 
-  const BUILD_LABEL = 'Build 195';
+  const BUILD_LABEL = 'Build 195.2';
   const currentScript = document.currentScript;
   const storageSuffix = (() => {
-    try { return new URL(currentScript?.src || '', window.location.href).search || '?v=195'; }
-    catch { return '?v=195'; }
+    try { return new URL(currentScript?.src || '', window.location.href).search || '?v=195.2'; }
+    catch { return '?v=195.2'; }
   })();
   let voiceBlockNoticeUntil = 0;
   let voiceNoticeTimer = 0;

@@ -28,3 +28,17 @@
 .fp-migrate-later195 { background:transparent; color:var(--muted,#68778a); margin-top:4px; }
 .fp-migrate-later195[hidden] { display:none; }
 .fp-migrate-banner195 { border:0; border-radius:10px; background:var(--panel,#fff); color:#298dcc; font:inherit; font-size:13px; text-align:center; cursor:pointer; margin:5px 10px; padding:8px; }
+.fp-setup-dialog195 .fp-migrate-panel195 { text-align:left; padding:20px; }
+.fp-setup-dialog195 h2 { text-align:center; }
+.fp-setup-dialog195 .fp-migrate-panel195 > p { font-size:14px; margin:8px 0 12px; }
+.fp-setup-row195 { display:grid; gap:5px; padding:11px 0; border-top:1px solid var(--border,#dce4ee); }
+.fp-setup-row195 small { font-size:13px; line-height:1.4; color:var(--muted,#68778a); }
+.fp-setup-row195 .fp-setup-status195 { font-weight:600; }
+.fp-setup-button195 { border:1px solid var(--border,#dce4ee); border-radius:9px; padding:9px; color:var(--text,#1d2733); background:var(--bg,#f0f3f8); font:inherit; cursor:pointer; }
+.fp-setup-button195[hidden] { display:none; }
+.fp-setup-dialog195 .fp-migrate-primary195 { margin-top:10px; }
+#backupControls { text-align:left; }
+#backupControls label { display:block; font-size:14px; margin:10px 0 4px; }
+#backupControls input { display:block; box-sizing:border-box; width:100%; min-width:0; border:1px solid #8a96a5; border-radius:9px; padding:9px; margin-bottom:12px; font:inherit; }
+#backupControls p { font-size:13px; }
+#backupControls hr { border:0; border-top:1px solid #8a96a5; margin:18px 0; }

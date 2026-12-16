@@ -57,14 +57,15 @@
     try{
       if(typeof state!=='undefined'&&state.roomId&&typeof saveViewStateNow==='function')await saveViewStateNow();
       const campaign=config.campaign;
+      if(navigator.locks?.query){const list=await navigator.locks.query();if(list.held.filter(lock=>lock.name==='fpchat-profile195').length>1)throw Error('OTHER_TABS');}
       if(!await readConfig()||config?.campaign!==campaign||busy())throw Error('BUSY');
       sessionStorage.removeItem(hold(config.campaign));
       sessionStorage.setItem(launch,config.campaign);
       location.assign('/domain-migration');
-    }catch{
+    }catch(error){
       opening=false;
       if(primary)primary.disabled=false;
-      if(errorText)errorText.textContent='Перенос пока недоступен. Исходные данные сохранены; повторите попытку.';
+      if(errorText)errorText.textContent=error?.message==='OTHER_TABS'?'Закройте другие вкладки FPChat и установленное приложение.':'Перенос пока недоступен. Исходные данные сохранены; повторите попытку.';
     }
   }
   function open(){
@@ -83,7 +84,8 @@
       if(sessionStorage.getItem(hold(config.campaign))==='1')errorText.textContent='Предыдущий перенос не завершён. Ваши данные сохранены; повторите попытку, когда будете готовы.';
       primary=document.createElement('button');primary.type='button';primary.className='fp-migrate-primary195';primary.textContent='Переехать сейчас';primary.addEventListener('click',()=>void begin());
       later=document.createElement('button');later.type='button';later.className='fp-migrate-later195';later.textContent='Позже';later.addEventListener('click',close);
-      panel.append(h,address,description,clockLabel,countdown,errorText,primary,later);dialog.append(panel);document.body.append(dialog);
+      const backup=document.createElement('button');backup.type='button';backup.className='fp-migrate-later195';backup.textContent='Сохранить резервную копию';backup.onclick=()=>{if(!busy())location.assign('/profile-transfer');};
+      panel.append(h,address,description,clockLabel,countdown,errorText,primary,backup,later);dialog.append(panel);document.body.append(dialog);
       dialog.addEventListener('close',()=>{release?.();release=null;});
       dialog.addEventListener('cancel',event=>{if(autoAllowed()&&remaining()===0)event.preventDefault();});
     }
@@ -113,22 +115,12 @@
   async function init(){
     if(started)return;started=true;
     if(!await readConfig())return;
-    if(config.role!=='from'){
-      // One completion message, not the source-domain migration announcement.
-      const key='fpchat:migration:arrived:'+config.campaign;
-      if(sessionStorage.getItem(key)==='1'){
-        sessionStorage.removeItem(key);
-        const note=document.createElement('p');note.className='sys';note.setAttribute('role','status');
-        note.textContent='Переезд завершён. При необходимости включите уведомления в настройках нового сайта.';
-        const pane=document.querySelector('#chatListPane');if(pane)pane.insertBefore(note,pane.querySelector('#chatRows'));
-      }
-      return;
-    }
+    if(config.role!=='from')return;
     if(localStorage.getItem(marker(config.campaign))==='1'){
       location.replace(config.to+location.pathname+location.search);return;
     }
     // Styles only load on the source domain, after the main application is ready.
-    const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=195';document.head.append(css);
+    const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=195.2';document.head.append(css);
     badge=document.createElement('button');badge.type='button';badge.className='fp-migrate-banner195';
     badge.textContent='FPChat переезжает — перейти';badge.addEventListener('click',open);
     document.querySelector('#chatListPane')?.insertBefore(badge,document.querySelector('#chatListPane #chatRows'));

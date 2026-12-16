@@ -12,9 +12,10 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
   const port=probe.address().port;
   await new Promise(resolve=>probe.close(resolve));
   const from='http://127.0.0.1:'+port,to='http://localhost:'+port;
+  const vapid=require('web-push').generateVAPIDKeys();
   const server=spawn(process.execPath,['server.js'],{cwd:root,env:{...process.env,
     APP_HOST:'127.0.0.1',APP_PORT:String(port),DATABASE_PATH:path.join(tmp,'chat.sqlite'),
-    FPCHAT_UPLOAD_DIR:path.join(tmp,'uploads'),VAPID_PUBLIC_KEY:'',VAPID_PRIVATE_KEY:'',
+    FPCHAT_UPLOAD_DIR:path.join(tmp,'uploads'),VAPID_PUBLIC_KEY:vapid.publicKey,VAPID_PRIVATE_KEY:vapid.privateKey,
     FPCHAT_MIGRATION_ENABLED:'1',FPCHAT_MIGRATION_ID:'browser-test',FPCHAT_MIGRATION_FROM:from,
     FPCHAT_MIGRATION_TO:to,FPCHAT_MIGRATION_AUTO:'1',FPCHAT_MIGRATION_AT:new Date(Date.now()+(process.env.FPCHAT_TEST_FORCE_195==='1'?-3600000:3600000)).toISOString().replace(/\.\d{3}Z$/,'Z'),
     FPCHAT_MIGRATION_END:new Date(Date.now()+7200000).toISOString().replace(/\.\d{3}Z$/,'Z')
@@ -51,6 +52,23 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
 
     browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});
     const context=await browser.newContext({viewport:{width:360,height:740}});
+    await context.addInitScript(({to})=>{
+      if(location.origin!==to)return;
+      window.__permissionCalls195={notification:0,mic:0,stop:0,geo:0,subscribe:0};
+      let notif='default';
+      Object.defineProperty(Notification,'permission',{configurable:true,get:()=>notif});
+      Notification.requestPermission=async()=>{window.__permissionCalls195.notification++;return notif='granted';};
+      const oldQuery=navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query=descriptor=>['microphone','geolocation'].includes(descriptor.name)?Promise.resolve({state:'prompt'}):oldQuery(descriptor);
+      navigator.mediaDevices.getUserMedia=async()=>{window.__permissionCalls195.mic++;return {getTracks:()=>[{stop:()=>window.__permissionCalls195.stop++}]};};
+      navigator.geolocation.getCurrentPosition=(success)=>{window.__permissionCalls195.geo++;success({coords:{latitude:0,longitude:0}});};
+      const subscription={endpoint:'https://push.example.invalid/195-target',keys:{p256dh:'test-key',auth:'test-auth'}};
+      let current=null;
+      Object.defineProperty(ServiceWorkerRegistration.prototype,'pushManager',{configurable:true,get:()=>({
+        getSubscription:async()=>current,
+        subscribe:async()=>{window.__permissionCalls195.subscribe++;return current=subscription;}
+      })});
+    },{to});
     const page=await context.newPage();
     const errors=[],requests=[];
     page.on('pageerror',err=>errors.push(err.message));
@@ -70,7 +88,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await page.waitForURL(to+'/domain-migration',{timeout:25000});
     await page.getByRole('heading',{name:'Переезд завершён'}).waitFor({timeout:30000});
     assert.deepEqual(await page.evaluate(()=>FPDomainMigrationContract195.capture(localStorage)),data);
-    assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:notification-prompted')),null);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:notification-prompted')),'1'); // fresh choice, never re-prompt on unrelated clicks
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),null);
     for(const request of requests){
       assert(!request.url.includes(secret));
@@ -83,6 +101,24 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await page.waitForURL(to+'/',{timeout:30000});
     await page.waitForFunction(()=>window.FPMediaSend170&&window.FPVoice&&!document.getElementById('bootHold152'),{timeout:25000});
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    const setup=page.getByRole('dialog',{name:'Настройка FPChat'});
+    await setup.waitFor({timeout:20000});
+    assert.deepEqual(await page.evaluate(()=>window.__permissionCalls195),{notification:0,mic:0,stop:0,geo:0,subscribe:0});
+    const permissions=setup.locator('.fp-setup-row195');
+    await permissions.nth(0).getByRole('button',{name:'Разрешить'}).click();
+    await permissions.nth(0).getByText('Подключено',{exact:true}).waitFor({timeout:15000});
+    await permissions.nth(1).getByRole('button',{name:'Разрешить'}).click();
+    await permissions.nth(1).getByText('Разрешено',{exact:true}).waitFor();
+    await permissions.nth(2).getByRole('button',{name:'Разрешить'}).click();
+    await permissions.nth(2).getByText('Разрешено',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.__permissionCalls195),{notification:1,mic:1,stop:1,geo:1,subscribe:1});
+    const oldPush=await fetch(from+'/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json',Origin:from},body:JSON.stringify({roomId:publicId,deviceId:device,subscription:{endpoint:'https://push.example.invalid/195-old',keys:{p256dh:'old-key',auth:'old-auth'}}})});
+    assert.equal(oldPush.status,409);
+    const oldUnsubscribe=await fetch(from+'/api/push/device/unsubscribe',{method:'POST',headers:{'Content-Type':'application/json',Origin:from},body:JSON.stringify({deviceId:device})});
+    assert.equal(oldUnsubscribe.status,409);
+    console.log('PASS permissions only via explicit buttons, microphone stream released, target subscription protected from old origin');
+    await setup.getByRole('button',{name:'Готово'}).click();
+    await setup.waitFor({state:'hidden'});
     // Existing room remains accessible with the original identity and secret.
     await page.evaluate(id=>openChat(id),publicId);
     await page.waitForFunction(id=>state.roomId===id&&state.ws?.readyState===WebSocket.OPEN,publicId,{timeout:20000});
@@ -98,6 +134,40 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     assert(oldState.localStorage.some(item=>item.name==='fpchat:migration:completed:browser-test'));
     assert(oldState.localStorage.some(item=>item.name==='fpchat:room:'+publicId&&item.value.includes(secret)));
     assert.deepEqual(errors,[]);
+    // An active same-origin app blocks exclusive backup/import access.
+    await old.goto(to+'/profile-transfer');
+    await old.getByText('Закройте другие вкладки',{exact:false}).waitFor({timeout:10000});
+    assert(await old.locator('#backupControls').isHidden());
+    await old.close();
+    await page.goto(to+'/profile-transfer');
+    await page.getByText('Готово к сохранению или восстановлению.').waitFor({timeout:12000});
+    const blocked=await context.newPage(),blockedErrors=[];
+    blocked.on('pageerror',e=>blockedErrors.push(e.message));
+    await blocked.goto(to+'/');
+    await blocked.getByText('Выполняется перенос профиля.',{exact:false}).waitFor();
+    await blocked.waitForTimeout(1400);
+    assert.equal(await blocked.evaluate(()=>typeof state),'undefined','app cannot read partial profile while exclusive lock held');
+    assert.deepEqual(blockedErrors,[]);
+    await blocked.close();
+    const pass='Browser backup password 195';
+    await page.locator('#backupPassword').fill(pass);await page.locator('#backupConfirm').fill(pass);
+    const dlPromise=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Скачать зашифрованную копию'}).click();
+    const dl=await dlPromise,backupFile=path.join(tmp,'profile.fpchat-profile');await dl.saveAs(backupFile);
+    assert(!fs.readFileSync(backupFile,'utf8').includes(secret));
+    const recoveryContext=await browser.newContext(),restore=await recoveryContext.newPage();
+    await restore.goto(to+'/profile-transfer');await restore.locator('#backupFile').setInputFiles(backupFile);
+    await restore.locator('#backupPassword').fill('wrong backup password');
+    await restore.getByRole('button',{name:'Восстановить профиль'}).click();
+    await restore.getByText('Неверный пароль',{exact:false}).waitFor();
+    assert.equal(await restore.evaluate(()=>localStorage.getItem('fpchat:device-id')),null);
+    await restore.locator('#backupPassword').fill(pass);
+    await restore.getByRole('button',{name:'Восстановить профиль'}).click();
+    await restore.getByText('Профиль восстановлен.',{exact:false}).waitFor();
+    assert.equal(await restore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    assert.equal(await restore.evaluate(id=>JSON.parse(localStorage.getItem('fpchat:room:'+id)).secret,publicId),secret);
+    await recoveryContext.close();
+    console.log('PASS active-tab exclusion and encrypted backup export/import in isolated browser context');
     console.log('PASS same-tab transfer across independent origins, ciphertext-only relay, target app opens original room, source retained and completed marker redirects');
     await context.close();
     const conflictContext=await browser.newContext();
@@ -125,9 +195,13 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     console.log('PASS conflict leaves both origins unchanged and returning after failure does not loop');
     await conflictContext.close();
     const noticeContext=await browser.newContext({viewport:{width:360,height:740}});
-    await noticeContext.addInitScript(({from,entries})=>{
+    await noticeContext.addInitScript(({from,to,entries})=>{
       if(location.origin===from&&!localStorage.getItem('fpchat:device-id'))for(const [key,value] of entries)localStorage.setItem(key,value);
-    },{from,entries:data.entries});
+      if(location.origin===to&&typeof Notification!=='undefined'){
+        Object.defineProperty(Notification,'permission',{configurable:true,get:()=>'denied'});
+        Notification.requestPermission=()=>{throw Error('denied permission must not be requested again');};
+      }
+    },{from,to,entries:data.entries});
     const noticePage=await noticeContext.newPage();
     const noticeErrors=[];noticePage.on('pageerror',e=>noticeErrors.push(e.message));
     await noticePage.goto(from+'/');
@@ -145,9 +219,35 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await noticePage.waitForFunction(()=>window.FPMediaSend170&&window.FPVoice&&!document.getElementById('bootHold152'),null,{timeout:30000});
     assert.equal(await noticePage.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
     assert.equal(await noticePage.getByRole('dialog',{name:'FPChat переезжает!'}).count(),0);
+    const setup2=noticePage.getByRole('dialog',{name:'Настройка FPChat'});
+    await setup2.waitFor({timeout:20000});
+    await setup2.locator('.fp-setup-row195').first().getByText('Запрещено.',{exact:false}).waitFor();
+    assert(await setup2.locator('.fp-setup-row195').first().getByRole('button',{name:'Разрешить'}).isHidden());
+    await setup2.getByRole('button',{name:'Готово'}).click();
+    await noticePage.reload();await noticePage.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
+    assert.equal(await setup2.count(),0,'setup is not repeated after reload');
     assert.deepEqual(noticeErrors,[]);
     console.log(process.env.FPCHAT_TEST_FORCE_195==='1'?'PASS deadline starts transfer without a click, no destination reminder':'PASS old-domain countdown, Later, reopen, one-click migration and no destination reminder');
     await noticeContext.close();
+    const busyContext=await browser.newContext();
+    const busyApp=await busyContext.newPage();
+    const busyTransfer=await busyContext.newPage();
+    // An app on destination prevents the handoff even while source is migrating.
+    await busyApp.goto(to+'/');await busyApp.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
+    await busyTransfer.goto(from+'/domain-migration');
+    await busyTransfer.getByRole('button',{name:'Переехать',exact:true}).waitFor();
+    await busyTransfer.evaluate(entries=>{for(const [key,value] of entries)localStorage.setItem(key,value);},data.entries);
+    await busyTransfer.getByRole('button',{name:'Переехать',exact:true}).click();
+    await busyTransfer.getByText('Закройте другие вкладки FPChat',{exact:false}).waitFor({timeout:20000});
+    await busyTransfer.getByRole('link',{name:'Вернуться в FPChat'}).click();
+    await busyTransfer.waitForURL(from+'/',{timeout:20000});
+    const held=busyTransfer.getByRole('dialog',{name:'FPChat переезжает!'});await held.waitFor({timeout:25000});
+    await held.getByText('Предыдущий перенос не завершён.',{exact:false}).waitFor();
+    await held.getByRole('button',{name:'Позже'}).click();
+    await busyTransfer.waitForTimeout(1400);
+    assert.equal(busyTransfer.url(),from+'/','lock conflict must not loop');
+    await busyContext.close();
+    console.log('PASS active destination app blocks import, cancel returns without automatic loop');
   }finally{
     if(browser)await browser.close();
     if(server.exitCode===null){server.kill();await new Promise(resolve=>server.once('exit',resolve));}

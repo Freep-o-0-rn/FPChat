@@ -297,7 +297,7 @@
       bar.append(stopButton);
     }
   }
-  function queueFeed(){clearTimeout(feedTimer);feedTimer=setTimeout(()=>void refreshFeed(),120);}
+  function queueFeed(){if(typeof state==='undefined')return;clearTimeout(feedTimer);feedTimer=setTimeout(()=>void refreshFeed(),120);}
   async function refreshFeed(){
     let ctx;try{ctx=context(state.roomId);}catch{roomFeed=null;paintActive();return;}
     const seq=++feedSequence;
@@ -404,13 +404,18 @@
     root.append(head,controls,host,actions);for(const e of ['click','pointerdown','touchstart','contextmenu'])root.addEventListener(e,x=>x.stopPropagation());
     bubble.insertBefore(root,bubble.querySelector('.meta'));records.set(root,rec);void refresh(rec);if(message.type==='live_location')queueFeed();
   }
-  function refreshMounted(id=null){const targets=new Set();document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec)targets.add(rec);});if(fullMap)targets.add(fullMap.rec);for(const rec of targets)if(!id||rec.id===Number(id))void refresh(rec);paintActive();}
+  function refreshMounted(id=null){if(typeof state==='undefined')return;const targets=new Set();document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec)targets.add(rec);});if(fullMap)targets.add(fullMap.rec);for(const rec of targets)if(!id||rec.id===Number(id))void refresh(rec);paintActive();}
   function ingest(p){if(p?.type!=='location:update')return false;if(p.roomId===state.roomId){refreshMounted(p.messageId);queueFeed();}return true;}
   setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;if(rec.data.status==='active'&&Date.now()-rec.offset>=rec.data.expiresAt){rec.actions.replaceChildren();rec.actionState=null;}}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
   let lastRoom=null,lastFeed=0,lastFullRefresh=0;
-  setInterval(()=>{if(fullMap){const rec=fullMap.rec;if(!current(rec.ctx))fullMap.close();else{fullMap.note.textContent=statusText(rec);if(rec.data?.status==='active'&&!document.hidden&&Date.now()-lastFullRefresh>=5000){lastFullRefresh=Date.now();void refresh(rec);}}}const room=state.roomId;if(room!==lastRoom){lastRoom=room;roomFeed=null;feedSequence++;paintActive();queueFeed();}else if(room&&!document.hidden&&Date.now()-lastFeed>=5000&&(roomMap||roomFeed?.items.length||sessions.size)){lastFeed=Date.now();queueFeed();}},1000);
+  setInterval(()=>{if(typeof state==='undefined')return;if(fullMap){const rec=fullMap.rec;if(!current(rec.ctx))fullMap.close();else{fullMap.note.textContent=statusText(rec);if(rec.data?.status==='active'&&!document.hidden&&Date.now()-lastFullRefresh>=5000){lastFullRefresh=Date.now();void refresh(rec);}}}const room=state.roomId;if(room!==lastRoom){lastRoom=room;roomFeed=null;feedSequence++;paintActive();queueFeed();}else if(room&&!document.hidden&&Date.now()-lastFeed>=5000&&(roomMap||roomFeed?.items.length||sessions.size)){lastFeed=Date.now();queueFeed();}},1000);
   window.addEventListener('pagehide',()=>{for(const s of sessions.values()){s.stopping=true;s.latest=null;clearWatch(s);}sessions.clear();});
   window.addEventListener('online',()=>{refreshMounted();queueFeed();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshMounted();queueFeed();}});
-  window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,themePicker,hasActiveTransfer:()=>sessions.size>0,back(){const dialogs=document.querySelectorAll('.fp-loc-dialog194[open]');const d=dialogs[dialogs.length-1];if(!d)return false;d.close();return true;}});
+  window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,themePicker,
+    // Explicit permission setup: no coordinates persisted, shared or transmitted.
+    requestPermission:()=>new Promise(resolve=>{
+      if(!navigator.geolocation)return resolve('unsupported');
+      navigator.geolocation.getCurrentPosition(()=>resolve('granted'),error=>resolve(error?.code===1?'denied':'retry'),{enableHighAccuracy:false,timeout:10000,maximumAge:0});
+    }),hasActiveTransfer:()=>sessions.size>0,back(){const dialogs=document.querySelectorAll('.fp-loc-dialog194[open]');const d=dialogs[dialogs.length-1];if(!d)return false;d.close();return true;}});
 })();

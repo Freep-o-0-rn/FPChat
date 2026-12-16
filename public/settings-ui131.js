@@ -3,7 +3,7 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '195';
+  const BUILD = '195.2';
   let attempts = 0;
 
   const boot = () => {
@@ -79,11 +79,13 @@
         ${row('profile', 'profile', 'Профиль', state.nick || '')}
         ${row('notifications', 'notifications', 'Уведомления', '', notifLabel())}
         ${row('privacy', 'privacy', 'Конфиденциальность')}
+        ${window.FPDomainMigrationSetup195?.available() ? row('migration-setup', 'privacy', 'Разрешения нового сайта') : ''}
         ${row('appearance', 'appearance', 'Оформление', '', themeLabel())}
         ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
+        ${row('profile-backup', 'storage', 'Резервная копия профиля')}
         ${row('about', 'about', 'О приложении', 'FPChat', `Build ${BUILD}`)}
       </div>`, () => setView('chats'));
-      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => openPage(el.dataset.open));
+      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => { if(el.dataset.open==='profile-backup')location.assign('/profile-transfer'); else if(el.dataset.open==='migration-setup')window.FPDomainMigrationSetup195.show();else openPage(el.dataset.open); });
     }
 
     function renderProfile() {
