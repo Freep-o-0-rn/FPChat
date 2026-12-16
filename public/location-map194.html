@@ -1,1 +1,36 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; connect-src https://tiles.openfreemap.org; img-src data: blob: https://tiles.openfreemap.org; worker-src blob:; font-src data:; base-uri 'none'; form-action 'none'"><link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"><style>html,body,#map{margin:0;width:100%;height:100%;overflow:hidden}#notice{position:absolute;top:8px;left:8px;right:45px;z-index:2;background:white;color:#222;border-radius:6px;padding:6px;font:13px sans-serif}#notice:empty{display:none}.fp-person-marker{display:flex;align-items:center;flex-direction:column;gap:3px;pointer-events:none}.fp-person-dot{width:25px;height:25px;border:3px solid white;border-radius:50%;background:#337fd7;box-shadow:0 1px 7px #0008}.fp-person-marker.own .fp-person-dot{background:#24a86d}.fp-person-label{max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:9px;padding:3px 7px;background:#172635;color:white;font:600 11px system-ui;box-shadow:0 1px 5px #0005}</style></head><body><div id="map"></div><div id="notice" role="status">Загрузка карты…</div><script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script><script src="/location-map194.js"></script></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; connect-src https://tiles.openfreemap.org; img-src data: blob: https://tiles.openfreemap.org; worker-src blob:; font-src data:; base-uri 'none'; form-action 'none'">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+  <style>
+    html,body,#map{margin:0;width:100%;height:100%;overflow:hidden}
+    body{font:14px system-ui,sans-serif}
+    #notice{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);width:max-content;max-width:85%;text-align:center;pointer-events:none;z-index:2;background:#172738ed;color:white;border-radius:16px;padding:6px 12px;font-size:13px}
+    #notice:empty{display:none}
+
+    /* Lighten the black basemap only. Labels on markers and controls stay sharp. */
+    #map[data-theme="dark"] .maplibregl-canvas{filter:brightness(1.6) contrast(.87)}
+    #map[data-theme="dark"] .maplibregl-canvas-container::after{content:'';position:absolute;inset:0;pointer-events:none;background:#267dc91c}
+    #map .maplibregl-ctrl-group{box-shadow:0 1px 8px #10243e30;border-radius:18px;overflow:hidden}
+    #map .maplibregl-ctrl-group button{width:40px;height:42px}
+    #map[data-theme="dark"] .maplibregl-ctrl-group{background:#223143}
+    #map[data-theme="dark"] .maplibregl-ctrl-icon{filter:invert(1)}
+    #map[data-theme="dark"] .maplibregl-ctrl-group button+button{border-color:#ffffff25}
+    .fp-person-marker{--pin:#2486e9;pointer-events:none}
+    .fp-person-marker.own{--pin:#16a975}
+    .fp-person-dot{display:block;width:18px;height:18px;border:3px solid white;border-radius:50%;background:var(--pin);box-shadow:0 0 0 7px color-mix(in srgb,var(--pin) 20%,transparent),0 2px 6px #0005}
+    .fp-person-label{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);max-width:min(130px,45vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;padding:4px 9px;background:#192c40;color:white;font:600 12px system-ui;box-shadow:0 1px 5px #0003}
+    .fp-person-marker.own .fp-person-label{background:#087d5b}
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="notice" role="status">Загрузка карты…</div>
+  <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+  <script src="/location-map194.js"></script>
+</body>
+</html>

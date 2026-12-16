@@ -6,6 +6,73 @@
   let roomFeed=null,roomMap=null,fullMap=null,feedSequence=0,feedTimer=null;
   const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n;};
   function btn(text,fn){const b=el('button','fp-loc-btn194',text);b.type='button';b.onclick=e=>{e.stopPropagation();fn();};return b;}
+  const paths={
+    pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+    live:'M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14',
+    map:'m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2ZM9 3v16m6-14v16',
+    target:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM12 2v4m0 12v4M2 12h4m12 0h4m-7.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
+    layers:'m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5',
+    expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+    back:'M20 12H4m7-7-7 7 7 7',close:'m6 6 12 12M6 18 18 6',check:'m5 12 4 4L19 6',
+    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-9-5v5l3 2',
+    send:'M3 4 22 12 3 20l2-8Zm2 8h16'
+  };
+  function icon(name){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('class','fp-loc-icon194');path.setAttribute('d',paths[name]);svg.append(path);return svg;
+  }
+
+  // Only the display preference lives in the parent. Map frames have opaque origins.
+  const themeKey='fpchat:map-theme',themes={auto:'Как в чате',light:'Светлая',dark:'Тёмная'};
+  function savedTheme(){
+    try{const value=localStorage.getItem(themeKey);if(Object.hasOwn(themes,value))return value;}catch{}
+    return 'auto';
+  }
+  let mapTheme=savedTheme(),pickerId=0;
+  function isDark(){
+    const chat=document.documentElement.dataset.theme;
+    return mapTheme==='auto'?(chat?chat==='dark':matchMedia('(prefers-color-scheme: dark)').matches):mapTheme==='dark';
+  }
+  function syncTheme(){
+    for(const input of document.querySelectorAll('.fp-loc-themes194 input'))input.checked=input.value===mapTheme;
+    window.dispatchEvent(new Event('fpchat:map-theme194'));
+  }
+  window.addEventListener('storage',e=>{
+    if(e.key!==themeKey&&e.key!==null)return;
+    mapTheme=savedTheme();syncTheme();
+  });
+  new MutationObserver(()=>{if(mapTheme==='auto')syncTheme();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+  function themePicker(onChoose){
+    const wrap=el('div','fp-loc-theme-picker194'),group=el('div','fp-loc-themes194'),warning=el('small','fp-loc-error194');
+    const name='map-theme-'+(++pickerId);
+    group.setAttribute('role','radiogroup');group.setAttribute('aria-label','Тема карты');
+    warning.setAttribute('role','status');
+    for(const [value,title] of Object.entries(themes)){
+      const label=el('label','fp-loc-theme-tile194'),input=el('input'),swatch=el('span','fp-loc-swatch194');
+      input.type='radio';input.name=name;input.value=value;input.checked=value===mapTheme;
+      swatch.dataset.style=value;swatch.setAttribute('aria-hidden','true');
+      swatch.append(icon('pin'));
+      label.append(input,swatch,el('span','',title),icon('check'));
+      input.onchange=()=>{
+        if(!input.checked)return;
+        mapTheme=value;syncTheme();
+        try{localStorage.setItem(themeKey,value);warning.textContent='';}
+        catch{warning.textContent='Не удалось сохранить тему. Она действует до перезагрузки.';return;}
+        onChoose?.();
+      };
+      group.append(label);
+    }
+    wrap.append(group,warning);return wrap;
+  }
+  function themeButton(ctx){
+    const button=btn('Тема',()=>modal(ctx,'Тема карты',(panel,err,close)=>{
+      panel.append(themePicker(close),el('small','fp-loc-hint194','Выбор сохраняется для всех карт в этом браузере.'));
+    }));
+    button.classList.add('fp-loc-theme-btn194');button.setAttribute('aria-label','Тема карты');
+    button.setAttribute('aria-haspopup','dialog');button.prepend(icon('layers'));return button;
+  }
   function context(roomId){
     const view=captureRoomView170(),deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
     if(view.roomId!==roomId||!deviceId||!isRoomViewCurrent170(view))throw Error('Чат недоступен');
@@ -28,19 +95,30 @@
     if(!navigator.geolocation)return reject(Error('Геолокация недоступна'));
     navigator.geolocation.getCurrentPosition(p=>{try{resolve(C.position(p.coords));}catch(e){reject(e);}},()=>reject(Error('Не удалось определить местоположение. Проверьте разрешение.')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   });}
-  function mapFrame(host,initial,selectable,onSelect,signal){
+  function mapFrame(ctx,host,initial,selectable,onSelect,signal){
     const f=el('iframe','fp-loc-map194');f.title='Карта OpenFreeMap';f.setAttribute('sandbox','allow-scripts');f.referrerPolicy='no-referrer';
-    const token=crypto.randomUUID();let point=initial,people=null,closed=false,ready=false;
+    const token=crypto.randomUUID(),theme=themeButton(ctx);let point=initial,people=null,closed=false,ready=false,dark;
     const send=(type,extra)=>{if(!closed)f.contentWindow?.postMessage({scope:'fp-location-map194',token,type,...extra},'*');};
+    function applyMapTheme(){
+      theme.title='Тема карты · '+themes[mapTheme];
+      const next=isDark();
+      if(ready&&next!==dark){dark=next;send('theme',{dark});}
+    }
     const listener=e=>{
       if(e.source!==f.contentWindow||e.origin!=='null'||e.data?.scope!=='fp-location-map194')return;
-      if(e.data.type==='ready'){ready=true;send('init',{point,people,selectable,dark:document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches});}
+      if(e.data.type==='ready'){ready=true;dark=isDark();send('init',{point,people,selectable,dark});}
       else if(e.data.token===token&&e.data.type==='selected'&&selectable){try{point=C.position(e.data.point);onSelect(point);}catch{}}
     };
-    function destroy(){if(closed)return;closed=true;window.removeEventListener('message',listener);signal?.removeEventListener('abort',destroy);observer.disconnect();f.remove();}
+    function destroy(){
+      if(closed)return;closed=true;
+      window.removeEventListener('message',listener);window.removeEventListener('fpchat:map-theme194',applyMapTheme);
+      signal?.removeEventListener('abort',destroy);observer.disconnect();f.remove();theme.remove();
+    }
     const observer=new MutationObserver(()=>{if(!f.isConnected)destroy();});
     window.addEventListener('message',listener);signal?.addEventListener('abort',destroy,{once:true});
-    f.src='/location-map194.html?v=194';host.append(f);observer.observe(document.body,{childList:true,subtree:true});
+    window.addEventListener('fpchat:map-theme194',applyMapTheme);applyMapTheme();
+    host.classList.add('fp-loc-map-host194');
+    f.src='/location-map194.html?v=194&r=themes';host.append(f,theme);observer.observe(document.body,{childList:true,subtree:true});
     return {setPoint(p,recenter=false){point=p;if(ready)send('point',{point:p,recenter});},setPeople(list,fit=false){people=list;if(ready)send('people',{people,fit});},destroy};
   }
   function durationPicker(host,changed){
@@ -65,10 +143,13 @@
   function durationControls(host,changed,options=[15,30,60]){
     let custom=60;
     const opts=el('div','fp-loc-options194'),wheelHost=el('div','fp-loc-custom194');wheelHost.hidden=true;
+    opts.setAttribute('role','radiogroup');opts.setAttribute('aria-label','Длительность');
     const name='loc-'+crypto.randomUUID();
     for(const v of [...options,'custom']){
       const l=el('label','fp-loc-option194'),i=el('input');i.type='radio';i.name=name;i.value=v;i.checked=v===options[0];
-      l.append(i,document.createTextNode(v==='custom'?'Указать своё время':v===60?'1 час':v+' мин.'));
+      l.append(i);
+      if(v==='custom')l.append(icon('clock'));
+      l.append(document.createTextNode(v==='custom'?'Указать своё время':v===60?'1 час':v>60?v/60+' ч':v+' мин.'));
       i.onchange=()=>{if(!i.checked)return;wheelHost.hidden=v!=='custom';changed(v==='custom'?custom:v);if(v==='custom'&&!wheelHost.firstChild)durationPicker(wheelHost,n=>{custom=n;if(i.checked)changed(n);});};opts.append(l);
     }
     host.append(opts,wheelHost);changed(options[0]);
@@ -81,7 +162,7 @@
     d.setAttribute('aria-label',title);
     const ctl=new AbortController();let release,closed=false;
     function close(){if(closed)return;closed=true;ctl.abort();ctx.view.context?.signal?.removeEventListener('abort',close);release?.();if(d.open)d.close();d.remove();}
-    const dismiss=btn(fullscreen?'‹':'✕',close);dismiss.classList.add('fp-loc-dismiss194');dismiss.setAttribute('aria-label','Закрыть');
+    const dismiss=btn('',close);dismiss.append(icon(fullscreen?'back':'close'));dismiss.classList.add('fp-loc-dismiss194');dismiss.setAttribute('aria-label','Закрыть');
     head.append(el('strong','',title),dismiss);panel.append(head);err.setAttribute('role','alert');d.append(panel);document.body.append(d);
     d.addEventListener('cancel',e=>{e.preventDefault();close();});d.addEventListener('close',close,{once:true});ctx.view.context?.signal?.addEventListener('abort',close,{once:true});
     build(panel,err,close,ctl.signal,d);panel.append(err);
@@ -90,22 +171,59 @@
   function create(roomId){
     let ctx;try{ctx=context(roomId);}catch{return;}
     modal(ctx,'Геолокация',(panel,err,close,signal)=>{
-      let p=null,minutes=15,live=false,busy=false,frame=null;
-      const info=el('small','','Выберите точку или определите своё местоположение.'),mapHost=el('div'),durationHost=el('div');durationHost.hidden=true;
+      let p=null,minutes=15,live=false,busy=false;
+      const info=el('small','fp-loc-hint194'),durationHost=el('div','fp-loc-duration194');durationHost.hidden=true;
+      const pointHost=el('div','fp-loc-sources194');
       const submit=btn('Отправить точку',()=>void send());submit.disabled=true;
-      function picked(value){p=value;info.textContent='Точка: '+p.latitude.toFixed(5)+', '+p.longitude.toFixed(5);submit.disabled=busy||(!live&&!p);}
-      const locate=btn('Моё местоположение',async()=>{locate.disabled=true;err.textContent='';try{const v=await gps();if(signal.aborted)return;picked(v);info.textContent+=' · точность около '+Math.round(v.accuracy)+' м';frame?.setPoint(v,true);}catch(e){if(!signal.aborted)err.textContent=e.message;}finally{locate.disabled=false;}});
-      const mapBtn=btn('Выбрать на карте',()=>{if(frame)return;frame=mapFrame(mapHost,p,true,picked,signal);mapBtn.hidden=true;});locate.classList.add('fp-loc-secondary194');mapBtn.classList.add('fp-loc-secondary194');
-      const modes=el('div','fp-loc-options194');
-      for(const [isLive,label] of [[false,'Отправить точку'],[true,'Транслировать геопозицию']]){
-        const l=el('label','fp-loc-option194'),i=el('input');i.type='radio';i.name='mode-'+roomId;i.checked=!isLive;l.append(i,document.createTextNode(label));i.onchange=()=>{if(!i.checked)return;live=isLive;durationHost.hidden=!live;mapBtn.hidden=live||!!frame;submit.textContent=live?'Начать трансляцию':'Отправить точку';submit.disabled=busy||(!live&&!p);};modes.append(l);
+      submit.prepend(icon('send'));
+      let lookup=0;
+      function picked(value){p=value;info.textContent='Точка: '+coordinates(p);submit.disabled=busy||(!live&&!p);}
+      const locate=btn('Моё местоположение',async()=>{
+        const ticket=++lookup;locate.disabled=true;err.textContent='';
+        try{
+          const v=await gps();if(signal.aborted||ticket!==lookup)return;
+          picked(v);info.textContent+=' · точность около '+Math.round(v.accuracy)+' м';
+        }catch(e){if(!signal.aborted&&ticket===lookup)err.textContent=e.message;}
+        finally{locate.disabled=false;}
+      });
+      const mapBtn=btn('Выбрать на карте',()=>{
+        lookup++;err.textContent='';
+        modal(ctx,'Выбрать на карте',(body,error,dismiss,viewSignal)=>{
+          let selected=p;
+          const host=el('div','fp-loc-room-map194'),footer=el('div','fp-loc-full-footer194');
+          const note=el('small','fp-loc-summary194',p?coordinates(p):'Нажмите на карту, чтобы поставить точку');
+          const choose=btn('Выбрать',()=>{if(selected){picked(selected);dismiss();}});choose.disabled=!p;
+          mapFrame(ctx,host,p,true,value=>{
+            selected=value;note.textContent=coordinates(value);choose.disabled=false;
+          },viewSignal);
+          footer.append(note,choose);body.append(host,footer);
+        },{fullscreen:true});
+      });
+      locate.prepend(icon('target'));mapBtn.prepend(icon('map'));
+      pointHost.append(locate,mapBtn,info);
+      const modes=el('div','fp-loc-modes194'),privacy=el('small','fp-loc-hint194');
+      modes.setAttribute('role','radiogroup');modes.setAttribute('aria-label','Способ отправки');
+      const mapHint='Карта загружается только при открытии. OpenFreeMap увидит ваш IP и область просмотра.';
+      privacy.textContent=mapHint;
+      for(const [isLive,label] of [[false,'Точка'],[true,'Трансляция']]){
+        const l=el('label','fp-loc-option194'),i=el('input');i.type='radio';i.name='mode-'+roomId;i.checked=!isLive;
+        i.setAttribute('aria-label',isLive?'Транслировать геопозицию':'Отправить точку');
+        l.append(i,icon(isLive?'live':'pin'),document.createTextNode(label));
+        i.onchange=()=>{
+          if(!i.checked)return;
+          live=isLive;lookup++;err.textContent='';durationHost.hidden=!live;pointHost.hidden=live;
+          privacy.textContent=live?'Участники чата увидят ваше перемещение. В фоне передача может приостановиться.':mapHint;
+          submit.replaceChildren(icon(live?'live':'send'),live?'Начать трансляцию':'Отправить точку');
+          submit.disabled=busy||(!live&&!p);
+        };modes.append(l);
       }
+      durationHost.append(el('strong','','Длительность трансляции'));
       durationControls(durationHost,n=>{minutes=n;});
-      const privacy=el('small','','Карта загружается только по вашему действию. OpenFreeMap может видеть IP и область просмотра. Фоновая трансляция в PWA не гарантируется.');
-      panel.append(modes,locate,mapBtn,mapHost,info,durationHost,privacy,submit);
+      panel.append(modes,pointHost,durationHost,privacy,submit);
       const clientMessageId=crypto.randomUUID();
       async function send(){
         if(busy||signal.aborted)return;busy=true;submit.disabled=true;err.textContent='';
+        modes.querySelectorAll('input').forEach(i=>i.disabled=true);
         try{
           const type=live?'live_location':'location',point=live?await gps():p;
           const duration=live?C.duration(minutes):null;
@@ -121,7 +239,7 @@
           close();
           if(current(ctx)){await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}
         }catch(e){if(!signal.aborted)err.textContent=e.message||'Не удалось отправить';}
-        finally{busy=false;submit.disabled=!live&&!p;}
+        finally{busy=false;submit.disabled=!live&&!p;modes.querySelectorAll('input').forEach(i=>i.disabled=false);}
       }
     });
   }
@@ -168,7 +286,8 @@
     if(!bar){bar=el('div','fp-loc-active194');bar.id='fp-location-active194';header.after(bar);}
     const count=Math.max(active.filter(s=>s.ctx.roomId===state.roomId).length,people.length);
     const signature=JSON.stringify([state.roomId,count,active.map(s=>[s.id,s.ctx.roomId,s.error])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
-    const title=el('span','fp-loc-live-label194',count?'● Геопозиция · '+count:'● Трансляция в другом чате');
+    const title=el('span','fp-loc-live-label194',count?'Геопозиция · '+count:'Трансляция в другом чате');
+    title.prepend(icon('live'));
     const open=btn('На карте',()=>openRoomMap(state.roomId));open.classList.add('fp-loc-link194');
     bar.replaceChildren(title);if(count)bar.append(open);
     for(const s of active){
@@ -196,7 +315,7 @@
     const now=Date.now(),list=(roomFeed?.ctx.roomId===roomMap.ctx.roomId?roomFeed.items:[]).filter(p=>now-p.localOffset<p.expiresAt);
     const people=list.map(p=>({id:String(p.authorId),name:p.own?'Вы':p.name,own:p.own,latitude:p.latitude,longitude:p.longitude}));
     roomMap.frame.setPeople(people,fit||!roomMap.fitted&&people.length>0);if(people.length)roomMap.fitted=true;
-    roomMap.list.replaceChildren(...people.map(p=>el('div','fp-loc-person194',(p.own?'● ':'○ ')+p.name)));
+    roomMap.list.replaceChildren(...people.map(p=>el('div','fp-loc-person194'+(p.own?' own':''),p.name)));
     roomMap.note.textContent=people.length?'Участников на карте: '+people.length:'Нет активных трансляций';
   }
   function openRoomMap(roomId){
@@ -204,10 +323,11 @@
     if(roomMap&&current(roomMap.ctx))return;
     modal(ctx,'Геопозиции в чате',(panel,err,close,signal)=>{
       const host=el('div','fp-loc-room-map194'),note=el('small','fp-loc-summary194','Загрузка…'),list=el('div','fp-loc-people194');
-      const frame=mapFrame(host,null,false,()=>{},signal);
+      const frame=mapFrame(ctx,host,null,false,()=>{},signal);
       roomMap={ctx,frame,note,list,fitted:false};
       signal.addEventListener('abort',()=>{if(roomMap?.frame===frame)roomMap=null;},{once:true});
       const fit=btn('Показать всех',()=>updateRoomMap(true));fit.classList.add('fp-loc-secondary194');
+      fit.prepend(icon('expand'));
       const footer=el('div','fp-loc-full-footer194');footer.append(note,fit,list);
       panel.append(host,footer);updateRoomMap();queueFeed();
     },{fullscreen:true});
@@ -216,21 +336,29 @@
     if(!rec.point||!current(rec.ctx)||fullMap)return;
     modal(rec.ctx,rec.data?.type==='live_location'?'Геопозиция':'Местоположение',(panel,err,close,signal)=>{
       const host=el('div','fp-loc-room-map194'),note=el('small','fp-loc-summary194',statusText(rec));
-      const frame=mapFrame(host,rec.point,false,()=>{},signal);
+      const frame=mapFrame(rec.ctx,host,rec.point,false,()=>{},signal);
       fullMap={rec,frame,note,close};
       signal.addEventListener('abort',()=>{if(fullMap?.frame===frame)fullMap=null;},{once:true});
       const center=btn('К точке',()=>{if(rec.point)frame.setPoint(rec.point,true);});center.classList.add('fp-loc-secondary194');
+      center.prepend(icon('target'));
       const footer=el('div','fp-loc-full-footer194');footer.append(note,center);
       panel.append(host,footer);
       void refresh(rec);
     },{fullscreen:true});
   }
   function formatTime(ms){const t=Math.max(0,Math.ceil(ms/1000));return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':');}
-  function statusText(rec){const d=rec.data;if(!d)return '';const now=Date.now()-rec.offset;if(d.type==='location')return 'Местоположение';if(d.status!=='active'||now>=d.expiresAt)return 'Трансляция завершена';return '● '+formatTime(d.expiresAt-now)+' · '+(now-d.updatedAt>30000?'Нет свежих данных':'В эфире');}
+  const coordinates=p=>p.latitude.toFixed(5)+', '+p.longitude.toFixed(5);
+  function statusText(rec){
+    const d=rec.data;if(!d)return '';
+    if(d.type==='location')return coordinates(rec.point);
+    const now=Date.now()-rec.offset;
+    if(d.status!=='active'||now>=d.expiresAt)return 'Трансляция завершена';
+    return formatTime(d.expiresAt-now)+' · '+(now-d.updatedAt>30000?'Нет свежих данных':'В эфире');
+  }
   function render(rec){
     const d=rec.data;if(!d||!rec.point)return;
     rec.status.textContent=statusText(rec);
-    rec.coord.textContent=rec.point.latitude.toFixed(5)+', '+rec.point.longitude.toFixed(5);
+    rec.coord.textContent=d.type==='live_location'?coordinates(rec.point):'';
     rec.frame?.setPoint(rec.point);
     if(fullMap?.rec===rec){fullMap.frame.setPoint(rec.point);fullMap.note.textContent=statusText(rec);}
     const own=Number(state.me?.id)===Number(d.authorId),active=d.status==='active'&&Date.now()-rec.offset<d.expiresAt;
@@ -259,12 +387,19 @@
     const root=el('div','fp-location194'),status=el('small','fp-loc-summary194','Загрузка…'),coord=el('small','fp-loc-coord194'),host=el('div'),actions=el('div','fp-loc-actions194');
     row.classList.add('fp-loc-message194');
     const rec={root,ctx,id:Number(message.id),status,coord,actions,data:null,point:null,frame:null,ticket:0,offset:0};
-    const show=btn('Открыть карту',()=>{if(rec.frame){rec.frame.destroy();rec.frame=null;show.textContent='Открыть карту';return;}if(!rec.point)return;rec.frame=mapFrame(host,rec.point,false,()=>{},ctx.view.context?.signal);show.textContent='Закрыть карту';});
+    const show=btn('Открыть карту',()=>{
+      if(rec.frame){rec.frame.destroy();rec.frame=null;show.textContent='Открыть карту';return;}
+      if(!rec.point)return;
+      rec.frame=mapFrame(ctx,host,rec.point,false,()=>{},ctx.view.context?.signal);show.textContent='Закрыть карту';
+    });
     show.classList.add('fp-loc-map-link194');
     const expand=btn('На весь экран',()=>openPointMap(rec));expand.classList.add('fp-loc-expand194');expand.setAttribute('aria-label','Развернуть карту на весь экран');
+    expand.prepend(icon('expand'));
     const controls=el('div','fp-loc-map-controls194');controls.append(show,expand);
-    const head=el('div','fp-loc-card-head194'),symbol=el('span','fp-loc-symbol194',message.type==='live_location'?'◉':'⌖'),details=el('div','fp-loc-card-details194');
-    details.append(el('strong','',message.type==='live_location'?'Геопозиция в эфире':'Местоположение'),status,coord);head.append(symbol,details);
+    const head=el('div','fp-loc-card-head194'),symbol=el('span','fp-loc-symbol194'),details=el('div','fp-loc-card-details194');
+    const live=message.type==='live_location';
+    symbol.append(icon(live?'live':'pin'));
+    details.append(el('strong','',live?'Трансляция':'Местоположение'),status,coord);head.append(symbol,details);
     root.append(head,controls,host,actions);for(const e of ['click','pointerdown','touchstart','contextmenu'])root.addEventListener(e,x=>x.stopPropagation());
     bubble.insertBefore(root,bubble.querySelector('.meta'));records.set(root,rec);void refresh(rec);if(message.type==='live_location')queueFeed();
   }
@@ -276,5 +411,5 @@
   window.addEventListener('pagehide',()=>{for(const s of sessions.values()){s.stopping=true;s.latest=null;clearWatch(s);}sessions.clear();});
   window.addEventListener('online',()=>{refreshMounted();queueFeed();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshMounted();queueFeed();}});
-  window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,back(){const dialogs=document.querySelectorAll('.fp-loc-dialog194[open]');const d=dialogs[dialogs.length-1];if(!d)return false;d.close();return true;}});
+  window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,themePicker,back(){const dialogs=document.querySelectorAll('.fp-loc-dialog194[open]');const d=dialogs[dialogs.length-1];if(!d)return false;d.close();return true;}});
 })();

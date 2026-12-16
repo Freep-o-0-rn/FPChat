@@ -26,6 +26,7 @@ run(async({newClient,origin,errors})=>{
  },a.inviteLink);
  assert.equal(a.roomId,b.roomId);
  for(const page of [sender,receiver]){
+   await page.evaluate(()=>applyTheme('light'));
    await page.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
    await page.waitForFunction(room=>state.roomId===room&&state.ws?.readyState===WebSocket.OPEN&&document.querySelector('#sendForm')&&window.FPLocation194,a.roomId);
  }
@@ -42,7 +43,7 @@ run(async({newClient,origin,errors})=>{
  const feed=async device=>{const r=await fetch(base+'?deviceId='+encodeURIComponent(device));assert(r.ok);return (await r.json()).items;};
  for(const page of [sender,receiver]){
    await page.waitForFunction(()=>document.querySelectorAll('#messages .msg[data-message-type="live_location"]').length===2);
-   await page.locator('#fp-location-active194').getByText('● Геопозиция · 2',{exact:true}).waitFor();
+   await page.locator('#fp-location-active194').getByText('Геопозиция · 2',{exact:true}).waitFor();
  }
  const items=await feed(a.deviceId);
  assert.equal(items.length,2);assert.equal(items.filter(x=>x.own).length,1);
@@ -65,6 +66,19 @@ run(async({newClient,origin,errors})=>{
    assert.equal(await frame.locator('.fp-person-marker.own').count(),1);
  }
  const positions=async frame=>Promise.all([own,other].map(x=>frame.locator('.fp-person-marker[data-person-id="'+x.authorId+'"]').evaluate(el=>el.style.transform)));
+ for(const frame of maps)await frame.locator('#map[data-theme="light"]').waitFor({timeout:30000});
+ const canvas=await maps[0].locator('canvas.maplibregl-canvas').elementHandle();
+ const original=await positions(maps[0]);
+ const darkStyle=sender.waitForResponse(r=>r.url().includes('tiles.openfreemap.org/styles/dark')&&r.ok());
+ await sender.getByRole('button',{name:'Тема карты',exact:true}).click();
+ await sender.getByRole('dialog',{name:'Тема карты'}).getByRole('radio',{name:'Тёмная'}).click();
+ await darkStyle;
+ await maps[0].locator('#map[data-theme="dark"]').waitFor();
+ assert(await canvas.evaluate(node=>node.isConnected),'changing style must keep the same canvas');
+ assert.deepEqual(await positions(maps[0]),original,'marker positions must stay fixed during a style switch');
+ assert(await maps[1].locator('#map[data-theme="light"]').isVisible());
+ assert.equal(await sender.evaluate(()=>document.documentElement.dataset.theme),'light');
+ console.log('PASS change real map style during simultaneous sharing, keep camera, canvas, markers and peer theme');
  const before=await Promise.all(maps.map(positions));
  await Promise.all([sender.context().setGeolocation({latitude:55.0303,longitude:82.9203,accuracy:10}),receiver.context().setGeolocation({latitude:55.0313,longitude:82.9223,accuracy:10})]);
  for(const page of [sender,receiver]){

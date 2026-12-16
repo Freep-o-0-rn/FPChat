@@ -320,6 +320,14 @@
       const select = root.querySelector('#fpTheme131');
       select.value = themeValue();
       select.onchange = () => applyTheme(select.value);
+      if (window.FPLocation194?.themePicker) {
+        const card = root.querySelector('.fp-settings131-card');
+        const title = document.createElement('h3');
+        title.className = 'fp-loc-theme-title194';
+        title.textContent = 'Тема карты';
+        card.querySelector('p')?.remove();
+        card.append(title, window.FPLocation194.themePicker());
+      }
     }
 
     function renderStorage() {

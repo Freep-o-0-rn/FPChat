@@ -1,14 +1,15 @@
 'use strict';
 (() => {
-  let map,marker,token,selectable=false;
+  let map,marker,token,selectable=false,dark=false;
   const markers=new Map();
-  const notice=document.getElementById('notice');
+  const notice=document.getElementById('notice'),container=document.getElementById('map');
+  const styleUrl=()=> 'https://tiles.openfreemap.org/styles/'+(dark?'dark':'liberty');
   const send=(type,extra={})=>parent.postMessage({scope:'fp-location-map194',token,type,...extra},'*');
   function valid(p){return p&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180;}
   function point(p,recenter){
     if(!valid(p))return;
     const ll=[p.longitude,p.latitude];
-    if(!marker)marker=new maplibregl.Marker().setLngLat(ll).addTo(map);else marker.setLngLat(ll);
+    if(!marker)marker=new maplibregl.Marker({color:'#258beb'}).setLngLat(ll).addTo(map);else marker.setLngLat(ll);
     if(recenter)map.jumpTo({center:ll,zoom:15});
   }
   function people(items,fit){
@@ -42,18 +43,23 @@
     const d=e.data;
     if(token&&token!==d.token)return;
     if(d.type==='init'&&!map){
-      token=d.token;selectable=d.selectable===true;
+      token=d.token;selectable=d.selectable===true;dark=d.dark===true;
       try{
         if(!window.maplibregl)throw Error('SDK unavailable');
-        map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/'+(d.dark?'dark':'liberty'),center:valid(d.point)?[d.point.longitude,d.point.latitude]:[0,0],zoom:valid(d.point)?15:1,renderWorldCopies:false});
-        if(typeof ResizeObserver==='function')new ResizeObserver(()=>map.resize()).observe(document.getElementById('map'));
+        map=new maplibregl.Map({container,style:styleUrl(),center:valid(d.point)?[d.point.longitude,d.point.latitude]:[0,0],zoom:valid(d.point)?15:1,renderWorldCopies:false});
+        if(typeof ResizeObserver==='function')new ResizeObserver(()=>map.resize()).observe(container);
         map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
         point(d.point,false);
         if(Array.isArray(d.people))people(d.people,true);
+        map.on('style.load',()=>{container.dataset.theme=dark?'dark':'light';notice.textContent='';});
         map.on('load',()=>{notice.textContent='';send('loaded');});
         map.on('error',()=>{notice.textContent='Не удалось загрузить часть карты';});
         if(selectable)map.on('click',event=>{const p={latitude:event.lngLat.lat,longitude:((event.lngLat.lng+180)%360+360)%360-180,accuracy:0};point(p,false);send('selected',{point:p});});
       }catch{notice.textContent='Карта недоступна';send('error');}
+    }else if(d.type==='theme'&&map&&typeof d.dark==='boolean'&&dark!==d.dark){
+      // Keep the camera and DOM markers. Full style replacement cancels stale style loads.
+      dark=d.dark;notice.textContent='Загрузка карты…';
+      try{map.setStyle(styleUrl(),{diff:false});}catch{notice.textContent='Не удалось сменить тему';}
     }else if(d.type==='point'&&map)point(d.point,d.recenter===true);
     else if(d.type==='people'&&map)people(d.people,d.fit===true);
   });

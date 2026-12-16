@@ -35,6 +35,13 @@ run(async({newClient,origin,errors})=>{
    await sender.getByRole('button',{name:'Геолокация',exact:true}).click();
    await sender.locator('.fp-loc-dialog194[open]').waitFor();
  };
+ const pickTheme=async (page,host,label)=>{
+   await host.getByRole('button',{name:'Тема карты'}).click();
+   const picker=page.getByRole('dialog',{name:'Тема карты',exact:true});
+   await picker.getByRole('radio',{name:label,exact:true}).click();
+   await picker.waitFor({state:'detached'});
+ };
+ const fits=async locator=>assert(await locator.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'horizontal overflow');
  await open();
  await sender.getByRole('button',{name:'Моё местоположение',exact:true}).click();
  const dialog=sender.locator('.fp-loc-dialog194[open]');
@@ -51,9 +58,22 @@ run(async({newClient,origin,errors})=>{
  const bounds=await full.boundingBox(),vp=receiver.viewportSize();
  assert(bounds&&bounds.width>=vp.width-2&&bounds.height>=vp.height-2,'point map must fill viewport');
  await full.locator('iframe').waitFor();
+ const originalTheme=await receiver.evaluate(()=>document.documentElement.dataset.theme);
+ await pickTheme(receiver,full,'Светлая');
+ assert.equal(await receiver.evaluate(()=>localStorage.getItem('fpchat:map-theme')),'light');
+ assert.equal(await receiver.evaluate(()=>document.documentElement.dataset.theme),originalTheme);
+ assert.equal(await sender.evaluate(()=>localStorage.getItem('fpchat:map-theme')),null);
  await full.getByRole('button',{name:'Закрыть',exact:true}).click();
  await full.waitFor({state:'detached'});
  assert(Math.abs(await receiver.locator('#messages').evaluate(n=>n.scrollTop)-scrollBefore)<=2,'closing map must preserve chat position');
+ await staticRow.getByRole('button',{name:'Открыть карту'}).click();
+ await fits(staticRow.locator('.fp-location194'));
+ await staticRow.getByRole('button',{name:'Тема карты'}).click();
+ const picker=receiver.getByRole('dialog',{name:'Тема карты',exact:true});
+ assert(await picker.getByRole('radio',{name:'Светлая'}).isChecked());
+ await picker.getByRole('button',{name:'Закрыть'}).click();
+ await staticRow.getByRole('button',{name:'Закрыть карту'}).click();
+ assert.equal(await staticRow.locator('iframe,.fp-loc-theme-btn194').count(),0);
 
  await open();
  await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
@@ -79,6 +99,34 @@ run(async({newClient,origin,errors})=>{
  d=await get();assert.equal(d.status,'stopped');
  await sender.locator('#msgInput').fill('Контроль 194');await sender.locator('#sendBtn').click();
  await receiver.locator('#messages .msg[data-message-type="text"]').filter({hasText:'Контроль 194'}).waitFor();
+ await receiver.goto(origin);
+ await receiver.waitForFunction(()=>window.__fpSettings131Installed&&window.FPLocation194&&!document.getElementById('bootHold152'));
+ const requestsBeforeSettings=mapRequests;
+ await receiver.evaluate(()=>setView('settings'));
+ await receiver.locator('[data-open="appearance"]').click();
+ const appearance=receiver.getByRole('radiogroup',{name:'Тема карты'});
+ assert(await appearance.getByRole('radio',{name:'Светлая'}).isChecked(),'preference must survive page reload');
+ await receiver.locator('#fpTheme131').selectOption('dark');
+ assert(await appearance.getByRole('radio',{name:'Светлая'}).isChecked());
+ await appearance.getByRole('radio',{name:'Тёмная'}).check();
+ assert.equal(await receiver.evaluate(()=>localStorage.getItem('fpchat:map-theme')),'dark');
+ await appearance.getByRole('radio',{name:'Как в чате'}).check();
+ assert.equal(await receiver.evaluate(()=>localStorage.getItem('fpchat:map-theme')),'auto');
+ for (const width of [320,390,768]){
+   await receiver.setViewportSize({width,height:690});await fits(appearance);
+ }
+ assert.equal(mapRequests,requestsBeforeSettings);
+ await sender.setViewportSize({width:320,height:680});
+ await open();
+ await fits(dialog);await fits(dialog.locator('.fp-loc-modes194'));
+ await dialog.getByRole('button',{name:'Выбрать на карте'}).click();
+ const manual=sender.getByRole('dialog',{name:'Выбрать на карте'});
+ await manual.waitFor();
+ await pickTheme(sender,manual,'Тёмная');
+ await manual.getByRole('button',{name:'Закрыть'}).click();
+ assert(await dialog.getByRole('button',{name:'Отправить точку',exact:true}).isDisabled());
+ await dialog.getByRole('button',{name:'Закрыть'}).click();
  assert.deepEqual(errors,[]);
+ console.log('PASS map theme in point, thumbnail, manual picker and settings, client isolation, page reload and narrow screens');
  console.log('PASS two-client location, no automatic map requests, duration wheel limits, live movement, stop and ordinary message');
 }).catch(e=>{console.error(e);process.exitCode=1;});
