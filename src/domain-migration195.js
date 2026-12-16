@@ -200,4 +200,36 @@ function installDomainMigration195(app,config,{publicDir=path.join(__dirname,'..
   });
   return Object.freeze({config,close:()=>clearInterval(timer),relay});
 }
-module.exports={configuration,createRelay,installDomainMigration195};
+function installGuestCheck(app,db){
+  let query;
+  app.post('/api/profile/unused-guest',(req,res)=>{
+    res.set('Cache-Control','no-store, private');
+    try{
+      const source=origin(req.headers.origin);
+      if(new URL(source).host!==String(req.headers.host||'').toLowerCase())throw Error();
+    }catch{return res.sendStatus(403);}
+    const id=req.body?.deviceId;
+    if(!req.is('application/json')||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return res.sendStatus(400);
+    try{
+      // Prepared lazily after the normal startup installers create their tables.
+      query??=db.prepare(`SELECT
+        EXISTS(SELECT 1 FROM user_profiles WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM user_identities WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM user_privacy_settings WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM participants WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM recovery WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM drafts WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM chat_view_state WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM push_subscriptions WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM device_push_subscriptions WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM push_retired_origins195 WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM chat_requests WHERE sender_device_id=@id OR target_device_id=@id) OR
+        EXISTS(SELECT 1 FROM chat_request_blocks WHERE blocker_device_id=@id OR blocked_device_id=@id) OR
+        EXISTS(SELECT 1 FROM chat_request_pair_resets WHERE sender_device_id=@id OR target_device_id=@id) OR
+        EXISTS(SELECT 1 FROM system_events WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM invites WHERE used_by_device_id=@id) AS used`);
+      return res.json({unused:query.get({id}).used===0});
+    }catch{return res.status(503).json({error:'GUEST_CHECK_FAILED'});}
+  });
+}
+module.exports={configuration,createRelay,installDomainMigration195,installGuestCheck};

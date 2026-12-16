@@ -62,6 +62,78 @@ assert.equal(interrupted.length,0);
 console.log('PASS storage allowlist, identities, conflicts, exact retry, quota rollback, interrupted journal');
 (async()=>{
   let now=Date.parse('2027-02-03T00:00:00Z');
+  // The operator helper is exercised only against temporary .env files.
+  const fs=require('node:fs'),path=require('node:path');
+  const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'fpchat-enable-'));
+  try{
+    const {enable}=require('./enable-migration195.cjs');
+    const file=path.join(tmp,'.env');
+    const original='\uFEFFAPP_PORT=3040\r\nTEST_VALUE="private # test"\r\nFPCHAT_MIGRATION_ENABLED=0 # keep\r\nFPCHAT_MIGRATION_AUTO="0"';
+    fs.writeFileSync(file,original);
+    assert(enable(tmp,now,{}));
+    const configText=fs.readFileSync(file,'utf8');
+    assert(configText.startsWith(original.split('FPCHAT_MIGRATION_ENABLED')[0]));
+    assert(configText.includes('FPCHAT_MIGRATION_ENABLED=1 # keep\r\n'));
+    const config=S.configuration(require('dotenv').parse(configText));
+    assert(config.automatic);
+    assert.equal(config.deadline,Date.parse('2027-02-03T17:00:00Z'));
+    assert.equal(config.end,Date.parse('2027-02-04T17:00:00Z'));
+    assert.equal(config.from,'https://chat.freep0rndeveloper.website');
+    assert.equal(config.to,'https://fpchat.ru');
+    assert.equal(enable(tmp,now,{}),false);
+    const backup=path.join(tmp,'data');
+    assert.equal(fs.readdirSync(backup).length,1);
+    assert.equal(fs.readFileSync(path.join(backup,fs.readdirSync(backup)[0]),'utf8'),original);
+    assert.throws(()=>enable(tmp,config.end,{}));
+    assert.throws(()=>enable(tmp,now,{FPCHAT_MIGRATION_ENABLED:'0'}));
+    for(const bad of ['FPCHAT_MIGRATION_ID=other',configText+'FPCHAT_MIGRATION_AUTO=1','FPCHAT_MIGRATION_TO=https://example.org']){
+      fs.writeFileSync(file,bad);assert.throws(()=>enable(tmp,now,{}));
+      assert.equal(fs.readFileSync(file,'utf8'),bad);
+    }
+    fs.unlinkSync(file);assert(enable(tmp,now,{}));
+    assert.equal(enable(tmp,now,{}),false);
+    console.log('PASS isolated campaign enable, backup, idempotence, exact dates and conflict protection');
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+
+  const guestId=webcrypto.randomUUID(),guest=()=>new Storage([['fpchat:device-id',guestId],['fpchat:nick','Гость-45678'],['fpchat:theme','auto']]);
+  const realFetch=global.fetch;
+  try{
+    let calls=0;
+    global.fetch=async(url,request)=>{
+      calls++;
+      assert.equal(url,'/api/profile/unused-guest');
+      assert.deepEqual(JSON.parse(request.body),{deviceId:guestId});
+      return {ok:true,json:async()=>({unused:true})};
+    };
+    for(const [key,value] of [['fpchat:nick','Настоящий профиль'],['fpchat:theme','dark'],['fpchat:profile-setup:v1','{}'],
+      ['fpchat:room:'+room,'{}'],['fpchat:scroll190:'+room,'{}'],['fpchat:active-chats','[{}]'],
+      ['fpchat:chat-request-pending-rooms:v1','{"pending":true}'],['fpchat:notif','{"enabled":false}'],[C.JOURNAL,'{}']]){
+      const protectedProfile=guest();protectedProfile.setItem(key,value);
+      const before=[...protectedProfile.data];
+      await assert.rejects(C.importProfile(protectedProfile,bundle),key===C.JOURNAL?/UNFINISHED_IMPORT/:/IDENTITY_CONFLICT/);
+      assert.deepEqual([...protectedProfile.data],before);
+    }
+    assert.equal(calls,0);
+    const empty=guest();
+    assert.throws(()=>C.applyImport(empty,bundle,guestId),/IDENTITY_CONFLICT/);
+    await C.importProfile(empty,bundle);
+    assert.deepEqual(C.capture(empty),bundle);
+    assert.equal(await C.importProfile(empty,bundle),0);assert.equal(calls,1);
+    const racing=guest();
+    global.fetch=async()=>{racing.setItem('fpchat:nick','New name');return {ok:true,json:async()=>({unused:true})};};
+    await assert.rejects(C.importProfile(racing,bundle),/IDENTITY_CONFLICT/);
+    assert.equal(racing.getItem('fpchat:nick'),'New name');
+    assert.equal(racing.getItem('fpchat:device-id'),guestId);
+    for(const answer of [false,undefined,'true']){
+      const target=guest(),before=[...target.data];
+      global.fetch=async()=>({ok:true,status:200,json:async()=>({unused:answer})});
+      await assert.rejects(C.importProfile(target,bundle),answer===false?/IDENTITY_CONFLICT/:/GUEST_CHECK_FAILED/);
+      assert.deepEqual([...target.data],before);
+    }
+    global.fetch=async()=>{throw Error('offline');};
+    await assert.rejects(C.importProfile(guest(),bundle),/GUEST_CHECK_FAILED/);
+    console.log('PASS empty guest verification, occupied and customized profiles, stale responses, offline and repeat import');
+  }finally{global.fetch=realFetch;}
   const env={FPCHAT_MIGRATION_ENABLED:'1',FPCHAT_MIGRATION_ID:'test',FPCHAT_MIGRATION_FROM:'https://old.example.test',FPCHAT_MIGRATION_TO:'https://new.example.test',FPCHAT_MIGRATION_AT:'2027-02-04T00:00:00+07:00',FPCHAT_MIGRATION_END:'2027-02-05T00:00:00+07:00'};
   assert.equal(S.configuration({}),null);
   assert.throws(()=>S.configuration({...env,FPCHAT_MIGRATION_FROM:'https://bad.example/path'}));

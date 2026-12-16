@@ -63,6 +63,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     const context=await browser.newContext({viewport:{width:360,height:740}});
     await context.addInitScript(({to})=>{
       if(location.origin!==to)return;
+      if(location.pathname==='/')window.__atArrival195=Object.entries(localStorage);
       window.__permissionCalls195={notification:0,mic:0,stop:0,geo:0,subscribe:0};
       // A controlled install event can arrive before app.js finishes booting.
       // Browser Chrome headless will not actually install an OS application.
@@ -97,7 +98,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     page.on('pageerror',err=>errors.push(err.message));
     page.on('request',request=>{if(request.url().includes('domain-migration'))requests.push({url:request.url(),body:request.postData()});});
     await page.goto(from+'/domain-migration');
-    await page.getByRole('button',{name:'Переехать',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Переезжаем',exact:true}).waitFor();
     const data=await page.evaluate(({id,device,secret,inviteLink})=>{
       localStorage.setItem('fpchat:device-id',device);
       localStorage.setItem('fpchat:room:'+id,JSON.stringify({deviceId:device,secret,recoveryCode:'R-LOCAL-TEST',inviteLink}));
@@ -107,10 +108,11 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
       localStorage.setItem('fpchat:notification-prompted','1');localStorage.setItem('fpchat:pwa-installed','1');
       return FPDomainMigrationContract195.capture(localStorage);
     },{id:publicId,device,secret,inviteLink});
-    await page.getByRole('button',{name:'Переехать',exact:true}).click();
-    await page.waitForURL(to+'/domain-migration',{timeout:25000});
-    await page.getByRole('heading',{name:'Переезд завершён'}).waitFor({timeout:30000});
-    assert.deepEqual(await page.evaluate(()=>FPDomainMigrationContract195.capture(localStorage)),data);
+    await page.getByRole('button',{name:'Переезжаем',exact:true}).click();
+    await page.waitForURL(to+'/',{timeout:30000});
+    const arrival=new Map(await page.evaluate(()=>window.__atArrival195));
+    const contract=require('../public/domain-migration-contract195');
+    assert.deepEqual(contract.capture({get length(){return arrival.size;},key:i=>[...arrival.keys()][i],getItem:k=>arrival.get(k)??null}),data);
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:notification-prompted')),'1'); // fresh choice, never re-prompt on unrelated clicks
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),null);
     for(const request of requests){
@@ -120,16 +122,16 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
       assert(!request.body?.includes('R-LOCAL-TEST'));
       assert(!request.url.includes('#'),'fragment ticket must not be part of HTTP requests');
     }
-    await page.getByRole('button',{name:'Открыть FPChat'}).click();
-    await page.waitForURL(to+'/',{timeout:30000});
     await page.waitForFunction(()=>window.FPMediaSend170&&window.FPVoice&&!document.getElementById('bootHold152'),{timeout:25000});
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
     const setup=page.getByRole('dialog',{name:'Настройка FPChat'});
     await setup.waitFor({timeout:20000});
     assert.deepEqual(await page.evaluate(()=>window.__permissionCalls195),{notification:0,mic:0,stop:0,geo:0,subscribe:0});
-    const permissions=setup.locator('.fp-setup-row195');
+    const permissions=setup.locator('.fp-setup-row195').filter({hasText:/Уведомления|Микрофон|Геолокация/});
     await permissions.nth(0).getByRole('button',{name:'Разрешить'}).click();
     await permissions.nth(0).getByText('Подключено',{exact:true}).waitFor({timeout:15000});
+    assert(await permissions.nth(1).isHidden()&&await permissions.nth(2).isHidden());
+    await setup.locator('summary').click();
     await permissions.nth(1).getByRole('button',{name:'Разрешить'}).click();
     await permissions.nth(1).getByText('Разрешено',{exact:true}).waitFor();
     await permissions.nth(2).getByRole('button',{name:'Разрешить'}).click();
@@ -140,7 +142,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     const oldUnsubscribe=await fetch(from+'/api/push/device/unsubscribe',{method:'POST',headers:{'Content-Type':'application/json',Origin:from},body:JSON.stringify({deviceId:device})});
     assert.equal(oldUnsubscribe.status,409);
     console.log('PASS permissions only via explicit buttons, microphone stream released, target subscription protected from old origin');
-    const install=setup.getByRole('button',{name:'Установить новое приложение',exact:true});
+    const install=setup.getByRole('button',{name:'Установить',exact:true});
     await install.waitFor({timeout:5000});
     assert.equal(await page.evaluate(()=>window.__installCalls195.captured),true);
     assert.equal(await page.evaluate(()=>window.__installCalls195.prompt),0,'never install without user gesture');
@@ -151,12 +153,15 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),null,'acceptance is not installation confirmation');
     await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
     assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),'1');
+    await setup.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.FPDomainMigrationSetup195.show()),true);
+    await setup.locator('summary').click();
     await setup.getByRole('button',{name:'Сохранить копию для нового приложения'}).click();
     await page.waitForURL(to+'/profile-transfer');
     await page.getByRole('link',{name:'Вернуться в FPChat'}).click();
     await page.waitForURL(to+'/');await setup.waitFor({timeout:20000});
     console.log('PASS destination install button, early gesture capture, appinstalled, backup return to setup');
-    await setup.getByRole('button',{name:'Готово'}).click();
+    await setup.getByRole('button',{name:'Позже'}).click();
     await setup.waitFor({state:'hidden'});
     // Existing room remains accessible with the original identity and secret.
     await page.evaluate(id=>openChat(id),publicId);
@@ -218,7 +223,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await restore.waitForURL(to+'/');
     const restoredSetup=restore.getByRole('dialog',{name:'Настройка FPChat'});
     await restoredSetup.waitFor({timeout:25000});
-    await restoredSetup.getByRole('button',{name:'Готово'}).click();
+    await restoredSetup.getByRole('button',{name:'Позже'}).click();
     await restore.evaluate(id=>openChat(id),publicId);
     await restore.getByText(messageText,{exact:true}).last().waitFor({timeout:20000});
     assert.equal(await restore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
@@ -226,6 +231,21 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await restore.waitForFunction(()=>window.__fpBootReady169At,{timeout:25000});
     assert.equal(await restore.getByRole('heading',{name:'FPChat — первое открытие'}).count(),0);
     await recoveryContext.close();
+    const guestRestoreContext=await browser.newContext();
+    const guestRestore=await guestRestoreContext.newPage();
+    await guestRestore.goto(to+'/');
+    await guestRestore.waitForFunction(()=>window.__fpBootReady169At,null,{timeout:20000});
+    assert.notEqual(await guestRestore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    await guestRestore.goto(to+'/profile-transfer');
+    await guestRestore.locator('#backupFile').setInputFiles(backupFile);
+    await guestRestore.locator('#backupPassword').fill(pass);
+    await guestRestore.getByRole('button',{name:'Восстановить профиль'}).click();
+    await guestRestore.waitForFunction(()=>!document.getElementById('backupRestore').disabled);
+    assert.match(await guestRestore.locator('#backupStatus').textContent(),/^Профиль восстановлен/);
+    await guestRestore.getByRole('link',{name:'Открыть FPChat'}).waitFor({timeout:5000});
+    assert.equal(await guestRestore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    await guestRestoreContext.close();
+    console.log('PASS encrypted backup also restores over a verified empty guest after visiting the new address');
     const freshContext=await browser.newContext();
     await freshContext.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
     const fresh=await freshContext.newPage();await fresh.goto(to+'/');
@@ -254,14 +274,21 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     console.log('PASS active-tab exclusion and encrypted backup export/import in isolated browser context');
     console.log('PASS same-tab transfer across independent origins, ciphertext-only relay, target app opens original room, source retained and completed marker redirects');
     await context.close();
+    // Guest-looking ID with real server data is never replaceable.
+    const checkGuest=(id,origin=to)=>fetch(to+'/api/profile/unused-guest',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({deviceId:id})});
+    assert.equal((await checkGuest(device,from)).status,403);
+    assert.equal((await checkGuest('invalid')).status,400);
+    assert.deepEqual(await (await checkGuest(device)).json(),{unused:false});
+    assert.deepEqual(await (await checkGuest(crypto.randomUUID())).json(),{unused:true});
+    console.log('PASS guest confirmation requires same origin and refuses an occupied server ID');
     const conflictContext=await browser.newContext();
     const conflict=await conflictContext.newPage();
     await conflict.goto(to+'/domain-migration');
     await conflict.evaluate(()=>localStorage.setItem('fpchat:device-id','different-existing-profile'));
     await conflict.goto(from+'/domain-migration');
-    await conflict.getByRole('button',{name:'Переехать',exact:true}).waitFor();
+    await conflict.getByRole('button',{name:'Переезжаем',exact:true}).waitFor();
     await conflict.evaluate(entries=>{for(const [key,value] of entries)localStorage.setItem(key,value);},data.entries);
-    await conflict.getByRole('button',{name:'Переехать',exact:true}).click();
+    await conflict.getByRole('button',{name:'Переезжаем',exact:true}).click();
     await conflict.waitForURL(to+'/domain-migration',{timeout:30000});
     await conflict.getByRole('heading',{name:'Перенос приостановлен'}).waitFor({timeout:30000});
     assert.equal(await conflict.evaluate(()=>localStorage.getItem('fpchat:device-id')),'different-existing-profile');
@@ -279,8 +306,24 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     console.log('PASS conflict leaves both origins unchanged and returning after failure does not loop');
     await conflictContext.close();
     const noticeContext=await browser.newContext({viewport:{width:360,height:740}});
+    // Reproduce a prior ordinary browser visit to the new domain before using
+    // the old PWA on the same phone. No manual seeding on the receiving side.
+    const visited=await noticeContext.newPage();
+    await visited.goto(to+'/');
+    await visited.waitForFunction(()=>window.__fpBootReady169At,null,{timeout:20000});
+    const guest=await visited.evaluate(()=>localStorage.getItem('fpchat:device-id'));
+    assert(guest&&guest!==device);
+    await visited.close();
+    let checked=0,failedConfig=false;
+    await noticeContext.route(to+'/api/profile/unused-guest',route=>{
+      assert.deepEqual(route.request().postDataJSON(),{deviceId:guest});checked++;
+      if(checked===1)return route.abort('connectionreset');
+      return route.continue();
+    });
+    await noticeContext.route(from+'/api/domain-migration/config',route=>{failedConfig=true;return route.abort();},{times:1});
     await noticeContext.addInitScript(({from,to,entries})=>{
       if(location.origin===from&&!localStorage.getItem('fpchat:device-id'))for(const [key,value] of entries)localStorage.setItem(key,value);
+      if(location.origin===to)Object.defineProperty(navigator,'install',{configurable:true,value:undefined});
       if([from,to].includes(location.origin))Object.defineProperty(navigator,'standalone',{configurable:true,value:true});
       if(location.origin===to&&typeof Notification!=='undefined'){
         Object.defineProperty(Notification,'permission',{configurable:true,get:()=>'denied'});
@@ -294,24 +337,30 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
       const popup=noticePage.getByRole('dialog',{name:'FPChat переезжает!'});
       await popup.waitFor({timeout:30000});
       assert(await popup.locator('[role=timer]').textContent());
-      await popup.getByRole('button',{name:'Установить через резервную копию'}).waitFor();
+      assert.equal(await popup.getByRole('button').count(),2);
+      assert.equal(await popup.locator('[role=timer] b').count(),4);
+      const initial=await popup.locator('[role=timer]').textContent();
+      await noticePage.waitForFunction(value=>document.querySelector('[role=timer]').textContent!==value,initial,{timeout:4000});
       assert(await popup.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await popup.getByRole('button',{name:'Позже'}).click();
       await popup.waitFor({state:'hidden'});
       await noticePage.getByRole('button',{name:'FPChat переезжает — перейти'}).click();
-      await popup.getByRole('button',{name:'Переехать сейчас'}).click();
+      await popup.getByRole('button',{name:'Переезжаем'}).click();
     }
     await noticePage.waitForURL(to+'/',{timeout:45000});
     await noticePage.waitForFunction(()=>window.FPMediaSend170&&window.FPVoice&&!document.getElementById('bootHold152'),null,{timeout:30000});
     assert.equal(await noticePage.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    assert(failedConfig);assert.equal(checked,2);
+    assert.equal(await noticePage.evaluate(id=>JSON.parse(localStorage.getItem('fpchat:room:'+id)).secret,publicId),secret);
+    console.log('PASS automatic config retry and migration after ordinary destination visit, same browser');
     assert.equal(await noticePage.getByRole('dialog',{name:'FPChat переезжает!'}).count(),0);
     const setup2=noticePage.getByRole('dialog',{name:'Настройка FPChat'});
     await setup2.waitFor({timeout:20000});
     assert.equal(await setup2.getByLabel('Новый адрес приложения').inputValue(),to+'/');
-    await setup2.getByRole('button',{name:'Как установить новое приложение'}).waitFor();
+    await setup2.getByRole('button',{name:'Как установить'}).waitFor();
     await setup2.locator('.fp-setup-row195').first().getByText('Запрещено.',{exact:false}).waitFor();
     assert(await setup2.locator('.fp-setup-row195').first().getByRole('button',{name:'Разрешить'}).isHidden());
-    await setup2.getByRole('button',{name:'Готово'}).click();
+    await setup2.getByRole('button',{name:'Позже'}).click();
     await noticePage.reload();await noticePage.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
     assert.equal(await setup2.count(),0,'setup is not repeated after reload');
     assert.deepEqual(noticeErrors,[]);
@@ -323,9 +372,9 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     // An app on destination prevents the handoff even while source is migrating.
     await busyApp.goto(to+'/');await busyApp.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
     await busyTransfer.goto(from+'/domain-migration');
-    await busyTransfer.getByRole('button',{name:'Переехать',exact:true}).waitFor();
+    await busyTransfer.getByRole('button',{name:'Переезжаем',exact:true}).waitFor();
     await busyTransfer.evaluate(entries=>{for(const [key,value] of entries)localStorage.setItem(key,value);},data.entries);
-    await busyTransfer.getByRole('button',{name:'Переехать',exact:true}).click();
+    await busyTransfer.getByRole('button',{name:'Переезжаем',exact:true}).click();
     await busyTransfer.getByText('Закройте другие вкладки FPChat',{exact:false}).waitFor({timeout:20000});
     await busyTransfer.getByRole('link',{name:'Вернуться в FPChat'}).click();
     await busyTransfer.waitForURL(from+'/',{timeout:20000});
@@ -334,17 +383,34 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await held.getByRole('button',{name:'Позже'}).click();
     await busyTransfer.waitForTimeout(1400);
     assert.equal(busyTransfer.url(),from+'/','lock conflict must not loop');
-    await busyContext.close();
     console.log('PASS active destination app blocks import, cancel returns without automatic loop');
+    await busyTransfer.getByRole('button',{name:'FPChat переезжает — перейти'}).click();
+    await held.getByRole('button',{name:'Переезжаем'}).click();
+    await busyTransfer.getByText('Закройте другие вкладки FPChat',{exact:false}).waitFor({timeout:20000});
+    await busyApp.close();
+    await busyTransfer.waitForURL(to+'/',{timeout:20000});
+    await busyTransfer.getByRole('dialog',{name:'Настройка FPChat'}).waitFor({timeout:20000});
+    assert.equal(await busyTransfer.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    await busyContext.close();
+    console.log('PASS migration resumes without another click after the other tab closes');
     // Simulate committed server operations whose responses are lost. A single
     // user action must still complete, with no duplicated room/participant/message.
     const db=new (require('better-sqlite3'))(path.join(tmp,'chat.sqlite'),{readonly:true});
     const counts=()=>Object.fromEntries(['rooms','participants','messages','push_subscriptions','device_push_subscriptions'].map(table=>[table,db.prepare('SELECT count(*) AS n FROM '+table).get().n]));
     const before=counts();
     const retryContext=await browser.newContext({serviceWorkers:'block'});
+    await retryContext.addInitScript(({to})=>{
+      if(location.origin!==to||location.pathname!=='/')return;
+      window.__native195=[];
+      Object.defineProperty(navigator,'install',{configurable:true,value:async(...args)=>{
+        window.__native195.push({args,activated:navigator.userActivation.isActive,origin:location.origin});
+        if(window.__native195.length===1)throw new DOMException('cancelled','AbortError');
+        return {};
+      }});
+    },{to});
     const retryPage=await retryContext.newPage();
     await retryPage.goto(from+'/domain-migration');
-    await retryPage.getByRole('button',{name:'Переехать',exact:true}).waitFor();
+    await retryPage.getByRole('button',{name:'Переезжаем',exact:true}).waitFor();
     await retryPage.evaluate(entries=>{for(const [key,value] of entries)localStorage.setItem(key,value);},data.entries);
     const lost=new Set(),attempts=new Map();
     await retryContext.route('**/api/domain-migration/**',async route=>{
@@ -360,16 +426,25 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await retryContext.route(to+'/api/domain-migration/config',async route=>{
       reachedConfig();await configGate;await route.abort().catch(()=>{});
     },{times:1});
-    await retryPage.getByRole('button',{name:'Переехать',exact:true}).click();
+    await retryPage.getByRole('button',{name:'Переезжаем',exact:true}).click();
     await configReached;
     const reloaded=retryPage.reload({waitUntil:'domcontentloaded'});releaseConfig();await reloaded;
-    await retryPage.getByRole('heading',{name:'Переезд завершён'}).waitFor({timeout:18000});
+    await retryPage.waitForURL(to+'/',{timeout:25000});
     assert.deepEqual([...lost].sort(),['complete','prepare','start','upload']);
     assert([...attempts.values()].every(count=>count===2));
-    await retryPage.getByRole('button',{name:'Открыть FPChat'}).click();
-    await retryPage.waitForURL(to+'/',{timeout:20000});
     await retryPage.waitForFunction(()=>window.__fpBootReady169At,{timeout:20000});
-    await retryPage.getByRole('button',{name:'Готово'}).click();
+    const nativeSetup=retryPage.getByRole('dialog',{name:'Настройка FPChat'});
+    await nativeSetup.waitFor();
+    assert.deepEqual(await retryPage.evaluate(()=>window.__native195),[]);
+    const installNative=nativeSetup.getByRole('button',{name:'Установить',exact:true});
+    await installNative.click();
+    await nativeSetup.getByText('Установка отложена.',{exact:false}).waitFor();
+    assert.equal(await retryPage.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),null);
+    await installNative.click();
+    await nativeSetup.waitFor({state:'hidden'});
+    assert.deepEqual(await retryPage.evaluate(()=>window.__native195),Array(2).fill({args:[],activated:true,origin:to}));
+    assert.equal(await retryPage.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),'1');
+    console.log('PASS feature-detected navigator.install requires a user click, cancels safely and installs the current origin only');
     await retryPage.evaluate(id=>openChat(id),publicId);
     await retryPage.getByText(messageText,{exact:true}).last().waitFor({timeout:20000});
     assert.equal(await retryPage.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
@@ -396,7 +471,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     let interruptedPage=await interrupted.newPage();
     await interruptedPage.goto(from+'/');
     if(process.env.FPCHAT_TEST_FORCE_195!=='1'){
-      await interruptedPage.getByRole('button',{name:'Переехать сейчас'}).click({timeout:25000});
+      await interruptedPage.getByRole('button',{name:'Переезжаем'}).click({timeout:25000});
     }
     const waitAccepted=task=>Promise.race([task.accepted,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('operation not accepted')),25000);timer.unref();})]);
     await waitAccepted(start);
@@ -415,7 +490,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     assert.equal(interruptedPage.url(),to+'/');
     assert.equal(await interruptedPage.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
     assert.equal(await interruptedPage.evaluate(()=>localStorage.getItem('fpchat:migration:flow:v1')),null);
-    await interruptedPage.getByRole('button',{name:'Готово'}).click();
+    await interruptedPage.getByRole('button',{name:'Позже'}).click();
     await interruptedPage.evaluate(id=>openChat(id),publicId);
     await interruptedPage.getByText(messageText,{exact:true}).last().waitFor({timeout:20000});
     const reopened=await interrupted.newPage();await reopened.goto(from+'/');await reopened.waitForURL(to+'/',{timeout:20000});

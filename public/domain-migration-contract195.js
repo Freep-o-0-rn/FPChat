@@ -105,10 +105,59 @@
   // Never silently overwrite a different profile or divergent existing state.
   // Successful retries are exact no-ops. Conflicts are resolved in UI, not by
   // creating new device IDs or relaxing recovery/access checks.
-  function planImport(storage, bundle) {
+  // Opening the app once creates a UUID, a default Guest nickname and preferences.
+  // Only that narrowly defined empty state is eligible for a server check.
+  function emptyGuest(storage) {
+    const id=storage.getItem(IDENTITY);
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id||'') ||
+       !/^Гость-[0-9]{5}$/.test(storage.getItem('fpchat:nick')||''))return null;
+    const defaults={enabled:true,showText:true,hideSender:false,sound:true,notifySystemEvents:true};
+    for(let i=0;i<storage.length;i++){
+      const k=storage.key(i),v=storage.getItem(k);
+      if([IDENTITY,'fpchat:nick','fpchat:app-build','fpchat:pwa-installed','fpchat:notification-prompted',
+        'fpchat:migration:flow:v1','fpchat:migration:freeze:v1','fpchat:storage:legacy-http-scan168'].includes(k))continue;
+      if(k==='fpchat:theme'&&v==='auto'||k===ROOMS&&v==='[]'||[PENDING,'fpchat:room-mute','fpchat:room-names'].includes(k)&&v==='{}')continue;
+      if(k==='fpchat:notif'){
+        try{
+          const settings=JSON.parse(v);
+          if(record(settings)&&Object.keys(settings).length===Object.keys(defaults).length&&
+             Object.entries(defaults).every(([key,value])=>settings[key]===value))continue;
+        }catch{}
+      }
+      if(k===JOURNAL||k==='lastSelectedRoomId'||k?.startsWith('fpchat:'))return null;
+    }
+    return id;
+  }
+  async function importProfile(storage,bundle) {
+    const source=validate(bundle);
+    const guest=emptyGuest(storage);
+    const sourceId=source.get(IDENTITY);
+    if(!guest||!sourceId||guest===sourceId)return applyImport(storage,bundle);
+    // Never upload the incoming identity, room keys or backup. Only the UUID
+    // already created by this origin is checked. Network errors fail closed.
+    for(let attempt=0;;attempt++){
+      if(emptyGuest(storage)!==guest)fail('DESTINATION_IDENTITY_CONFLICT');
+      let response,answer;
+      try{
+        response=await fetch('/api/profile/unused-guest',{method:'POST',redirect:'error',cache:'no-store',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:guest}),signal:AbortSignal.timeout(8000)});
+        if(response.ok)answer=await response.json();
+      }catch{}
+      if(response?.ok&&typeof answer?.unused==='boolean'){
+        if(!answer.unused||emptyGuest(storage)!==guest)fail('DESTINATION_IDENTITY_CONFLICT');
+        break;
+      }
+      if(attempt>=2||(response&&response.status<500&&response.status!==429))fail('GUEST_CHECK_FAILED');
+      await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
+    }
+    // Same exclusive lock, rollback journal and verification as a clean import.
+    return applyImport(storage,bundle,guest);
+  }
+  function planImport(storage, bundle, verifiedGuest=null) {
     const source = validate(bundle);
     const existingId = storage.getItem(IDENTITY);
-    if (existingId !== null && existingId !== source.get(IDENTITY)) fail('DESTINATION_IDENTITY_CONFLICT');
+    const placeholder=!!verifiedGuest&&existingId===verifiedGuest&&emptyGuest(storage)===verifiedGuest;
+    if (!placeholder && existingId !== null && existingId !== source.get(IDENTITY)) fail('DESTINATION_IDENTITY_CONFLICT');
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
       if ((isRoomKey(key || '') || key === PENDING || key === ROOMS) && !source.has(key)) {
@@ -125,7 +174,7 @@
     for (const [key,value] of rows) {
       const old = storage.getItem(key);
       if (old === value) continue;
-      if (old !== null && (isRoomKey(key) || key === PENDING || key === ROOMS || existingId !== null)) {
+      if (old !== null && (isRoomKey(key) || key === PENDING || key === ROOMS || (existingId !== null && !placeholder))) {
         if (!((key === ROOMS && old === '[]') || (key === PENDING && old === '{}'))) fail('DESTINATION_STATE_CONFLICT');
       }
       changes.push({key,old,value});
@@ -157,9 +206,9 @@
     storage.removeItem(JOURNAL);
     return true;
   }
-  function applyImport(storage, bundle) {
+  function applyImport(storage, bundle, verifiedGuest=null) {
     if (storage.getItem(JOURNAL) !== null) fail('UNFINISHED_IMPORT');
-    const changes = planImport(storage, bundle);
+    const changes = planImport(storage, bundle, verifiedGuest);
     if (!changes.length) return 0;
     const journal = JSON.stringify({schema:SCHEMA,changes});
     storage.setItem(JOURNAL,journal);
@@ -194,5 +243,5 @@
     }
     return [...pairs.values()];
   }
-  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport,applyImport,rollback,roomPairs});
+  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,rollback,roomPairs});
 });

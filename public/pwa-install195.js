@@ -13,16 +13,36 @@
     (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const address=()=>location.origin+'/';
   const installAddress=()=>address()+'?install=1';
-  const canPrompt=()=>!!pending&&!requesting;
+  // The optional Web Install API only installs this page's own manifest.
+  // Keep the normal beforeinstallprompt path and never request both in one click.
+  let nativeDisabled=false;
+  const nativeReady=()=>!nativeDisabled&&window.isSecureContext&&window.top===window&&typeof navigator.install==='function';
+  const canPrompt=({migration=false}={})=>!requesting&&(!!pending||migration&&nativeReady());
+  function markInstalled(){
+    nativeDisabled=true;pending=null;
+    try{localStorage.setItem('fpchat:pwa-installed','1');}catch{}
+  }
   function helpText({migration=false}={}){
-    if(canPrompt())return 'Установите FPChat с адреса '+address()+'.';
+    if(canPrompt({migration}))return 'Установите FPChat с адреса '+address()+'.';
     if(standalone()&&!migration)return 'FPChat открыт в режиме установленного приложения.';
     const installUrl=migration?installAddress():address();
     if(ios())return 'Откройте '+installUrl+' в Safari → «Поделиться» → «На экран Домой».';
     return 'Откройте '+installUrl+' в браузере и выберите «Установить приложение» или «Добавить на главный экран» в его меню.';
   }
-  async function requestInstall(){
+  async function requestInstall({migration=false}={}){
     if(requesting)return 'busy';
+    if(!pending&&migration&&nativeReady()){
+      requesting=true;
+      try{
+        await navigator.install();
+        markInstalled();
+        return 'installed';
+      }catch(error){
+        if(error?.name==='AbortError')return 'dismissed';
+        nativeDisabled=true;
+        return 'error';
+      }finally{requesting=false;notify();}
+    }
     if(!pending)return standalone()?'standalone':'manual';
     const prompt=pending;requesting=true;
     try{
@@ -37,11 +57,7 @@
     if(typeof event.prompt!=='function'||!event.userChoice)return;
     event.preventDefault();pending=event;notify();
   });
-  window.addEventListener('appinstalled',()=>{
-    pending=null;
-    try{localStorage.setItem('fpchat:pwa-installed','1');}catch{}
-    notify();
-  });
+  window.addEventListener('appinstalled',()=>{markInstalled();notify();});
   function hasLocalProfile(){
     // Never offer to reset an existing profile, even if its stored data is invalid.
     try{
@@ -80,12 +96,13 @@
       if(navigator.serviceWorker)void navigator.serviceWorker.register('/sw.js').catch(()=>{});
       const install=document.createElement('button');install.type='button';install.className='fp-pwa-first-primary195';
       const info=document.createElement('p');info.className='boot-text';info.setAttribute('role','status');
-      const refresh=()=>{install.textContent=canPrompt()?'Установить FPChat':'Как установить FPChat';info.textContent=helpText({migration:true});};
+      const refresh=()=>{install.textContent=canPrompt({migration:true})?'Установить FPChat':'Как установить FPChat';info.textContent=helpText({migration:true});};
       install.onclick=async()=>{
         install.disabled=true;
-        const result=await requestInstall();
+        const result=await requestInstall({migration:true});
         refresh();install.disabled=false;
-        if(result==='accepted')info.textContent='Запрос на установку принят. Откройте новый ярлык и восстановите профиль, если потребуется.';
+        if(result==='installed'){install.hidden=true;info.textContent='Откройте новый ярлык и проверьте свои чаты.';}
+        else if(result==='accepted')info.textContent='Запрос на установку принят. Откройте новый ярлык и восстановите профиль, если потребуется.';
         else if(result==='dismissed')info.textContent='Установка отложена. Можно повторить позже.';
       };
       window.addEventListener(EVENT,refresh);cleanup=()=>window.removeEventListener(EVENT,refresh);refresh();card.append(install,info);

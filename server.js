@@ -50,15 +50,18 @@ const UPLOAD_DIR = process.env.FPCHAT_UPLOAD_DIR || path.join(__dirname, 'data',
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 110 * 1024 * 1024 } });
 const app = express();
-const { configuration: domainMigrationConfig195, installDomainMigration195 } = require('./src/domain-migration195');
+const { configuration: domainMigrationConfig195, installDomainMigration195, installGuestCheck } = require('./src/domain-migration195');
 const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
 const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
 app.use(express.json({ limit: '128kb' }));
 app.use('/api/push',pushOrigin195.middleware);
+// Empty guest verification is shared with encrypted file recovery when no
+// migration campaign is active. No guest storage, access grants or server writes.
+installGuestCheck(app,db);
 // Offline-capable profile format is independent of campaign availability.
 app.get(['/profile-transfer','/profile-backup195.html'],(req,res)=>{
   res.set({'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
-    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
   res.sendFile(path.join(__dirname,'public','profile-backup195.html'),{cacheControl:false});
 });
 app.use(express.static(path.join(__dirname, 'public')));

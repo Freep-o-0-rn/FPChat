@@ -1,4 +1,4 @@
-/* Build 195: isolated experimental same-tab handoff. Never load app.js here.
+/* Build 195: isolated same-tab handoff. Never load app.js here.
  * The destination owns an ephemeral nonextractable CryptoKey in IndexedDB.
  * Flow/ticket fragment is stripped before network requests; keys never enter URLs. */
 (() => {
@@ -10,7 +10,7 @@
   const title=document.getElementById('migrationTitle'),status=document.getElementById('migrationStatus');
   const primary=document.getElementById('migrationPrimary'),back=document.getElementById('migrationBack');
   const TOKEN=/^[A-Za-z0-9_-]{43}$/;
-  let config=null,busy=false,dbPromise,locked=false,retryAction=null;
+  let config=null,busy=false,dbPromise,locked=false,retryAction=null,retryTimer=null,lockAttempts=0;
   const FRAGMENT='fpchat:migration:fragment:v1';
   const initialHash=location.hash.slice(1);
   if(initialHash){
@@ -24,7 +24,17 @@
   const clear=()=>L.clearTransfer();
   const setStatus=(message,heading='Перенос данных')=>{title.textContent=heading;status.textContent=message;};
   const button=(label,action)=>{primary.hidden=false;primary.textContent=label;primary.onclick=()=>run(action);};
-  function setBack(url='/'){back.href=url;back.hidden=false;back.onclick=forgetFragment;}
+  function setBack(url='/'){
+    back.href=url;back.hidden=false;
+    back.onclick=event=>{
+      clearTimeout(retryTimer);forgetFragment();
+      // A hash-only navigation would never rerun the cancel handler.
+      const target=new URL(url,location.href);
+      if(target.origin===location.origin&&target.pathname===location.pathname&&target.hash.startsWith('#cancel.')){
+        event.preventDefault();void run(()=>cancel(target.hash.slice(8)));
+      }
+    };
+  }
   const jump=(origin,parts)=>{forgetFragment();location.replace(origin+'/domain-migration#'+parts.join('.'));};
   function randomToken(){
     return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -85,7 +95,7 @@
   function ensureBinding(data,session){
     if(!equalBinding(data?.binding,bind(session)))throw Error('INVALID_BINDING');
   }
-  async function start(auto=false){
+  async function start(auto=true){
     if(config.role!=='from'||!config.enabled)throw Error('MIGRATION_DISABLED');
     sessionStorage.removeItem(hold(config.campaign));
     C.capture(localStorage); // Validate without modifying source or asking the relay for capacity.
@@ -159,7 +169,7 @@
       // Membership is always enforced by existing chat APIs; no new participant
       // or recovery bypass is created by migration.
       if(localStorage.getItem(C.JOURNAL)!==null)C.rollback(localStorage);
-      C.applyImport(localStorage,bundle);
+      await C.importProfile(localStorage,bundle);
       // Existing values must be readable before acknowledging the relay.
       if(C.planImport(localStorage,bundle).length)throw Error('IMPORT_VERIFICATION_FAILED');
       // Persistent, origin-local setup receipt: never import browser permission decisions.
@@ -176,11 +186,7 @@
     // The receipt is valid even if cleanup of the browser's ephemeral key fails.
     try{await keyRecord(flow,'delete');}catch{}
     clear();L.thaw(flow);
-    if(session.auto){
-      return jump(config.from,['confirm',flow]);
-    }
-    setStatus('Ваши локальные данные сохранены. На новом адресе можно восстановить необходимые разрешения.','Переезд завершён');
-    button('Открыть FPChat',()=>jump(config.from,['confirm',flow]));
+    return jump(config.from,['confirm',flow]);
   }
   async function confirm(flow){
     if(config.role!=='from')throw Error('INVALID_SOURCE');
@@ -204,8 +210,10 @@
     location.replace(config.from+'/');
   }
   function errorText(error){
+    if(error?.message==='GUEST_CHECK_FAILED')return 'Не удалось проверить пустой профиль. Проверьте подключение. Перенос можно продолжить.';
     if(['DESTINATION_IDENTITY_CONFLICT','DESTINATION_STATE_CONFLICT'].includes(error?.message))
-      return 'На новом адресе уже есть данные другого или изменённого профиля. Перенос остановлен, существующие данные не перезаписаны.';
+      return 'На новом адресе есть сохранённые данные FPChat. Мы сохранили оба профиля. Продолжите в другом профиле браузера или вернитесь в чат.';
+    if(error?.message==='PROFILE_BUSY'&&!navigator.locks)return 'Этот браузер не поддерживает безопасную блокировку профиля. Откройте FPChat в обновлённом браузере.';
     if(['PROFILE_BUSY','OTHER_TRANSFER_ACTIVE'].includes(error?.message))return 'Закройте другие вкладки FPChat и установленное приложение, затем повторите перенос.';
     if(error?.message==='FLOW_EXPIRED')return 'Срок операции истёк. Начните перенос заново со старого адреса.';
     if(error?.message==='NO_LOCAL_TRANSFER')return 'Браузер открыл перенос в другой вкладке или отдельном приложении. Вернитесь в старое приложение, сохраните зашифрованную копию и восстановите её в новом либо повторите перенос в том же браузере.';
@@ -214,10 +222,16 @@
   }
   async function run(action){
     if(busy)return;
-    retryAction=null;busy=true;primary.hidden=true;back.hidden=true;
+    clearTimeout(retryTimer);retryTimer=null;retryAction=null;busy=true;primary.hidden=true;back.hidden=true;
+    document.getElementById('migrationBackup').hidden=true;
     setStatus('Безопасно переносим данные. Не закрывайте эту вкладку…');
     try{await action();forgetFragment();}catch(error){
       setStatus(errorText(error),'Перенос приостановлен');
+      document.getElementById('migrationBackup').hidden=config?.role!=='from';
+      if(error?.message==='PROFILE_BUSY'&&navigator.locks&&lockAttempts++<30){
+        setStatus('Закройте другие вкладки FPChat на этом устройстве. Переезд продолжится автоматически.','Ожидаем закрытия вкладок');
+        retryTimer=setTimeout(()=>void run(boot),2000);
+      }
       const saved=read();
       const requested=TOKEN.test(fragment[1]||'')?fragment[1]:null;
       if(locked&&requested&&saved?.flow&&saved.flow!==requested){
@@ -225,7 +239,7 @@
         setBack(config?.role==='to'?config.from+'/domain-migration#cancel.'+requested:'/');
         return;
       }
-      const transient=['TypeError','TimeoutError','AbortError','SyntaxError'].includes(error?.name)||['TRANSFER_REQUEST_FAILED','RELAY_BUSY','MIGRATION_FAILED'].includes(error?.message);
+      const transient=['TypeError','TimeoutError','AbortError','SyntaxError'].includes(error?.name)||['TRANSFER_REQUEST_FAILED','RELAY_BUSY','MIGRATION_FAILED','GUEST_CHECK_FAILED'].includes(error?.message);
       if(transient){
         // Keep the current nonce/phase. Do not discard an uploaded envelope
         // just because the connection is temporarily unavailable.
@@ -238,7 +252,7 @@
         return;
       }
       if(!locked){
-        if(config?.role==='from'){sessionStorage.setItem(hold(config.campaign),'1');sessionStorage.removeItem(LAUNCH);}
+        if(config?.role==='from'&&!retryTimer){sessionStorage.setItem(hold(config.campaign),'1');sessionStorage.removeItem(LAUNCH);}
         const flow=fragment[1];
         setBack(config?.role==='to'&&TOKEN.test(flow||'')?config.from+'/domain-migration#cancel.'+flow:'/');
         button('Повторить',boot);return;
@@ -269,7 +283,7 @@
     const [phase,flow,token,mode]=fragment;
     if(phase==='retry'&&fragment.length===1&&config.role==='from'&&config.enabled){
       setStatus('Прежние данные не удалены. Повторный перенос проверит совместимость профилей.','Повторить перенос');
-      button('Переехать',async()=>{const saved=read();if(saved?.sourceToken)try{await call('abort',{flow:saved.flow,sourceToken:saved.sourceToken});}catch{}L.thaw(saved?.flow);clear();await start();});
+      button('Переезжаем',async()=>{const saved=read();if(saved?.sourceToken)try{await call('abort',{flow:saved.flow,sourceToken:saved.sourceToken});}catch{}L.thaw(saved?.flow);clear();await start();});
       setBack(config.from+'/');return;
     }
     if(phase){
@@ -296,8 +310,9 @@
       return start(true);
     }
     setStatus('Чаты, ключи доступа и настройки будут перенесены на '+new URL(config.to).hostname+'. Исходные данные останутся на старом сайте.','FPChat переезжает');
-    button('Переехать',start);setBack(config.from+'/');
+    button('Переезжаем',start);setBack(config.from+'/');
   }
+  window.addEventListener('pagehide',()=>clearTimeout(retryTimer));
   window.addEventListener('online',()=>{if(!busy&&retryAction)void run(retryAction);});
   run(boot);
 })();
