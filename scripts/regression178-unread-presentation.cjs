@@ -78,7 +78,10 @@ assert(server.includes("markDelivered: db.prepare(`UPDATE messages SET status=CA
 assert(server.includes("status: 'delivered'"),'server delivered broadcast missing');
 
 // Push is presentation-only: notification send/service worker never marks DB/client message read.
-const pushFn=exactFn(server,'sendPushForMessage');
+const pushWrapper=exactFn(server,'sendPushForMessage');
+assert(pushWrapper.includes('fpNotification181.sendRoomMessage(input)'),'room push bypasses NotificationService181');
+const notifications=fs.readFileSync(path.join(root,'src/notification-service181.js'),'utf8');
+const pushFn=exactFn(notifications,'sendRoomMessage');
 assert(pushFn.includes('webpush.sendNotification'),'push sender missing');
 assert(!pushFn.includes('markReadBulk')&&!pushFn.includes("status: 'read'")&&!pushFn.includes('markMessageReceived'),'push sender mutates message read/delivery state');
 assert(sw.includes("self.addEventListener('push'"),'service-worker push handler missing');

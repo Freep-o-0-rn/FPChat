@@ -13,14 +13,15 @@ const updater=read('update.bat');
 const start=read('start_chat.bat');
 
 assert.equal(version.version,'1.0.0');
-assert.equal(version.build,'178.28.1','server/client version metadata is not Build 178.28.1');
-assert(settings.includes("const BUILD = '178.28.1';"),'settings fallback build is stale');
-assert(bridge.includes("const BUILD_LABEL = 'Build 178.28.1';"),'presentation bridge build label is stale');
-assert(bridge.includes("'?v=178.28.1'"),'presentation bridge fallback cache suffix is stale');
+assert.match(version.build,/^\d+(?:\.\d+)*$/,'invalid build metadata');
+assert(Number(version.build.split('.')[0])>=178,'unexpected older build');
+assert(settings.includes(`const BUILD = '${version.build}';`),'settings fallback build is stale');
+assert(bridge.includes(`const BUILD_LABEL = 'Build ${version.build}';`),'presentation bridge build label is stale');
+assert(bridge.includes(`'?v=${version.build}'`),'presentation bridge fallback cache suffix is stale');
 assert(bridge.includes('/^Build\\s+\\d+(?:\\.\\d+)*$/i'),'build label matcher does not support multi-part dotted build numbers');
 assert(bridge.includes('/Build\\s+\\d+(?:\\.\\d+)*/i'),'about label matcher does not support multi-part dotted build numbers');
 
-assert(updater.includes('set "EXPECTED_BUILD=178.28"'),'updater expected build is stale');
+assert(updater.includes(`set "EXPECTED_BUILD=${version.build}"`),'updater expected build is stale');
 assert(updater.includes('Source build verified: %SOURCE_BUILD%'),'updater does not verify source version');
 assert(updater.includes('ConvertFrom-Json).build'),'updater source build check does not read version.json');
 const verify=updater.indexOf('Source build verified: %SOURCE_BUILD%');
@@ -37,10 +38,12 @@ assert(updater.includes('if exist "%DST%\\data\\"'),'data backup path missing');
 assert(updater.includes('if exist "%DST%\\.env"'),'env backup path missing');
 assert(updater.includes('if "%SERVER_WAS_RUNNING%"=="1" ('),'updater restart condition changed');
 
-assert(start.includes('if not exist node_modules ('),'launcher dependency fallback missing');
-assert(start.includes('call npm start'),'launcher no longer starts through package script');
+const helper=read('scripts/start-fpchat180.ps1');
+assert(start.includes('scripts\\start-fpchat180.ps1'),'launcher helper missing');
+assert(helper.includes('if (-not (Test-Path -LiteralPath $nodeModules -PathType Container))')&&helper.includes('& npm.cmd ci --omit=dev --no-audit --no-fund'),'launcher dependency fallback missing');
+assert(helper.includes('& node.exe $serverJs')&&!helper.includes('npm.cmd start'),'launcher must start the exact server process');
 
-console.log('PASS Build 178.28.1 metadata is consistent across version/settings/presentation bridge');
+console.log('PASS current build metadata is consistent across version/settings/presentation bridge');
 console.log('PASS updater rejects a wrong source build before stopping or changing the live server');
 console.log('PASS updater still stages npm ci and preserves data/.env with backup-before-apply');
 console.log('PASS existing launcher/restart behavior remains intact');

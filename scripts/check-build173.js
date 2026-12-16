@@ -86,7 +86,7 @@ for (const [name, source] of [
 assert(voiceSource.includes("window.FPDOM173.on('message', 'mounted'"), 'voice message decoration must use message mount events');
 assert(voiceSource.includes("setInterval(() => handleRoomChange173(), 500);"), 'voice must retain the 500 ms room watcher only as compatibility fallback');
 assert(contextSource.includes('if (window.FPLayer173 && window.FPDOM173?.on)'), 'message context must defer viewer swipe ownership to the gallery');
-assert(gallerySource.includes("manager.currentLayer(event, event.target) !== 'viewer'"), 'gallery gesture must be approved by gesture owner');
+assert(gallerySource.includes("arbiter.currentLayer(event, event.target) !== 'viewer'"), 'gallery gesture must be approved by gesture owner');
 assert(swipeSource.includes("window.FPLayer173?.topLayer"), 'navigation swipe hot path must read explicit viewer layer state');
 
 assert(!fs.existsSync(path.join(root, 'public/gesture-manager173.js')), 'do not create a second independent GestureManager in Build 173');

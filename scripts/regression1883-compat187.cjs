@@ -14,8 +14,11 @@ function fnv1a(text) {
   return hash.toString(16).padStart(8, '0');
 }
 
-const stable187 = Object.freeze({
-  'public/gesture-manager135.js': '9f734783',
+// Keep unchanged 187 owners frozen. Accepted departures: gesture arbitration
+// in 190–192, scheduled text/media in 193, interactive list and location hooks
+// in appendMessage and message-context in 189–194. Bound hook counts below.
+const baseline = Object.freeze({
+  'public/gesture-manager135.js': 'b8e4c028',
   'public/layer-manager173.js': '4924241b',
   'public/network171.js': '0ec10078',
   'public/message-store172.js': '19496bd3',
@@ -24,12 +27,12 @@ const stable187 = Object.freeze({
   'public/room-context170.js': 'dc664849',
   'public/work174.js': '37b1ab50',
   'public/send-manager177.js': 'b69a873e',
-  'public/text-send170.js': 'd78b9bc2',
-  'public/media-send170.js': '818bab06'
+  'public/text-send170.js': '2aec87c9',
+  'public/media-send170.js': '0eed1ad7'
 });
 
-for (const [file, expected] of Object.entries(stable187)) {
-  assert.equal(fnv1a(read(file)), expected, `${file} changed from stable Build 187 while implementing reactions`);
+for (const [file, expected] of Object.entries(baseline)) {
+  assert.equal(fnv1a(read(file)), expected, `${file} changed from the reviewed compatibility baseline`);
 }
 
 const app = read('public/app.js');
@@ -42,8 +45,8 @@ const normalizedAppend = append
   .replace('  window.FPReactionRenderer188?.mount?.(w,state.roomId,m);\n', '');
 assert.equal(
   fnv1a(normalizedAppend),
-  '7fce4d92',
-  'Build 188 changed stable Build 187 appendMessage behavior beyond the reaction swipe guard/render hook'
+  '2a047d69',
+  'appendMessage changed beyond the reviewed 194 hooks'
 );
 assert.equal((append.match(/FPReactionRenderer188\?\.mount/g) || []).length, 1, 'appendMessage must contain exactly one reaction render hook');
 assert.equal((append.match(/fp-reaction-pill188/g) || []).length, 1, 'appendMessage must contain exactly one reaction swipe guard');
@@ -63,8 +66,8 @@ const normalizedContext = context
   .replace(contextHook, '');
 assert.equal(
   fnv1a(normalizedContext),
-  '222b4e49',
-  'Build 188 changed stable Build 187 message-context beyond additive reaction guards/decorator hook'
+  'a240e05f',
+  'message-context changed beyond the reviewed 194 hooks'
 );
 assert.equal((context.match(/fp-reaction-pill188/g) || []).length, 2, 'message-context must contain exactly two reaction target guards');
 assert.equal((context.match(/FPReactionInteractionManager188\?\.decorateContext/g) || []).length, 1, 'message-context must contain exactly one reaction decorator hook');
@@ -97,4 +100,4 @@ assert.equal(
 );
 assert.equal((usernameSearch.match(/window\.FPUsernameSearch143 = Object\.freeze/g) || []).length, 1, 'username-search must expose exactly one additive profile opener');
 
-console.log('Build 188.3 compatibility guard vs stable 187: PASS');
+console.log('Build 188.3 compatibility guard for 187–194: PASS');

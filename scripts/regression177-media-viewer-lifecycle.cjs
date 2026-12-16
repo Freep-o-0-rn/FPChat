@@ -67,7 +67,7 @@ assert(manager.includes('closeViewer(viewer, closeWorker)'), 'viewer close deleg
 assert(manager.includes('currentViewer()'), 'viewer current identity query missing');
 assert(manager.includes('isViewerActive(viewer)'), 'viewer active identity query missing');
 const viewerStart = manager.indexOf('  openViewer(viewer, openWorker) {');
-const viewerEnd = manager.indexOf('\n  current() {', viewerStart);
+const viewerEnd = manager.indexOf('\n  async libraryPage(', viewerStart);
 assert(viewerStart >= 0 && viewerEnd > viewerStart, 'viewer delegation boundary missing');
 const viewerBoundary = manager.slice(viewerStart, viewerEnd);
 for (const forbidden of [
@@ -89,13 +89,19 @@ assert(!functionSource(context, 'closeViewerBackToContext').includes('mediaViewe
 // observations to mountSlot/loadAsset, covered by regression186-loading-browser
 // and the unchanged photo-zoom suite. Transport/cache order and cleanup are
 // unchanged; Build 192.5 gates the legacy open entry for photos/videos until the shared gallery is ready.
+// 191–192.5 added the library and retained mounted slots. Library I/O is
+// a separate method after the viewer's cleanup boundary.
+assert(viewerBoundary.includes('this.#releaseViewerCleanup(target)'));
+assert(functionSource(gallery,'mountSlot').includes('container.dataset.publicId===publicId&&container.firstChild'));
+assert(functionSource(gallery,'navigateGallery').includes('await extend191(v,direction);if(!live191(v)'));
+assert(functionSource(gallery,'navigateGallery').includes('currentOverlay() !== overlay'));
 const FROZEN = Object.freeze({
   gallery: {
-    mountSlot: '28317ae624b001d9',
+    mountSlot: '88ef54a53a706b79',
     loadAsset: '5d4db0f6e8f07849',
     dropAsset: '73c987110d973502',
     pruneAssetCache: 'd22f05b91e20c181',
-    navigateGallery: '4c04706e7e9c706f'
+    navigateGallery: '3b9d41d94d5547ec'
   },
   context: {
     downloadBlob: '1cb886538cd0d077',

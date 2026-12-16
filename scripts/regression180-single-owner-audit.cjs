@@ -96,7 +96,9 @@ const fetchAssignmentFiles=Object.entries(publicSources)
   .filter(([,source])=>/window\.fetch\s*=/.test(source))
   .map(([name])=>name)
   .sort();
-assert.deepEqual(fetchAssignmentFiles,legacyFiles,'unregistered legacy window.fetch assignment exists');
+// room-lifecycle now uses explicit Network171 admission; its registration is
+// retained for old cached clients. All remaining direct assignments must be registered.
+assert.deepEqual(fetchAssignmentFiles,legacyFiles.filter(name=>name!=='room-lifecycle.js'),'unexpected/unregistered legacy window.fetch assignment');
 assert.equal(occurrences(network,"Object.defineProperty(xhrProto, 'open', {"),1,'XHR open owner accessor count changed');
 assert.equal(occurrences(network,"Object.defineProperty(xhrProto, 'send', {"),1,'XHR send owner accessor count changed');
 const xhrAssignmentFiles=Object.entries(publicSources)
@@ -178,9 +180,9 @@ assert.equal(occurrences(app,'window.FPScroll173=scrollCoordinator;'),1,'FPScrol
 assert(app.includes("if(behavior==='smooth')box.scrollTo({top:next,behavior:'smooth'});else box.scrollTop=next;"),'FPScroll173 central executor changed');
 const removal=exactFn(actions,'keepViewportWhileRemoving');
 assert(!/box\.scrollTop\s*=/.test(removal),'message removal reintroduced direct message scroll writer');
-assert(viewport.includes('if (window.FPScroll173?.requestBottom) {\n          window.FPScroll173.requestBottom(box);\n          return;'),'viewport does not prefer FPScroll173 before fallback');
+assert(viewport.includes('if (window.FPScroll173?.requestBottom) {')&&viewport.includes("if(window.FPScroll173.positionState?.interacting()||window.FPScroll173.positionState?.mode()==='READ_HISTORY')return;")&&viewport.includes('window.FPScroll173.requestBottom(box);'),'viewport must respect the active scroll owner and reading intent');
 assert(viewport.includes("if (typeof scrollCoordinator !== 'undefined' && scrollCoordinator?.requestBottom) {\n          scrollCoordinator.requestBottom(box);\n          return;"),'legacy scroll coordinator fallback guard changed');
-assert.equal(occurrences(viewport,'box.scrollTop = box.scrollHeight;'),1,'known failed-owner message-scroll fallback count changed');
+assert.equal(occurrences(viewport,'box.scrollTop = box.scrollHeight;'),0,'viewport reintroduced a competing message-scroll writer');
 
 // Viewport numeric property writers.
 for(const variable of ['--fpchat-visible-height','--fpchat-viewport-correction-y']){
@@ -209,7 +211,8 @@ for(const name of [
 }
 
 // Block authority + timers are separated by responsibility.
-assert.equal(occurrences(server,"const fpUserBlocks165 = require('./src/user-blocks165').createUserBlocks165(db);"),1,'canonical block owner instance duplicated');
+assert.equal(occurrences(server,"const fpUserBlocks165 = createUserBlocks165(db, { presenceProjector: fpPresencePrivacy187.project });"),1,'canonical block owner instance duplicated');
+assert.equal((server.match(/\bcreateUserBlocks165\s*\(/g)||[]).length,1,'block authority must be constructed once');
 assert.equal(occurrences(blocks,'const watcher = setInterval(() => {'),1,'server block watcher count changed');
 assert(blocks.includes('}, 1000);'),'server block watcher cadence changed');
 assert.equal(count(clientBlocks,/setInterval\s*\(/g),2,'client block compatibility/status timer inventory changed');

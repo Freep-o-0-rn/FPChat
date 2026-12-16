@@ -124,6 +124,12 @@ run(async ({browser,origin,errors})=>{
   await page.locator('#messages .bubble-wrap.mine .message-text').first().click({button:'right'});
   await page.locator('[data-fp-message-action="edit"]').click();
   await page.waitForSelector('#editComposerBar');
+  // beginEdit moves the caret on the next animation frame. Do not race its
+  // selection update with Playwright selecting all text to clear the field.
+  await page.waitForFunction(()=>{
+    const input=document.getElementById('msgInput');
+    return input&&document.activeElement===input&&input.selectionStart===input.value.length&&input.selectionEnd===input.value.length;
+  });
 
   const editState=await page.evaluate(()=>({
     text:document.getElementById('msgInput')?.value||'',

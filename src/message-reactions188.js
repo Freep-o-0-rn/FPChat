@@ -140,7 +140,7 @@ function createMessageReactions188({
         reaction_id,
         MAX(reaction_count) AS count,
         MIN(first_seen_at) AS group_first_seen,
-        MAX(CASE WHEN participant_id=? THEN 1 ELSE 0 END) AS mine,
+        MAX(CASE WHEN participant_id=? THEN id ELSE NULL END) AS my_id,
         MAX(CASE WHEN participant_id=? THEN created_at ELSE NULL END) AS my_created_at,
         MAX(CASE WHEN reaction_count<=2 AND preview_rank=1 THEN participant_id ELSE NULL END) AS preview_1,
         MAX(CASE WHEN reaction_count<=2 AND preview_rank=1 THEN display_name ELSE NULL END) AS preview_1_name,
@@ -155,7 +155,8 @@ function createMessageReactions188({
       groups.reaction_id,
       groups.count,
       groups.group_first_seen,
-      groups.mine,
+      groups.my_id,
+      (groups.my_id IS NOT NULL) AS mine,
       groups.my_created_at,
       groups.preview_1,
       groups.preview_1_name,
@@ -469,17 +470,15 @@ function createMessageReactions188({
       if (mine) {
         item.myReactions.push({
           ...catalogDto(reactionId),
-          createdAt: iso(row.my_created_at)
+          order: row.my_id, createdAt: iso(row.my_created_at)
         });
       }
     }
 
     for (const item of byMessage.values()) {
-      item.myReactions.sort((a, b) => {
-        const left = Date.parse(a.createdAt || '') || 0;
-        const right = Date.parse(b.createdAt || '') || 0;
-        return left - right || String(a.reactionId).localeCompare(String(b.reactionId));
-      });
+      // Same insertion order as listOwnReactions, including equal timestamps.
+      item.myReactions.sort((a,b)=>a.order-b.order);
+      for(const reaction of item.myReactions)delete reaction.order;
     }
 
     return ids.map((id) => byMessage.get(id)).filter(Boolean);

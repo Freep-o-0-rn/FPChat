@@ -119,10 +119,12 @@ service.mutate({ roomId: 1, messageId: 11, participantId: 3, reactionId: 'joy', 
 service.mutate({ roomId: 1, messageId: 12, participantId: 1, reactionId: 'thumb_up', operation: 'add' });
 service.mutate({ roomId: 1, messageId: 12, participantId: 1, reactionId: 'thumb_up', operation: 'remove' });
 
+db.prepare('UPDATE message_reactions SET created_at=? WHERE message_id=10').run('2026-12-16 10:00:00');
 const summaries = service.summariesForMessages(1, [10, 11, 12], 1);
 assert.deepEqual(summaries.map((item) => item.messageId), [10, 11, 12], 'bulk summary omitted revision-only message');
 
 const ten = summaries.find((item) => item.messageId === 10);
+assert.deepEqual(ten.myReactions, service.summary(1,10,1).myReactions,'bulk and single reactions must agree when timestamps tie');
 assert.equal(ten.reactions[0].reactionId, 'heart');
 assert.equal(ten.reactions[0].count, 2);
 assert.equal(ten.reactions[0].mine, true);
