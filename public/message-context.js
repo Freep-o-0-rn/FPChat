@@ -212,6 +212,8 @@
     clone.classList.add('message-context-copy');
     clone.querySelector('.swipe-reply-icon')?.remove();
     clone.querySelectorAll('.fp-checklist189 input,.fp-checklist189 button,.fp-checklist189 select,.fp-checklist-edit-toggle189').forEach(control=>{control.disabled=true;});
+    clone.querySelectorAll('.fp-location194 iframe').forEach(frame=>frame.remove());
+    clone.querySelectorAll('.fp-location194 button').forEach(control=>{control.disabled=true;});
     clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
     clone.querySelectorAll('.media-tile').forEach((tile) => {
       tile.tabIndex = -1;
@@ -721,7 +723,7 @@
   }
 
   document.addEventListener('contextmenu', (event) => {
-    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189')) return;
+    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194')) return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;
     event.preventDefault();
@@ -731,7 +733,7 @@
 
   document.addEventListener('touchstart', (event) => {
     if (contextState || event.touches?.length !== 1) return;
-    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189')) return;
+    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194')) return;
     if(window.FPGesture135&&FPGesture135.currentLayer(event,event.target)!=='chat')return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;

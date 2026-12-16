@@ -81,7 +81,7 @@
     const mine = clone.classList.contains('mine');
     const isMedia = Boolean(clone.querySelector('.media-grid'));
     const hasText = Boolean(clone.querySelector('.message-text'));
-    return { root, clone, menu, messageId, mine, isText: hasText && !isMedia && clone.dataset.messageType!=='checklist' };
+    return { root, clone, menu, messageId, mine, isText: hasText && !isMedia && (clone.dataset.messageType||'text')==='text' };
   }
 
   function actionButton(icon, label, name, handler, danger = false) {
@@ -386,7 +386,7 @@
     const roomId = String(state?.roomId || '');
     if (!id || !roomId) return;
     const el = typeof findMessageElement === 'function' ? findMessageElement(id) : null;
-    if (!el?.classList.contains('mine') || el.querySelector('.media-grid') || el.dataset.messageType==='checklist') return;
+    if (!el?.classList.contains('mine') || el.querySelector('.media-grid') || (el.dataset.messageType||'text')!=='text') return;
     const cached = messageCache?.get?.(id);
     const originalText = String(cached?.text ?? el.querySelector('.message-text')?.textContent ?? '').trim();
     if (!originalText) return;

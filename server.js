@@ -1348,6 +1348,10 @@ require('./src/message-checklists189').installChecklists189({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, sendToRoomParticipants,
   broadcastRoomMessage, broadcastUnreadState, messageToDto, sendPushForMessage
 });
+require('./src/message-locations194').installLocations194({
+  app,db,q,isRoomOpen,userBlocks:fpUserBlocks165,sendToRoomParticipants,
+  broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage
+});
 require('./src/media-library191').installMediaLibrary191({app,db,q});
 installMessagePinsServer({
   app,

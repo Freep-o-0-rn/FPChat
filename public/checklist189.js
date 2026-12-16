@@ -294,6 +294,7 @@
     let ctx;try{ctx=context(roomId);}catch{return;}
     modal(ctx,'Вложения',(panel,err,close)=>{
       panel.append(button('Фото и файлы',()=>{close();input.click();}),button(creationDraft?'Продолжить список':'Список',()=>{close();create(roomId);}));
+      if(window.FPLocation194)panel.append(button('Геолокация',()=>{close();window.FPLocation194.create(roomId);}));
     });
   }
   function editItem(rec,item,text){

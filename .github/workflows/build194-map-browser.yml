@@ -1,0 +1,80 @@
+name: Build 194 Live Map Browser
+on:
+  push:
+    branches: ['feature/location-194']
+    paths: ['.github/workflows/build194-map-browser.yml', 'public/location-map194.html', 'public/location-map194.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - name: Browser
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -n "$chrome" ]; then
+            echo "BROWSER_EXECUTABLE_PATH=$chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Real OpenFreeMap tiles and sandboxed map
+        run: |
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const http=require('node:http');
+          const fs=require('node:fs');
+          const {chromium}=require('playwright');
+          (async()=>{
+            const shell=`<!doctype html><html><body><script>window.events=[]; window.addEventListener('message',e=>{if(e.source===document.querySelector('iframe')?.contentWindow&&e.origin==='null'&&e.data?.scope==='fp-location-map194')window.events.push(e.data);});</script><iframe title="map" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:360px;height:480px" src="/location-map194.html"></iframe></body></html>`;
+            const server=http.createServer((req,res)=>{
+              if(req.url==='/'){res.setHeader('Content-Type','text/html');return res.end(shell);}
+              const paths={'/location-map194.html':'text/html','/location-map194.js':'application/javascript'};
+              if(!paths[req.url]){res.statusCode=404;return res.end();}
+              res.setHeader('Content-Type',paths[req.url]);res.end(fs.readFileSync('public'+req.url));
+            });
+            await new Promise(r=>server.listen(0,'127.0.0.1',r));
+            let browser;
+            try{
+              browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+              for(const dark of [false,true]){
+                const page=await browser.newPage({viewport:{width:390,height:844}});
+                const diagnostics=[],responses=[],requests=[];
+                page.on('request',r=>{if(r.url().includes('openfreemap.org'))requests.push(r.url());});
+                page.on('worker',w=>diagnostics.push('worker '+w.url()));
+                await page.addInitScript(()=>{const OriginalWorker=window.Worker; if(!OriginalWorker)return; window.Worker=class extends OriginalWorker{constructor(...args){super(...args);this.addEventListener('error',e=>console.error('map worker error',e.message));this.addEventListener('messageerror',()=>console.error('map worker messageerror'));}};});
+                page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')diagnostics.push(m.text());});
+                page.on('pageerror',e=>diagnostics.push(e.message));
+                page.on('requestfailed',r=>diagnostics.push(r.url()+' '+r.failure()?.errorText));
+                page.on('response',r=>{if(r.url().includes('openfreemap.org'))responses.push([r.url(),r.status()]);});
+                try{
+                  await page.goto('http://127.0.0.1:'+server.address().port);
+                  await page.waitForFunction(()=>events.some(e=>e.type==='ready'),null,{timeout:30000});
+                  const token='synthetic-map-test';
+                  await page.evaluate(({dark,token})=>document.querySelector('iframe').contentWindow.postMessage({scope:'fp-location-map194',type:'init',token,selectable:true,dark,point:{latitude:55.03,longitude:82.92,accuracy:10}},'*'),{dark,token});
+                  await page.waitForFunction(()=>events.some(e=>e.type==='loaded'),null,{timeout:90000});
+                  const frame=page.frameLocator('iframe');
+                  await frame.locator('canvas.maplibregl-canvas').waitFor();
+                  await frame.locator('.maplibregl-marker').waitFor();
+                  assert(responses.some(([u,s])=>u.includes('/styles/'+(dark?'dark':'liberty'))&&s>=200&&s<300),'style response missing');
+                  assert(responses.some(([u,s])=>/\.pbf|\.mvt|\/tiles\//.test(u)&&s>=200&&s<300),'tile response missing');
+                  await frame.locator('canvas.maplibregl-canvas').click({position:{x:100,y:150}});
+                  await page.waitForFunction(()=>events.some(e=>e.type==='selected'));
+                  const chosen=await page.evaluate(()=>events.find(e=>e.type==='selected').point);
+                  assert(Number.isFinite(chosen.latitude)&&Number.isFinite(chosen.longitude));
+                  await page.evaluate(token=>document.querySelector('iframe').contentWindow.postMessage({scope:'fp-location-map194',type:'point',token,point:{latitude:55.04,longitude:82.93,accuracy:10},recenter:true},'*'),token);
+                  await frame.locator('.maplibregl-marker').waitFor();
+                  console.log('PASS '+(dark?'dark':'light')+' style, live tiles, marker, selection, sandbox');
+                }catch(e){console.error('map diagnostics',JSON.stringify({dark,diagnostics,requests:requests.slice(-50),responses:responses.slice(-50),events:await page.evaluate(()=>window.events||[]).catch(()=>[]),notice:await page.frameLocator('iframe').locator('#notice').textContent({timeout:3000}).catch(()=>null)}));throw e;}
+                finally{await page.close();}
+              }
+            }finally{await browser?.close();await new Promise(r=>server.close(r));}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE

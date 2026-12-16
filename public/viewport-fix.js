@@ -20,6 +20,7 @@
   let rafId = 0;
   let settleTimers = [];
   let closedViewportHeight = 0;
+  let layoutWidth = window.innerWidth;
   let expectKeyboardClosedUntil = 0;
   let recoveringStaleViewport = false;
   let pinBottom = false;
@@ -117,6 +118,13 @@
     const keyboardExpectedClosed = performance.now() < expectKeyboardClosedUntil;
     recoveringStaleViewport = false;
 
+    // A resized window can be much shorter without an orientationchange.
+    // Only learn its new height when the visual viewport fills the layout.
+    // A keyboard-only resize keeps the same layout width and the existing guard.
+    if (layoutWidth !== window.innerWidth && Math.abs(raw - window.innerHeight) < 1) {
+      layoutWidth = window.innerWidth;
+      closedViewportHeight = raw;
+    }
     if (!closedViewportHeight) closedViewportHeight = raw;
 
     // While the keyboard is definitely not active, normal small browser-chrome

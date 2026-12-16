@@ -1,0 +1,29 @@
+name: Build 194 Dual Live Map
+on:
+  push:
+    branches: ['feature/location-194']
+    paths: ['.github/workflows/build194-dual-live.yml', 'scripts/regression194-dual-live-browser.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - name: Browser
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -n "$chrome" ]; then
+            echo "BROWSER_EXECUTABLE_PATH=$chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - run: node scripts/regression194-location-server.cjs
+      - run: node scripts/regression194-dual-live-browser.cjs
