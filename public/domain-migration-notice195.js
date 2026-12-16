@@ -85,7 +85,22 @@
       primary=document.createElement('button');primary.type='button';primary.className='fp-migrate-primary195';primary.textContent='Переехать сейчас';primary.addEventListener('click',()=>void begin());
       later=document.createElement('button');later.type='button';later.className='fp-migrate-later195';later.textContent='Позже';later.addEventListener('click',close);
       const backup=document.createElement('button');backup.type='button';backup.className='fp-migrate-later195';backup.textContent='Сохранить резервную копию';backup.onclick=()=>{if(!busy())location.assign('/profile-transfer');};
-      panel.append(h,address,description,clockLabel,countdown,errorText,primary,backup,later);dialog.append(panel);document.body.append(dialog);
+      const pwaNote=document.createElement('p');pwaNote.className='fp-migrate-error195';
+      pwaNote.textContent='Если FPChat установлен как приложение, сохраните зашифрованную копию перед переездом. После переноса установите новый ярлык с '+config.to+'/. Старый ярлык не удаляйте, пока не проверите чаты.';
+      panel.append(h,address,description);
+      if(window.FPPwa195?.standalone()||localStorage.getItem('fpchat:pwa-installed')==='1'){
+        panel.append(pwaNote);
+        const install=document.createElement('button');install.type='button';install.className='fp-migrate-later195';
+        install.textContent='Установить через резервную копию';
+        install.onclick=()=>{
+          if(busy())return;
+          if(confirm('Вы уже сохранили зашифрованную копию профиля и знаете пароль? Если автоматический перенос не сработает, она понадобится для восстановления.')){
+            location.assign(config.to+'/?install=1');
+          }
+        };
+        panel.append(install);
+      }
+      panel.append(clockLabel,countdown,errorText,primary,backup,later);dialog.append(panel);document.body.append(dialog);
       dialog.addEventListener('close',()=>{release?.();release=null;});
       dialog.addEventListener('cancel',event=>{if(autoAllowed()&&remaining()===0)event.preventDefault();});
     }
@@ -120,7 +135,7 @@
       location.replace(config.to+location.pathname+location.search);return;
     }
     // Styles only load on the source domain, after the main application is ready.
-    const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=195.2';document.head.append(css);
+    const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=195.3';document.head.append(css);
     badge=document.createElement('button');badge.type='button';badge.className='fp-migrate-banner195';
     badge.textContent='FPChat переезжает — перейти';badge.addEventListener('click',open);
     document.querySelector('#chatListPane')?.insertBefore(badge,document.querySelector('#chatListPane #chatRows'));

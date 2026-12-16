@@ -3,6 +3,7 @@
   const C=window.FPDomainMigrationContract195,B=window.FPProfileBackupCrypto195,L=window.FPProfileLock195;
   const $=id=>document.getElementById(id),status=$('backupStatus'),password=$('backupPassword'),confirmation=$('backupConfirm');
   let working=false;
+  if(new URLSearchParams(location.search).get('mode')==='restore'){$('backupExportSection').hidden=true;$('backupBack').href='/?install=1';}
   function message(error){
     switch(error?.message){
       case 'PASSWORD_LENGTH':return 'Введите пароль не менее 12 символов.';
@@ -42,6 +43,7 @@
     localStorage.setItem('fpchat:notification-prompted','1');
     $('backupFile').value='';
     status.textContent='Профиль восстановлен. Откройте FPChat и проверьте чаты.';
+    $('backupBack').textContent='Открыть FPChat';$('backupBack').href='/';
   });
   (async()=>{
     try{

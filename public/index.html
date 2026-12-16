@@ -17,6 +17,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180x180.png">
   <link rel="manifest" href="/manifest.webmanifest" />
+  <script src="/pwa-install195.js?v=195.3"></script>
     <style>
     html, body {
       margin: 0;
@@ -97,6 +98,12 @@
       animation: boot-progress 1.15s ease-in-out infinite;
     }
 
+    .fp-pwa-first-run195 { display: grid; gap: 12px; box-sizing: border-box; }
+    .fp-pwa-first-run195 .boot-title, .fp-pwa-first-run195 p { margin: 0; }
+    .fp-pwa-first-run195 strong { overflow-wrap: anywhere; }
+    .fp-pwa-first-run195 button { border-radius: 10px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
+    .fp-pwa-first-primary195 { background: #277ab9; color: #fff; border: 0; }
+    .fp-pwa-first-secondary195 { background: transparent; border: 1px solid #8390a2; color: #e7edf4; }
     @keyframes boot-progress {
       0% { left: -45%; }
       100% { left: 100%; }
@@ -152,17 +159,17 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=195.2">
-  <script src="/checklist189.js?v=195.2"></script>
-  <link rel="stylesheet" href="/location194.css?v=195.2&amp;r=themes">
-  <script src="/location-contract194.js?v=195.2"></script>
-  <script src="/location194.js?v=195.2&amp;r=themes"></script>
-  <script src="/scroll-state190.js?v=195.2"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=195.2">
-  <script src="/room-media191.js?v=195.2"></script>
-  <script src="/profile-lock195.js?v=195.2"></script>
-  <script defer src="/domain-migration-notice195.js?v=195.2"></script>
-  <script defer src="/domain-migration-setup195.js?v=195.2"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=195.3">
+  <script src="/checklist189.js?v=195.3"></script>
+  <link rel="stylesheet" href="/location194.css?v=195.3&amp;r=themes">
+  <script src="/location-contract194.js?v=195.3"></script>
+  <script src="/location194.js?v=195.3&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=195.3"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=195.3">
+  <script src="/room-media191.js?v=195.3"></script>
+  <script src="/profile-lock195.js?v=195.3"></script>
+  <script defer src="/domain-migration-notice195.js?v=195.3"></script>
+  <script defer src="/domain-migration-setup195.js?v=195.3"></script>
   <script>
     (async () => {
       try {
@@ -180,6 +187,12 @@
           }
         }
       } catch {}
+      if(!window.FPPwa195){
+        document.getElementById('bootTitle').textContent='Не удалось загрузить установку FPChat';
+        const retry=document.createElement('button');retry.textContent='Повторить';retry.onclick=()=>location.reload();
+        document.querySelector('#bootSplash .boot-card')?.append(retry);return;
+      }
+      await window.FPPwa195.firstLaunch();
       // Do not initialise an identity while another tab is importing it.
       const profileLock=window.FPProfileLock195;
       if(profileLock.freezeRecord()||!await profileLock.acquire('shared')||profileLock.freezeRecord()){

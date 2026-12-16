@@ -28,6 +28,15 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
       server.stderr.on('data',data=>process.stderr.write(data));
       server.once('error',reject);server.once('exit',code=>{clearTimeout(timer);reject(Error('server exited '+code));});
     });
+    for(const origin of [from,to]){
+      const response=await fetch(origin+'/manifest.webmanifest');assert(response.ok);
+      const manifest=await response.json();
+      assert.equal(manifest.name,'FPChat');
+      assert.equal(new URL(manifest.id,origin).href,origin+'/');
+      assert.equal(new URL(manifest.start_url,origin).href,origin+'/');
+      assert.equal(new URL(manifest.scope,origin).href,origin+'/');
+    }
+    console.log('PASS separate origin-bound manifest identity, start URL and scope');
     const roomResponse=await fetch(from+'/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({displayName:'Migration test',deviceId:device,roomSecret:secret,recoverySalt:'salt',recoveryVerifier:'verifier',recoverySecretIv:'iv',recoverySecretCiphertext:'ciphertext'})});
     assert(roomResponse.ok);
@@ -55,6 +64,20 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await context.addInitScript(({to})=>{
       if(location.origin!==to)return;
       window.__permissionCalls195={notification:0,mic:0,stop:0,geo:0,subscribe:0};
+      // A controlled install event can arrive before app.js finishes booting.
+      // Browser Chrome headless will not actually install an OS application.
+      window.__installCalls195={prompt:0,captured:false};
+      const timer=setInterval(()=>{
+        if(!window.FPPwa195)return;
+        clearInterval(timer);
+        const event=new Event('beforeinstallprompt',{cancelable:true});
+        Object.defineProperties(event,{
+          prompt:{value:async()=>{window.__installCalls195.prompt++;}},
+          userChoice:{value:Promise.resolve({outcome:'accepted'})}
+        });
+        window.dispatchEvent(event);
+        window.__installCalls195.captured=event.defaultPrevented;
+      },5);
       let notif='default';
       Object.defineProperty(Notification,'permission',{configurable:true,get:()=>notif});
       Notification.requestPermission=async()=>{window.__permissionCalls195.notification++;return notif='granted';};
@@ -117,6 +140,22 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     const oldUnsubscribe=await fetch(from+'/api/push/device/unsubscribe',{method:'POST',headers:{'Content-Type':'application/json',Origin:from},body:JSON.stringify({deviceId:device})});
     assert.equal(oldUnsubscribe.status,409);
     console.log('PASS permissions only via explicit buttons, microphone stream released, target subscription protected from old origin');
+    const install=setup.getByRole('button',{name:'Установить новое приложение',exact:true});
+    await install.waitFor({timeout:5000});
+    assert.equal(await page.evaluate(()=>window.__installCalls195.captured),true);
+    assert.equal(await page.evaluate(()=>window.__installCalls195.prompt),0,'never install without user gesture');
+    assert.equal(await setup.getByLabel('Новый адрес приложения').inputValue(),to+'/');
+    await install.click();
+    await setup.getByText('Запрос на установку принят.',{exact:false}).waitFor();
+    assert.equal(await page.evaluate(()=>window.__installCalls195.prompt),1);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),null,'acceptance is not installation confirmation');
+    await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+    assert.equal(await page.evaluate(()=>localStorage.getItem('fpchat:pwa-installed')),'1');
+    await setup.getByRole('button',{name:'Сохранить копию для нового приложения'}).click();
+    await page.waitForURL(to+'/profile-transfer');
+    await page.getByRole('link',{name:'Вернуться в FPChat'}).click();
+    await page.waitForURL(to+'/');await setup.waitFor({timeout:20000});
+    console.log('PASS destination install button, early gesture capture, appinstalled, backup return to setup');
     await setup.getByRole('button',{name:'Готово'}).click();
     await setup.waitFor({state:'hidden'});
     // Existing room remains accessible with the original identity and secret.
@@ -155,8 +194,17 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await page.getByRole('button',{name:'Скачать зашифрованную копию'}).click();
     const dl=await dlPromise,backupFile=path.join(tmp,'profile.fpchat-profile');await dl.saveAs(backupFile);
     assert(!fs.readFileSync(backupFile,'utf8').includes(secret));
-    const recoveryContext=await browser.newContext(),restore=await recoveryContext.newPage();
-    await restore.goto(to+'/profile-transfer');await restore.locator('#backupFile').setInputFiles(backupFile);
+    const recoveryContext=await browser.newContext();
+    await recoveryContext.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
+    const restore=await recoveryContext.newPage();
+    await restore.goto(to+'/');
+    await restore.getByRole('heading',{name:'FPChat — первое открытие'}).waitFor({timeout:10000});
+    assert.equal(await restore.evaluate(()=>typeof state),'undefined');
+    assert.equal(await restore.evaluate(()=>localStorage.getItem('fpchat:device-id')),null);
+    await restore.getByRole('button',{name:'Восстановить профиль'}).click();
+    await restore.waitForURL(to+'/profile-transfer?mode=restore');
+    assert(await restore.locator('#backupExportSection').isHidden());
+    await restore.locator('#backupFile').setInputFiles(backupFile);
     await restore.locator('#backupPassword').fill('wrong backup password');
     await restore.getByRole('button',{name:'Восстановить профиль'}).click();
     await restore.getByText('Неверный пароль',{exact:false}).waitFor();
@@ -166,7 +214,43 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await restore.getByText('Профиль восстановлен.',{exact:false}).waitFor();
     assert.equal(await restore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
     assert.equal(await restore.evaluate(id=>JSON.parse(localStorage.getItem('fpchat:room:'+id)).secret,publicId),secret);
+    await restore.getByRole('link',{name:'Открыть FPChat'}).click();
+    await restore.waitForURL(to+'/');
+    const restoredSetup=restore.getByRole('dialog',{name:'Настройка FPChat'});
+    await restoredSetup.waitFor({timeout:25000});
+    await restoredSetup.getByRole('button',{name:'Готово'}).click();
+    await restore.evaluate(id=>openChat(id),publicId);
+    await restore.getByText(messageText,{exact:true}).last().waitFor({timeout:20000});
+    assert.equal(await restore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    await restore.reload();
+    await restore.waitForFunction(()=>window.__fpBootReady169At,{timeout:25000});
+    assert.equal(await restore.getByRole('heading',{name:'FPChat — первое открытие'}).count(),0);
     await recoveryContext.close();
+    const freshContext=await browser.newContext();
+    await freshContext.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
+    const fresh=await freshContext.newPage();await fresh.goto(to+'/');
+    await fresh.getByRole('button',{name:'Начать с нового профиля'}).click();
+    await fresh.waitForFunction(()=>window.__fpBootReady169At,{timeout:25000});
+    assert.notEqual(await fresh.evaluate(()=>getOrCreateDeviceId()),device);
+    await freshContext.close();
+    const installContext=await browser.newContext();
+    const installPage=await installContext.newPage();
+    await installPage.goto(to+'/?install=1');
+    await installPage.getByRole('heading',{name:'Установка FPChat'}).waitFor();
+    assert.equal(await installPage.evaluate(()=>typeof state),'undefined');
+    assert.equal(await installPage.evaluate(()=>localStorage.getItem('fpchat:device-id')),null);
+    await installPage.getByRole('button',{name:'Восстановить профиль'}).click();
+    await installPage.waitForURL(to+'/profile-transfer?mode=restore');
+    await installPage.getByRole('link',{name:'Вернуться в FPChat'}).click();
+    await installPage.waitForURL(to+'/?install=1');
+    await installPage.getByRole('heading',{name:'Установка FPChat'}).waitFor();
+    assert.equal(await installPage.evaluate(()=>localStorage.getItem('fpchat:device-id')),null,'canceling recovery must not create a new identity');
+    await installPage.getByRole('button',{name:'Начать с нового профиля'}).click();
+    await installPage.waitForFunction(()=>window.__fpBootReady169At,{timeout:25000});
+    assert.equal(installPage.url(),to+'/');
+    await installContext.close();
+    console.log('PASS browser install-only URL and cancelled restore retain clean storage until intentional start');
+    console.log('PASS separate PWA storage first-start gate, restore before identity initialization, original message and intentional new profile');
     console.log('PASS active-tab exclusion and encrypted backup export/import in isolated browser context');
     console.log('PASS same-tab transfer across independent origins, ciphertext-only relay, target app opens original room, source retained and completed marker redirects');
     await context.close();
@@ -197,6 +281,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     const noticeContext=await browser.newContext({viewport:{width:360,height:740}});
     await noticeContext.addInitScript(({from,to,entries})=>{
       if(location.origin===from&&!localStorage.getItem('fpchat:device-id'))for(const [key,value] of entries)localStorage.setItem(key,value);
+      if([from,to].includes(location.origin))Object.defineProperty(navigator,'standalone',{configurable:true,value:true});
       if(location.origin===to&&typeof Notification!=='undefined'){
         Object.defineProperty(Notification,'permission',{configurable:true,get:()=>'denied'});
         Notification.requestPermission=()=>{throw Error('denied permission must not be requested again');};
@@ -209,6 +294,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
       const popup=noticePage.getByRole('dialog',{name:'FPChat переезжает!'});
       await popup.waitFor({timeout:30000});
       assert(await popup.locator('[role=timer]').textContent());
+      await popup.getByRole('button',{name:'Установить через резервную копию'}).waitFor();
       assert(await popup.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await popup.getByRole('button',{name:'Позже'}).click();
       await popup.waitFor({state:'hidden'});
@@ -221,6 +307,8 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     assert.equal(await noticePage.getByRole('dialog',{name:'FPChat переезжает!'}).count(),0);
     const setup2=noticePage.getByRole('dialog',{name:'Настройка FPChat'});
     await setup2.waitFor({timeout:20000});
+    assert.equal(await setup2.getByLabel('Новый адрес приложения').inputValue(),to+'/');
+    await setup2.getByRole('button',{name:'Как установить новое приложение'}).waitFor();
     await setup2.locator('.fp-setup-row195').first().getByText('Запрещено.',{exact:false}).waitFor();
     assert(await setup2.locator('.fp-setup-row195').first().getByRole('button',{name:'Разрешить'}).isHidden());
     await setup2.getByRole('button',{name:'Готово'}).click();
