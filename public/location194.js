@@ -412,5 +412,5 @@
   window.addEventListener('pagehide',()=>{for(const s of sessions.values()){s.stopping=true;s.latest=null;clearWatch(s);}sessions.clear();});
   window.addEventListener('online',()=>{refreshMounted();queueFeed();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshMounted();queueFeed();}});
-  window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,themePicker,back(){const dialogs=document.querySelectorAll('.fp-loc-dialog194[open]');const d=dialogs[dialogs.length-1];if(!d)return false;d.close();return true;}});
+  window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,themePicker,hasActiveTransfer:()=>sessions.size>0,back(){const dialogs=document.querySelectorAll('.fp-loc-dialog194[open]');const d=dialogs[dialogs.length-1];if(!d)return false;d.close();return true;}});
 })();

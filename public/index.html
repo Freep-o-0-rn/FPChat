@@ -152,16 +152,32 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=194">
-  <script src="/checklist189.js?v=194"></script>
-  <link rel="stylesheet" href="/location194.css?v=194&amp;r=themes">
-  <script src="/location-contract194.js?v=194"></script>
-  <script src="/location194.js?v=194&amp;r=themes"></script>
-  <script src="/scroll-state190.js?v=194"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=194">
-  <script src="/room-media191.js?v=194"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=195">
+  <script src="/checklist189.js?v=195"></script>
+  <link rel="stylesheet" href="/location194.css?v=195&amp;r=themes">
+  <script src="/location-contract194.js?v=195"></script>
+  <script src="/location194.js?v=195&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=195"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=195">
+  <script src="/room-media191.js?v=195"></script>
+  <script defer src="/domain-migration-notice195.js?v=195"></script>
   <script>
     (async () => {
+      try {
+        if (localStorage.getItem('fpchat:migration:journal:v1') !== null) {
+          location.replace('/domain-migration');
+          return;
+        }
+        if (Object.keys(localStorage).some(key=>key.startsWith('fpchat:migration:completed:'))) {
+          const response=await fetch('/api/domain-migration/config',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+          if (response.ok) {
+            const migration=await response.json();
+            if(migration.role==='from'&&location.origin===migration.from&&localStorage.getItem('fpchat:migration:completed:'+migration.campaign)==='1'){
+              location.replace(migration.to+location.pathname+location.search);return;
+            }
+          }
+        }
+      } catch {}
       // Build 153: keep the Build 152 readiness gate, and mirror the original
       // boot status into it so the existing app update screen stays visible.
       const sourceSplash = document.getElementById('bootSplash');

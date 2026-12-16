@@ -50,6 +50,8 @@ const UPLOAD_DIR = process.env.FPCHAT_UPLOAD_DIR || path.join(__dirname, 'data',
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 110 * 1024 * 1024 } });
 const app = express();
+const { configuration: domainMigrationConfig195, installDomainMigration195 } = require('./src/domain-migration195');
+const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
 app.use(express.json({ limit: '128kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -420,7 +422,7 @@ function mediaToDto(media, req) {
     height: media.height,
     duration_seconds: media.duration_seconds,
     file_order: media.file_order,
-    thumbnail_url: media.thumbnail_filename ? `${getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
+    thumbnail_url: media.thumbnail_filename ? `${domainMigration195 ? '' : getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
   };
 }
 function cleanupStalePendingMedia() {
@@ -460,7 +462,7 @@ app.post('/api/rooms', (req, res) => {
   return res.json({
     ok: true,
     publicId,
-    inviteLink: `${getBaseUrl(req)}/i/${inviteCode}`,
+    inviteLink: `${domainMigration195?.config.to || getBaseUrl(req)}/i/${inviteCode}`,
     inviteExpiresAt: toIsoUtc(invite.expires_at),
     participant: { id: participant.id, displayName: participant.display_name, deviceId: participant.device_id },
     roomStatus: ROOM_OPEN,
@@ -1280,7 +1282,7 @@ wss.on('connection', (ws, req) => {
       if (!row) return;
       const message = messageToDto(row);
       if (msgType === 'media') {
-        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
+        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
       }
       broadcastRoomMessage(room, message, ws.deviceId);
       broadcastUnreadState(room);
@@ -1421,7 +1423,7 @@ installVoiceServer({
 require('./src/scheduled-messages193').installScheduled193({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
   broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,
-  mediaThumbnailUrl:media=>`${PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
+  mediaThumbnailUrl:media=>`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
 });
 
 cleanupExpiredSoloRooms();

@@ -1,0 +1,231 @@
+/* Build 195: isolated experimental same-tab handoff. Never load app.js here.
+ * The destination owns an ephemeral nonextractable CryptoKey in IndexedDB.
+ * Flow/ticket fragment is stripped before network requests; keys never enter URLs. */
+(() => {
+  'use strict';
+  const C=window.FPDomainMigrationContract195,E=window.FPDomainMigrationCrypto195;
+  const SESSION='fpchat:migration:flow:v1', LAUNCH='fpchat:migration:launch:v1';
+  const hold=campaign=>'fpchat:migration:hold:'+campaign;
+  const marker=campaign=>'fpchat:migration:completed:'+campaign;
+  const title=document.getElementById('migrationTitle'),status=document.getElementById('migrationStatus');
+  const primary=document.getElementById('migrationPrimary'),back=document.getElementById('migrationBack');
+  const TOKEN=/^[A-Za-z0-9_-]{43}$/;
+  let config=null,busy=false,dbPromise;
+  const read=()=>{try{return JSON.parse(sessionStorage.getItem(SESSION)||'null');}catch{return null;}};
+  const save=value=>sessionStorage.setItem(SESSION,JSON.stringify(value));
+  const clear=()=>sessionStorage.removeItem(SESSION);
+  const setStatus=(message,heading='Перенос данных')=>{title.textContent=heading;status.textContent=message;};
+  const button=(label,action)=>{primary.hidden=false;primary.textContent=label;primary.onclick=()=>run(action);};
+  function setBack(url='/'){back.href=url;back.hidden=false;}
+  const jump=(origin,parts)=>location.replace(origin+'/domain-migration#'+parts.join('.'));
+  function randomToken(){
+    return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  function db(){
+    if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
+      const request=indexedDB.open('fpchat-migration-recipient-v1',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('keys');
+      request.onsuccess=()=>{const value=request.result;value.onversionchange=()=>value.close();resolve(value);};
+      request.onerror=()=>reject(Error('RECIPIENT_STORAGE_UNAVAILABLE'));
+      request.onblocked=()=>reject(Error('RECIPIENT_STORAGE_UNAVAILABLE'));
+    });
+    return dbPromise;
+  }
+  async function keyRecord(flow,action,value){
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const transaction=database.transaction('keys',action==='get'?'readonly':'readwrite');
+      const store=transaction.objectStore('keys');
+      const request=action==='get'?store.get(flow):action==='put'?store.put(value,flow):store.delete(flow);
+      transaction.oncomplete=()=>resolve(request.result);
+      transaction.onerror=transaction.onabort=()=>reject(Error('RECIPIENT_STORAGE_UNAVAILABLE'));
+    });
+  }
+  async function call(name,body){
+    const response=await fetch('/api/domain-migration/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(15000)});
+    const json=await response.json().catch(()=>null);
+    if(!response.ok||!json)throw Error(json?.error||'TRANSFER_REQUEST_FAILED');
+    return json;
+  }
+  function sessionFor(flow,role){
+    const saved=read();
+    if(!saved||saved.campaign!==config.campaign||saved.flow!==flow||saved.role!==role)throw Error('NO_LOCAL_TRANSFER');
+    return saved;
+  }
+  function bind(session){
+    return {campaign:config.campaign,flow:session.flow,from:config.from,to:config.to};
+  }
+  function equalBinding(actual,expected){
+    return actual&&['campaign','flow','from','to'].every(key=>actual[key]===expected[key]);
+  }
+  function ensureBinding(data,session){
+    if(!equalBinding(data?.binding,bind(session)))throw Error('INVALID_BINDING');
+  }
+  async function start(auto=false){
+    if(config.role!=='from'||!config.enabled)throw Error('MIGRATION_DISABLED');
+    sessionStorage.removeItem(hold(config.campaign));
+    C.capture(localStorage); // Validate without modifying source or asking the relay for capacity.
+    const data=await call('start',{});
+    if(!TOKEN.test(data.flow)||!TOKEN.test(data.sourceToken)||!TOKEN.test(data.prepareToken))throw Error('INVALID_FLOW');
+    save({role:'from',campaign:config.campaign,flow:data.flow,sourceToken:data.sourceToken,prepareToken:data.prepareToken,phase:'start',auto});
+    jump(config.to,['prepare',data.flow,data.prepareToken,auto?'auto':'manual']);
+  }
+  async function prepare(flow,prepareToken,auto=false){
+    if(config.role!=='to'||!config.enabled)throw Error('MIGRATION_DISABLED');
+    let session=read();
+    if(!session||session.flow!==flow||session.role!=='to'||session.campaign!==config.campaign){
+      if(!TOKEN.test(prepareToken||''))throw Error('NO_LOCAL_TRANSFER');
+      session={role:'to',campaign:config.campaign,flow,prepareToken,destinationToken:randomToken(),phase:'prepare',auto};
+      save(session);
+    }
+    let key=await keyRecord(flow,'get');
+    if(!key){
+      const recipient=await E.createRecipient();
+      key={...recipient,createdAt:Date.now()};
+      await keyRecord(flow,'put',key);
+      key=await keyRecord(flow,'get');
+      if(!key?.privateKey||key.privateKey.extractable)throw Error('RECIPIENT_STORAGE_UNAVAILABLE');
+    }
+    await call('prepare',{flow,prepareToken:session.prepareToken,destinationToken:session.destinationToken,publicKey:key.publicKey});
+    save({...session,phase:'receive'});
+    jump(config.from,['send',flow]);
+  }
+  async function send(flow){
+    if(config.role!=='from'||!config.enabled)throw Error('MIGRATION_DISABLED');
+    const session=sessionFor(flow,'from');
+    save({...session,phase:'send'});
+    const current=await call('status',{flow,sourceToken:session.sourceToken});
+    if(current.stage==='completed')return confirm(flow);
+    if(current.stage!=='uploaded'){
+      const recipient=await call('recipient',{flow,sourceToken:session.sourceToken});
+      ensureBinding(recipient,session);
+      const bundle=C.capture(localStorage);
+      const envelope=await E.seal(bundle,recipient.publicKey,bind(session));
+      await call('upload',{flow,sourceToken:session.sourceToken,envelope});
+    }
+    jump(config.to,['receive',flow]);
+  }
+  async function receive(flow){
+    if(config.role!=='to')throw Error('INVALID_DESTINATION');
+    let session=sessionFor(flow,'to');
+    if(session.phase!=='imported'){
+      save({...session,phase:'receive'});
+      const key=await keyRecord(flow,'get');
+      if(!key?.privateKey)throw Error('RECIPIENT_STORAGE_UNAVAILABLE');
+      const data=await call('download',{flow,destinationToken:session.destinationToken});
+      ensureBinding(data,session);
+      const bundle=await E.open(data.envelope,key.privateKey,bind(session));
+      // Do not run the main application before import. Refuse identity conflicts.
+      // Membership is always enforced by existing chat APIs; no new participant
+      // or recovery bypass is created by migration.
+      if(localStorage.getItem(C.JOURNAL)!==null)C.rollback(localStorage);
+      C.applyImport(localStorage,bundle);
+      // Existing values must be readable before acknowledging the relay.
+      if(C.planImport(localStorage,bundle).length)throw Error('IMPORT_VERIFICATION_FAILED');
+      session={...session,phase:'imported'};
+      save(session);
+    }
+    await call('complete',{flow,destinationToken:session.destinationToken});
+    // The receipt is valid even if cleanup of the browser's ephemeral key fails.
+    try{await keyRecord(flow,'delete');}catch{}
+    clear();
+    if(session.auto){
+      sessionStorage.setItem('fpchat:migration:arrived:'+config.campaign,'1');
+      return jump(config.from,['confirm',flow]);
+    }
+    setStatus('Ваши локальные данные сохранены. На новом адресе нужно отдельно разрешить уведомления.','Переезд завершён');
+    setBack(config.to+'/');
+    button('Открыть FPChat',()=>jump(config.from,['confirm',flow]));
+  }
+  async function confirm(flow){
+    if(config.role!=='from')throw Error('INVALID_SOURCE');
+    const session=sessionFor(flow,'from');
+    const receipt=await call('status',{flow,sourceToken:session.sourceToken});
+    if(receipt.stage!=='completed')throw Error('IMPORT_NOT_CONFIRMED');
+    localStorage.setItem(marker(config.campaign),'1');
+    clear();
+    location.replace(config.to+'/');
+  }
+  async function cancel(flow){
+    if(config.role!=='from')throw Error('INVALID_SOURCE');
+    const session=sessionFor(flow,'from');
+    try{
+      const receipt=await call('status',{flow,sourceToken:session.sourceToken});
+      if(receipt.stage==='completed')return confirm(flow);
+      await call('abort',{flow,sourceToken:session.sourceToken});
+    }catch{}
+    clear();sessionStorage.removeItem(LAUNCH);
+    sessionStorage.setItem(hold(config.campaign),'1');
+    location.replace(config.from+'/');
+  }
+  function errorText(error){
+    if(['DESTINATION_IDENTITY_CONFLICT','DESTINATION_STATE_CONFLICT'].includes(error?.message))
+      return 'На новом адресе уже есть данные другого или изменённого профиля. Перенос остановлен, существующие данные не перезаписаны.';
+    if(error?.message==='FLOW_EXPIRED')return 'Срок операции истёк. Начните перенос заново со старого адреса.';
+    if(error?.message==='NO_LOCAL_TRANSFER')return 'Браузер открыл перенос в другой вкладке или отдельном приложении. Вернитесь на старый адрес и повторите перенос в том же браузере.';
+    if(error?.message==='RECIPIENT_STORAGE_UNAVAILABLE')return 'Браузер не смог сохранить временный ключ. Продолжать перенос небезопасно.';
+    return 'Не удалось завершить перенос. Исходные данные не удалены. Попробуйте снова.';
+  }
+  async function run(action){
+    if(busy)return;
+    busy=true;primary.hidden=true;back.hidden=true;
+    setStatus('Безопасно переносим данные. Не закрывайте эту вкладку…');
+    try{await action();}catch(error){
+      setStatus(errorText(error),'Перенос приостановлен');
+      const saved=read();
+      if(config?.role==='from'){
+        sessionStorage.setItem(hold(config.campaign),'1');
+        sessionStorage.removeItem(LAUNCH);
+        button('Начать заново',async()=>{
+          if(saved?.sourceToken)try{await call('abort',{flow:saved.flow,sourceToken:saved.sourceToken});}catch{}
+          clear();await start();
+        });
+        setBack(saved?.sourceToken?config.from+'/domain-migration#cancel.'+saved.flow:config.from+'/');
+      }else if(config?.role==='to'){
+        if(saved?.phase==='imported')button('Повторить подтверждение',()=>receive(saved.flow));
+        setBack(saved?.phase==='imported'?config.to+'/':saved?.flow?config.from+'/domain-migration#cancel.'+saved.flow:config.from+'/');
+      }else setBack('/');
+    }finally{busy=false;}
+  }
+  async function boot(){
+    const fragment=location.hash.slice(1).split('.');
+    // Strip credentials immediately, before any fetch; fragment itself never
+    // reaches the HTTP server. The only URL credential is the one-use ticket.
+    if(location.hash)history.replaceState(null,'',location.pathname);
+    const response=await fetch('/api/domain-migration/config',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error('MIGRATION_DISABLED');
+    config=await response.json();
+    if(location.origin!==config[config.role]||config.schema!==C.SCHEMA)throw Error('INVALID_ORIGIN');
+    const [phase,flow,token,mode]=fragment;
+    if(phase==='retry'&&fragment.length===1&&config.role==='from'&&config.enabled){
+      setStatus('Прежние данные не удалены. Повторный перенос проверит совместимость профилей.','Повторить перенос');
+      button('Переехать',async()=>{const saved=read();if(saved?.sourceToken)try{await call('abort',{flow:saved.flow,sourceToken:saved.sourceToken});}catch{}clear();await start();});
+      setBack(config.from+'/');return;
+    }
+    if(phase){
+      if(!TOKEN.test(flow||''))throw Error('INVALID_FLOW');
+      if(phase==='prepare'&&fragment.length===4&&TOKEN.test(token||'')&&['auto','manual'].includes(mode))return prepare(flow,token,mode==='auto');
+      if(phase==='send'&&fragment.length===2)return send(flow);
+      if(phase==='receive'&&fragment.length===2)return receive(flow);
+      if(phase==='confirm'&&fragment.length===2)return confirm(flow);
+      if(phase==='cancel'&&fragment.length===2)return cancel(flow);
+      throw Error('INVALID_FLOW');
+    }
+    const saved=read();
+    if(saved?.campaign===config.campaign&&saved.role===config.role){
+      if(config.role==='from'&&saved.phase==='start'&&config.enabled)return jump(config.to,['prepare',saved.flow,saved.prepareToken,saved.auto?'auto':'manual']);
+      if(config.role==='from'&&saved.phase==='send')return send(saved.flow);
+      if(config.role==='to'&&saved.phase==='prepare')return prepare(saved.flow,saved.prepareToken,saved.auto);
+      if(config.role==='to'&&['receive','imported'].includes(saved.phase))return receive(saved.flow);
+    }
+    if(config.role==='from'&&localStorage.getItem(marker(config.campaign))==='1')return location.replace(config.to+'/');
+    if(!config.enabled||config.role!=='from')throw Error('MIGRATION_DISABLED');
+    if(sessionStorage.getItem(LAUNCH)===config.campaign){
+      sessionStorage.removeItem(LAUNCH);
+      return start(true);
+    }
+    setStatus('Чаты, ключи доступа и настройки будут перенесены на '+new URL(config.to).hostname+'. Исходные данные останутся на старом сайте.','FPChat переезжает');
+    button('Переехать',start);setBack(config.from+'/');
+  }
+  run(boot);
+})();
