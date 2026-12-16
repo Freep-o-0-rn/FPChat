@@ -135,7 +135,7 @@
       location.replace(config.to+location.pathname+location.search);return;
     }
     // Styles only load on the source domain, after the main application is ready.
-    const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=195.3';document.head.append(css);
+    const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=195.4';document.head.append(css);
     badge=document.createElement('button');badge.type='button';badge.className='fp-migrate-banner195';
     badge.textContent='FPChat переезжает — перейти';badge.addEventListener('click',open);
     document.querySelector('#chatListPane')?.insertBefore(badge,document.querySelector('#chatListPane #chatRows'));

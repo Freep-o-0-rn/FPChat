@@ -99,7 +99,11 @@ console.log('PASS storage allowlist, identities, conflicts, exact retry, quota r
   assert.equal(check(target),409,'later migration reverses the previously retired origin');
   db.close();console.log('PASS old origin push retirement, settings/unsubscribe protection and future campaign');
   const r=S.createRelay(cfg,{now:()=>now,ttl:1000,receiptTtl:2000,maxFlows:2});
-  const s=r.start(),other=r.start();
+  const requestToken=Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  const s=r.start({requestToken}),other=r.start();
+  assert.deepEqual(r.start({requestToken}),s);
+  assert.equal(r.stats().flows,2);
+  assert.throws(()=>r.start({requestToken:'invalid'}),/INVALID_REQUEST/);
   assert.throws(()=>r.start(),/RELAY_BUSY/);
   const token=Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64url');
   const wrong=Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64url');

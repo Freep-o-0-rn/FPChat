@@ -42,6 +42,10 @@ function configuration(env=process.env){
 function createRelay(config,{now=Date.now,ttl=TTL,receiptTtl=RECEIPT_TTL,maxFlows=MAX_FLOWS,maxReceipts=MAX_RECEIPTS,maxBytes=MAX_RELAY_BYTES}={}){
   if(!config)throw new Error('MIGRATION_DISABLED');
   const flows=new Map(),receipts=new Map();
+  // Replaying the same start request after a lost HTTP response must not
+  // allocate another flow. Derive the capabilities with a process-local key.
+  const startKey=crypto.randomBytes(32);
+  const startCapability=(kind,token)=>crypto.createHmac('sha256',startKey).update(kind+':'+token).digest('base64url');
   let relayBytes=0;
   function drop(id,flow){relayBytes-=flow.bytes||0;flows.delete(id);}
   function cleanup(){
@@ -59,11 +63,17 @@ function createRelay(config,{now=Date.now,ttl=TTL,receiptTtl=RECEIPT_TTL,maxFlow
   function source(id,token){const f=find(id);if(!matches(token,f.sourceHash))refuse('DENIED',403);return f;}
   function destination(id,token){const f=find(id);if(!matches(token,f.destinationHash))refuse('DENIED',403);return f;}
   function binding(id){return {campaign:config.campaign,flow:id,from:config.from,to:config.to};}
-  function start(){
+  function start({requestToken}={}){
     cleanup();
+    if(requestToken!==undefined&&!validToken(requestToken))refuse('INVALID_REQUEST',400);
+    const flow=requestToken?startCapability('flow',requestToken):random();
+    const sourceToken=requestToken?startCapability('source',requestToken):random();
+    const prepareToken=requestToken?startCapability('prepare',requestToken):random();
+    const existing=flows.get(flow);
+    if(existing)return {flow,sourceToken,prepareToken,expiresAt:existing.expiresAt};
+    if(receipts.has(flow))refuse('ALREADY_COMPLETED',409);
     if(now()>=config.end)refuse('CAMPAIGN_ENDED',410);
     if(flows.size>=maxFlows)refuse('RELAY_BUSY',429);
-    const flow=random(),sourceToken=random(),prepareToken=random();
     const expiresAt=Math.min(now()+ttl,config.end);
     flows.set(flow,{sourceHash:digest(sourceToken),prepareHash:digest(prepareToken),expiresAt,stage:'created',bytes:0});
     return {flow,sourceToken,prepareToken,expiresAt};
@@ -165,7 +175,7 @@ function installDomainMigration195(app,config,{publicDir=path.join(__dirname,'..
     return res.sendFile(path.join(publicDir,'domain-migration195.html'),{cacheControl:false});
   });
   const routes={
-    start:['from',()=>relay.start()],recipient:['from',body=>relay.recipient(body)],
+    start:['from',body=>relay.start(body)],recipient:['from',body=>relay.recipient(body)],
     upload:['from',body=>relay.upload(body)],status:['from',body=>relay.status(body)],
     abort:['from',body=>relay.abort(body)],prepare:['to',body=>relay.prepare(body)],
     download:['to',body=>relay.download(body)],complete:['to',body=>relay.complete(body)]

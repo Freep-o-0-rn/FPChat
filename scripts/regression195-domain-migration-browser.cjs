@@ -336,6 +336,112 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     assert.equal(busyTransfer.url(),from+'/','lock conflict must not loop');
     await busyContext.close();
     console.log('PASS active destination app blocks import, cancel returns without automatic loop');
+    // Simulate committed server operations whose responses are lost. A single
+    // user action must still complete, with no duplicated room/participant/message.
+    const db=new (require('better-sqlite3'))(path.join(tmp,'chat.sqlite'),{readonly:true});
+    const counts=()=>Object.fromEntries(['rooms','participants','messages','push_subscriptions','device_push_subscriptions'].map(table=>[table,db.prepare('SELECT count(*) AS n FROM '+table).get().n]));
+    const before=counts();
+    const retryContext=await browser.newContext({serviceWorkers:'block'});
+    const retryPage=await retryContext.newPage();
+    await retryPage.goto(from+'/domain-migration');
+    await retryPage.getByRole('button',{name:'Переехать',exact:true}).waitFor();
+    await retryPage.evaluate(entries=>{for(const [key,value] of entries)localStorage.setItem(key,value);},data.entries);
+    const lost=new Set(),attempts=new Map();
+    await retryContext.route('**/api/domain-migration/**',async route=>{
+      const step=new URL(route.request().url()).pathname.split('/').pop();
+      if(!['start','prepare','upload','complete'].includes(step))return route.continue();
+      attempts.set(step,(attempts.get(step)||0)+1);
+      if(lost.has(step))return route.continue();
+      const response=await route.fetch();assert(response.ok());lost.add(step);
+      await route.abort('connectionreset');
+    });
+    let reachedConfig,releaseConfig;
+    const configReached=new Promise(resolve=>reachedConfig=resolve),configGate=new Promise(resolve=>releaseConfig=resolve);
+    await retryContext.route(to+'/api/domain-migration/config',async route=>{
+      reachedConfig();await configGate;await route.abort().catch(()=>{});
+    },{times:1});
+    await retryPage.getByRole('button',{name:'Переехать',exact:true}).click();
+    await configReached;
+    const reloaded=retryPage.reload({waitUntil:'domcontentloaded'});releaseConfig();await reloaded;
+    await retryPage.getByRole('heading',{name:'Переезд завершён'}).waitFor({timeout:18000});
+    assert.deepEqual([...lost].sort(),['complete','prepare','start','upload']);
+    assert([...attempts.values()].every(count=>count===2));
+    await retryPage.getByRole('button',{name:'Открыть FPChat'}).click();
+    await retryPage.waitForURL(to+'/',{timeout:20000});
+    await retryPage.waitForFunction(()=>window.__fpBootReady169At,{timeout:20000});
+    await retryPage.getByRole('button',{name:'Готово'}).click();
+    await retryPage.evaluate(id=>openChat(id),publicId);
+    await retryPage.getByText(messageText,{exact:true}).last().waitFor({timeout:20000});
+    assert.equal(await retryPage.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    assert.deepEqual(counts(),before,'retry must not create server data');
+    await retryContext.close();
+    console.log('PASS lost start/prepare/upload/complete responses recover automatically: same device, history and server row counts');
+    // Close the tab after start, prepare, upload and commit. Neither origin may
+    // initialise the main app until the original operation has resumed.
+    const interrupted=await browser.newContext({serviceWorkers:'block'});
+    await interrupted.addInitScript(({from,entries})=>{
+      if(location.origin===from&&!localStorage.getItem('fpchat:device-id'))
+        for(const [key,value] of entries)localStorage.setItem(key,value);
+    },{from,entries:data.entries});
+    const intercept=async step=>{
+      let seen,release;const accepted=new Promise(resolve=>seen=resolve),gate=new Promise(resolve=>release=resolve);
+      const pattern='**/api/domain-migration/'+step;
+      await interrupted.route(pattern,async route=>{
+        const response=await route.fetch();assert(response.ok());seen();await gate;
+        await route.abort().catch(()=>{});
+      },{times:1});
+      return {accepted,release};
+    };
+    const start=await intercept('start'),prepare=await intercept('prepare'),upload=await intercept('upload'),commit=await intercept('complete');
+    let interruptedPage=await interrupted.newPage();
+    await interruptedPage.goto(from+'/');
+    if(process.env.FPCHAT_TEST_FORCE_195!=='1'){
+      await interruptedPage.getByRole('button',{name:'Переехать сейчас'}).click({timeout:25000});
+    }
+    const waitAccepted=task=>Promise.race([task.accepted,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('operation not accepted')),25000);timer.unref();})]);
+    await waitAccepted(start);
+    await interruptedPage.close();start.release();
+    interruptedPage=await interrupted.newPage();await interruptedPage.goto(from+'/');
+    await waitAccepted(prepare);
+    await interruptedPage.close();prepare.release();
+    interruptedPage=await interrupted.newPage();await interruptedPage.goto(to+'/');
+    await waitAccepted(upload);
+    await interruptedPage.close();upload.release();
+    interruptedPage=await interrupted.newPage();await interruptedPage.goto(from+'/');
+    await waitAccepted(commit);
+    await interruptedPage.close();commit.release();
+    interruptedPage=await interrupted.newPage();await interruptedPage.goto(to+'/');
+    await interruptedPage.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
+    assert.equal(interruptedPage.url(),to+'/');
+    assert.equal(await interruptedPage.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    assert.equal(await interruptedPage.evaluate(()=>localStorage.getItem('fpchat:migration:flow:v1')),null);
+    await interruptedPage.getByRole('button',{name:'Готово'}).click();
+    await interruptedPage.evaluate(id=>openChat(id),publicId);
+    await interruptedPage.getByText(messageText,{exact:true}).last().waitFor({timeout:20000});
+    const reopened=await interrupted.newPage();await reopened.goto(from+'/');await reopened.waitForURL(to+'/',{timeout:20000});
+    assert.equal(await reopened.getByRole('dialog',{name:'FPChat переезжает!'}).count(),0);
+    const states=await interrupted.storageState();
+    assert(states.origins.find(o=>o.origin===from).localStorage.some(item=>item.name==='fpchat:migration:completed:browser-test'));
+    assert(states.origins.every(o=>!o.localStorage.some(item=>item.name==='fpchat:migration:flow:v1')));
+    assert.deepEqual(counts(),before,'closing and reopening must not duplicate server data');
+    // Send via the actual destination composer and check exactly one new row.
+    const afterText='Сообщение после переезда';
+    await interruptedPage.locator('#msgInput').fill(afterText);
+    await interruptedPage.locator('#sendBtn').click();
+    await interruptedPage.getByText(afterText,{exact:true}).last().waitFor({timeout:20000});
+    const until=Date.now()+10000;
+    while(counts().messages===before.messages&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+    assert.deepEqual(counts(),{...before,messages:before.messages+1},'one actual send creates exactly one message and no other rows');
+    await interruptedPage.reload();await interruptedPage.waitForFunction(()=>window.__fpBootReady169At,{timeout:25000});
+    await interruptedPage.evaluate(id=>openChat(id),publicId);
+    await interruptedPage.getByText(afterText,{exact:true}).last().waitFor({timeout:20000});
+    assert.equal(counts().messages,before.messages+1,'reload does not duplicate the sent message');
+    console.log('PASS actual send on new origin, exactly one database message, history after reload');
+
+    await interrupted.close();db.close();
+    console.log('PASS tab closed after start, prepare, upload and commit: reopen resumes existing transfer automatically, source receipt confirmed and temporary state removed');
+
+
   }finally{
     if(browser)await browser.close();
     if(server.exitCode===null){server.kill();await new Promise(resolve=>server.once('exit',resolve));}
