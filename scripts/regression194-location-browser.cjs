@@ -2,8 +2,8 @@
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 run(async({newClient,origin,errors})=>{
- const sender=await newClient(),receiver=await newClient();
- for(const page of [sender,receiver])await page.setViewportSize({width:390,height:844});
+ const sender=await newClient(page=>page.setViewportSize({width:320,height:680}));
+ const receiver=await newClient(page=>page.setViewportSize({width:390,height:844}));
  await sender.context().grantPermissions(['geolocation'],{origin});
  await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
  const a=await sender.evaluate(async()=>{
@@ -45,6 +45,7 @@ run(async({newClient,origin,errors})=>{
  await open();
  await sender.getByRole('button',{name:'Моё местоположение',exact:true}).click();
  const dialog=sender.locator('.fp-loc-dialog194[open]');
+ await fits(dialog);await fits(dialog.locator('.fp-loc-modes194'));
  await dialog.getByText('Точка: 55.03000, 82.92000',{exact:false}).waitFor();
  await dialog.getByRole('button',{name:'Отправить точку',exact:true}).click();
  const staticRow=receiver.locator('#messages .msg[data-message-type="location"]');
@@ -75,6 +76,7 @@ run(async({newClient,origin,errors})=>{
  await staticRow.getByRole('button',{name:'Закрыть карту'}).click();
  assert.equal(await staticRow.locator('iframe,.fp-loc-theme-btn194').count(),0);
 
+ await sender.setViewportSize({width:390,height:844});
  await open();
  await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
  await dialog.getByRole('radio',{name:'Указать своё время'}).check();
@@ -117,6 +119,10 @@ run(async({newClient,origin,errors})=>{
  }
  assert.equal(mapRequests,requestsBeforeSettings);
  await sender.setViewportSize({width:320,height:680});
+ await sender.waitForFunction(()=>{
+   const box=document.querySelector('.composer-attach').getBoundingClientRect();
+   return box.bottom<=innerHeight&&box.top>=0&&box.left>=0&&box.right<=innerWidth;
+ },null,{timeout:5000});
  await open();
  await fits(dialog);await fits(dialog.locator('.fp-loc-modes194'));
  await dialog.getByRole('button',{name:'Выбрать на карте'}).click();

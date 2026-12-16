@@ -65,7 +65,9 @@ run(async({newClient,origin,errors})=>{
    assert.equal(await frame.locator('.fp-person-marker').count(),2);
    assert.equal(await frame.locator('.fp-person-marker.own').count(),1);
  }
- const positions=async frame=>Promise.all([own,other].map(x=>frame.locator('.fp-person-marker[data-person-id="'+x.authorId+'"]').evaluate(el=>el.style.transform)));
+ const positions=async frame=>Promise.all([own,other].map(x=>frame.locator('.fp-person-marker[data-person-id="'+x.authorId+'"]').evaluate(el=>{
+   const {x,y}=el.getBoundingClientRect();return {x,y};
+ })));
  for(const frame of maps)await frame.locator('#map[data-theme="light"]').waitFor({timeout:30000});
  const canvas=await maps[0].locator('canvas.maplibregl-canvas').elementHandle();
  const original=await positions(maps[0]);
@@ -75,7 +77,11 @@ run(async({newClient,origin,errors})=>{
  await darkStyle;
  await maps[0].locator('#map[data-theme="dark"]').waitFor();
  assert(await canvas.evaluate(node=>node.isConnected),'changing style must keep the same canvas');
- assert.deepEqual(await positions(maps[0]),original,'marker positions must stay fixed during a style switch');
+ // MapLibre rounds to whole pixels at rest and uses fractional pixels when redrawing.
+ const after=await positions(maps[0]);
+ for(const [i,p] of original.entries()){
+   assert(Math.hypot(after[i].x-p.x,after[i].y-p.y)<=1,'style change shifted a marker by more than a CSS pixel');
+ }
  assert(await maps[1].locator('#map[data-theme="light"]').isVisible());
  assert.equal(await sender.evaluate(()=>document.documentElement.dataset.theme),'light');
  console.log('PASS change real map style during simultaneous sharing, keep camera, canvas, markers and peer theme');
@@ -89,7 +95,14 @@ run(async({newClient,origin,errors})=>{
    const frame=maps[i];
    for(let k=0;k<2;k++){
      const marker=frame.locator('.fp-person-marker[data-person-id="'+[own,other][k].authorId+'"]');
-     await marker.evaluate((node,old)=>new Promise((resolve,reject)=>{const t=setInterval(()=>{if(node.style.transform!==old){clearInterval(t);resolve(true);}},100);setTimeout(()=>{clearInterval(t);reject(Error('marker did not move'));},15000);}),before[i][k]);
+     await marker.evaluate((node,old)=>new Promise((resolve,reject)=>{
+       const start=performance.now();
+       const t=setInterval(()=>{
+         const {x,y}=node.getBoundingClientRect();
+         if(Math.hypot(x-old.x,y-old.y)>2){clearInterval(t);resolve(true);}
+         else if(performance.now()-start>15000){clearInterval(t);reject(Error('marker did not move'));}
+       },100);
+     }),before[i][k]);
    }
  }
  await sender.locator('.fp-loc-dialog194[open]').getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -102,6 +115,26 @@ run(async({newClient,origin,errors})=>{
  await receiver.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
  await receiver.locator('#fp-location-active194').waitFor({state:'detached'});
  assert.equal((await feed(a.deviceId)).length,0);
+ // A newly opened manual picker inherits the same preference. Changing the map
+ // appearance must keep the pending point until the user confirms it.
+ await sender.locator('.composer-attach').click();
+ await sender.getByRole('button',{name:'Геолокация',exact:true}).click();
+ await sender.getByRole('button',{name:'Выбрать на карте',exact:true}).click();
+ const manual=sender.getByRole('dialog',{name:'Выбрать на карте',exact:true});
+ const map=manual.frameLocator('iframe');
+ await map.locator('#map[data-theme="dark"]').waitFor();
+ await map.locator('canvas.maplibregl-canvas').click({position:{x:140,y:280}});
+ await map.locator('.maplibregl-marker').waitFor();
+ const selected=await manual.locator('.fp-loc-summary194').innerText();
+ assert.match(selected,/^-?[0-9]+[.][0-9]{5}, -?[0-9]+[.][0-9]{5}$/);
+ await manual.getByRole('button',{name:'Тема карты'}).click();
+ await sender.getByRole('dialog',{name:'Тема карты'}).getByRole('radio',{name:'Как в чате'}).click();
+ await map.locator('#map[data-theme="light"]').waitFor();
+ assert.equal(await manual.locator('.fp-loc-summary194').innerText(),selected);
+ await manual.getByRole('button',{name:'Выбрать',exact:true}).click();
+ await sender.getByText('Точка: '+selected,{exact:true}).waitFor();
+ await sender.getByRole('dialog',{name:'Геолокация'}).getByRole('button',{name:'Закрыть'}).click();
+ console.log('PASS manual point preserved across dark to auto style change');
  assert.deepEqual(errors,[]);
  console.log('PASS simultaneous independent live shares, two maps with two moving markers, independent stop, encrypted room feed');
 }).catch(e=>{console.error(e);process.exitCode=1;});

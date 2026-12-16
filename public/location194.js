@@ -55,6 +55,7 @@
       swatch.dataset.style=value;swatch.setAttribute('aria-hidden','true');
       swatch.append(icon('pin'));
       label.append(input,swatch,el('span','',title),icon('check'));
+      input.onclick=()=>{if(value===mapTheme&&!warning.textContent)onChoose?.();};
       input.onchange=()=>{
         if(!input.checked)return;
         mapTheme=value;syncTheme();
