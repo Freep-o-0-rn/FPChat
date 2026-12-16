@@ -1,0 +1,41 @@
+name: FPChat visual review
+on:
+  push:
+    branches: ['feature/visual-refresh-194']
+    paths: ['public/**','scripts/visual-review194.cjs','.github/workflows/visual-review194.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: visual-review-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - name: Prepare browser
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -n "$chrome" ]; then
+            echo "BROWSER_EXECUTABLE_PATH=$chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Synthetic conversations in a temporary local database
+        run: FP_VISUAL_OUT=visual-review node scripts/visual-review194.cjs
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: fpchat-visual-review
+          path: visual-review/
+          retention-days: 3
+          if-no-files-found: warn
