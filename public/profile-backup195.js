@@ -13,6 +13,7 @@
       case 'GUEST_CHECK_FAILED':return 'Не удалось проверить пустой профиль. Проверьте соединение и повторите восстановление.';
       case 'NO_LOCAL_IDENTITY':return 'Нет локального профиля для сохранения.';
       case 'DESTINATION_STATE_CONFLICT':case 'DESTINATION_IDENTITY_CONFLICT':return 'Здесь есть сохранённые данные FPChat. Они не изменены. Для восстановления используйте другой профиль браузера.';
+      case 'PREVIOUS_PUSH_ACTIVE':return 'Не удалось отключить прежние уведомления. Повторите восстановление.';
       case 'CONCURRENT_STORAGE_CHANGE':return 'Профиль изменился. Повторите восстановление.';
       case 'PROFILE_BUSY':return 'Закройте другие вкладки и приложение FPChat, затем обновите эту страницу.';
       case 'OTHER_TRANSFER_ACTIVE':return 'Перенос уже выполняется. Завершите его или дождитесь истечения временной сессии.';

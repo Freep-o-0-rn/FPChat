@@ -220,6 +220,7 @@
     location.replace(config.from+'/');
   }
   function errorText(error){
+    if(error?.message==='PREVIOUS_PUSH_ACTIVE')return 'Не удалось отключить прежние уведомления. Повторите перенос.';
     if(error?.message==='CONCURRENT_STORAGE_CHANGE')return 'Профиль изменился. Начните перенос заново.';
     if(error?.message==='GUEST_CHECK_FAILED')return 'Не удалось проверить пустой профиль. Проверьте подключение. Перенос можно продолжить.';
     if(['DESTINATION_IDENTITY_CONFLICT','DESTINATION_STATE_CONFLICT'].includes(error?.message))

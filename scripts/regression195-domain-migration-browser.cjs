@@ -240,6 +240,10 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     const clash=await clashCtx.newPage();
     await clash.goto(to+'/profile-transfer?mode=restore');
     await clash.evaluate(()=>{
+      window.retiredPush=false;
+      Object.defineProperty(navigator.serviceWorker,'getRegistration',{configurable:true,value:async()=>({
+        pushManager:{getSubscription:async()=>({unsubscribe:async()=>{window.retiredPush=true;return true;}})}
+      })});
       localStorage.setItem('fpchat:device-id','other-device');
       localStorage.setItem('fpchat:nick','Другой пользователь');
       localStorage.setItem('fpchat:room:OLDKEY1234567890',JSON.stringify({deviceId:'other-device',secret:'old secret'}));
@@ -252,6 +256,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     clash.once('dialog',dialog=>dialog.dismiss());
     await panel.locator('.danger').click();
     assert.equal(await clash.evaluate(()=>localStorage.getItem('fpchat:device-id')),'other-device');
+    assert.equal(await clash.evaluate(()=>window.retiredPush),false);
     await panel.locator('summary').click();
     for(const input of await panel.locator('input').all())await input.fill(pass);
     const saved=clash.waitForEvent('download');
@@ -265,6 +270,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await clash.getByText('Профиль восстановлен.',{exact:false}).waitFor();
     assert.equal(await clash.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
     assert.equal(await clash.evaluate(()=>localStorage.getItem('fpchat:room:OLDKEY1234567890')),null);
+    assert.equal(await clash.evaluate(()=>window.retiredPush),true);
     await clashCtx.close();
     console.log('PASS file conflict, declined confirmation, optional encrypted backup and replacement');
     const guestRestoreContext=await browser.newContext();

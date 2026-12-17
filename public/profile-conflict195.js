@@ -73,7 +73,20 @@
     const original=C.snapshot(localStorage);
     if(!await decision(status,controls,bundle))return false;
     await beforeReplace?.();
+    // A room subscription can outlive its local key. Retire only this browser's
+    // endpoint, never unsubscribe a device ID shared with the source site.
+    let registration;
+    try{
+      registration=await navigator.serviceWorker?.getRegistration?.('/');
+      const push=registration?.pushManager;
+      const subscription=await push?.getSubscription();
+      if(subscription && !await subscription.unsubscribe() && await push.getSubscription())
+        throw Error('SUBSCRIPTION_ACTIVE');
+    }catch{throw Error('PREVIOUS_PUSH_ACTIVE');}
     C.replaceProfile(localStorage,bundle,original);
+    try{
+      for(const notification of await registration?.getNotifications?.()||[])notification.close();
+    }catch{}
     return true;
   }
   window.FPProfileConflict195=Object.freeze({importOrAsk});
