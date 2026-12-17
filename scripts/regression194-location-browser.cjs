@@ -144,7 +144,7 @@ run(async({newClient,origin,errors})=>{
  await live.getByText('55.04000, 82.93000',{exact:true}).waitFor({timeout:20000});
  const toggle=shade.getByRole('switch',{name:'Не гасить экран'});
  await sender.evaluate(()=>testPower.lock.release());
- await shade.getByText(/Телефон разрешает автоблокировку/).waitFor();
+ await shade.getByText(/Экран может погаснуть/).waitFor();
  assert.equal(await toggle.isChecked(),false);
  await sender.evaluate(()=>{testPower.fail=true;});
  await toggle.click();
@@ -188,6 +188,14 @@ run(async({newClient,origin,errors})=>{
  assert.equal(await power(),1);
  assert.equal(await watchCount(),1);
  console.log('PASS resume after reconnect with latest position');
+ await sender.evaluate(()=>showChatsList());
+ await move(55.085);
+ await expectPoint('55.08500');
+ assert.equal(await watchCount(),1);
+ assert.equal(await power(),1);
+ await sender.evaluate(room=>openChat(room),a.roomId);
+ await bar.getByRole('button',{name:'Остановить',exact:true}).waitFor();
+ console.log('PASS sharing continues from chat list and survives room re-entry');
  await sender.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
  await live.getByText('Трансляция завершена',{exact:true}).waitFor({timeout:15000});
  d=await get();assert.equal(d.status,'stopped');assert.equal(await power(),0);

@@ -13,6 +13,7 @@ jobs:
       matrix:
         engine: [chromium, webkit]
     runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.55.0-noble
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +24,6 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: node scripts/regression194-location-browser.cjs
         env:
           FPCHAT_LOCATION_ENGINE: ${{ matrix.engine }}

@@ -259,7 +259,7 @@
   }
   function screenDenied(){
     for(const s of sessions.values())s.awake=false;
-    screenError='Телефон разрешает автоблокировку. Проверьте энергосбережение или повторите попытку.';
+    screenError='Экран может погаснуть. Проверьте энергосбережение или повторите попытку.';
     paintActive();
   }
   async function syncScreen(){
@@ -405,7 +405,10 @@
   }
   function tick(s){
     clearTimeout(s.timer);
-    if(!usable(s)||s.suspended||s.offline)return;
+    if(!usable(s)||s.suspended)return;
+    if(s.offline){
+      s.timer=setTimeout(()=>tick(s),Math.max(1,s.data.expiresAt+s.offset-Date.now()));return;
+    }
     if(!s.inflight&&Date.now()>=s.retryAt&&(!document.hidden||!s.check)){
       if(!s.check&&!document.hidden&&(s.watch==null||Date.now()-s.fixAt>=refreshInterval))watch(s);
       if(s.stopping)return;
@@ -433,7 +436,7 @@
         if(type==='pagehide'){
           if(!event.persisted){s.stopping=true;sessions.delete(sessionKey(s.ctx,s.id));}
           else s.suspended=true;
-        }else{s.offline=true;s.error='Нет связи. Трансляция приостановлена';}
+        }else{s.offline=true;s.error='Нет связи. Трансляция приостановлена';tick(s);}
       }
       void syncScreen();paintActive();return;
     }
@@ -446,17 +449,20 @@
     for(const s of sessions.values()){
       if(type==='pageshow')s.suspended=false;
       s.offline=!event.online;
-      if(s.stopping||s.suspended||s.offline||document.hidden)continue;
+      if(s.stopping||s.suspended)continue;
+      if(s.offline){tick(s);continue;}
+      if(document.hidden)continue;
       pause(s);s.last=0;s.retryAt=0;tick(s);
     }
     if(!document.hidden){void syncScreen();refreshMounted();queueFeed();}
   });
   function paintActive(){
+    if(typeof state==='undefined')return;
     shade?.render();
     const header=document.querySelector('.chat-view .chat-header');
     let bar=document.getElementById('fp-location-active194');
     const active=[...sessions.values()];
-    const people=roomFeed?.ctx.roomId===state.roomId?roomFeed.items:[];
+    const people=roomFeed?.ctx.roomId===state.roomId?roomFeed.items.filter(p=>Date.now()-p.localOffset<p.expiresAt):[];
     if(!header||(!active.length&&!people.length)){bar?.remove();return;}
     if(!bar){bar=el('div','fp-loc-active194');bar.id='fp-location-active194';header.after(bar);}
     const count=Math.max(active.filter(s=>s.ctx.roomId===state.roomId).length,people.length);
@@ -488,7 +494,16 @@
       const r=await api(ctx,null,'GET',{},ctx.view.context?.signal);
       const items=(await Promise.all(r.items.map(async item=>{try{return {...item,...await dec(ctx,item.point),localOffset:Date.now()-r.serverTime};}catch{return null;}}))).filter(Boolean);
       if(seq!==feedSequence||!current(ctx))return;
-      roomFeed={ctx,items};paintActive();updateRoomMap();
+      roomFeed={ctx,items};
+      // The live feed can arrive before (or instead of) WebSocket invalidation.
+      // Reuse the decrypted point for mounted cards without touching other rooms.
+      const byId=new Map(items.map(item=>[item.messageId,item]));
+      for(const root of document.querySelectorAll('.fp-location194')){
+        const rec=records.get(root),item=byId.get(rec?.id);
+        if(!item||!current(rec.ctx)||rec.ctx.roomId!==ctx.roomId||rec.data?.revision>=item.revision)continue;
+        rec.ticket++;rec.data=item;rec.point=C.position(item);rec.offset=item.localOffset;render(rec);
+      }
+      paintActive();updateRoomMap();
     }catch(e){if(seq!==feedSequence||!current(ctx))return;
       if(e.status===403||e.status===404){roomFeed=null;updateRoomMap();paintActive();}
       else if(roomMap&&current(roomMap.ctx))roomMap.note.textContent='Нет связи · последние полученные позиции';
@@ -561,7 +576,7 @@
     if(!current(rec.ctx))return;const ticket=++rec.ticket;
     try{
       const r=await api(rec.ctx,rec.id,'GET',{},rec.ctx.view.context?.signal),p=await dec(rec.ctx,r.location.point);
-      if(ticket!==rec.ticket||!current(rec.ctx))return;
+      if(ticket!==rec.ticket||!current(rec.ctx)||r.location.revision<rec.data?.revision)return;
       const sender=sessions.get(sessionKey(rec.ctx,rec.id));
       if(sender&&!sender.stopping&&r.location.status!=='active')finish(sender);
       rec.data=r.location;rec.offset=Date.now()-r.location.serverTime;rec.point=p;render(rec);
