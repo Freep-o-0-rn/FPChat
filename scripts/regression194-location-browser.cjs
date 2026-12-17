@@ -6,28 +6,7 @@ run(async({newClient,origin,errors})=>{
  const receiver=await newClient(page=>page.setViewportSize({width:390,height:844}));
  await sender.context().grantPermissions(['geolocation'],{origin});
  await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
- const a=await sender.evaluate(async()=>{
-   const deviceId=getOrCreateDeviceId(),secret='location194-'+crypto.randomUUID();
-   const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
-   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Sender194',roomSecret:secret,...recovery})});
-   if(!r.ok)throw Error('room create '+r.status);
-   const d=await r.json();
-   STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink,inviteExpiresAt:d.inviteExpiresAt});
-   upsertChat(d.publicId,{});return {roomId:d.publicId,deviceId,inviteLink:d.inviteLink};
- });
- const b=await receiver.evaluate(async invite=>{
-   const code=String(invite).split('/i/')[1]?.split(/[?#]/)[0]||'';
-   const deviceId=getOrCreateDeviceId();
-   const r=await fetch('/api/invites/'+encodeURIComponent(code)+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Receiver194'})});
-   if(!r.ok)throw Error('invite join '+r.status);
-   const d=await r.json();STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});
-   return {roomId:d.publicId,deviceId};
- },a.inviteLink);
- assert.equal(a.roomId,b.roomId);
- for(const page of [sender,receiver]){
-   await page.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
-   await page.waitForFunction(room=>state.roomId===room&&state.ws?.readyState===WebSocket.OPEN&&document.querySelector('#sendForm')&&window.FPLocation194,a.roomId);
- }
+ const {a,b}=await require('./location-pair194.cjs')(sender,receiver);
  let mapRequests=0;
  for(const page of [sender,receiver])page.on('request',r=>{if(r.url().includes('location-map194.html')||r.url().includes('tiles.openfreemap.org'))mapRequests++;});
  const open=async()=>{
@@ -87,6 +66,24 @@ run(async({newClient,origin,errors})=>{
  await hours.press('End');
  await sender.waitForFunction(()=>document.querySelector('[aria-label="Часы"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='24'&&document.querySelector('[aria-label="Минуты"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='0');
  await dialog.getByRole('radio',{name:'15 мин.',exact:true}).check();
+ // A browser can silently lose a watch when the OS suspends the tab. Keep the
+ // real Geolocation API, suppress only the old callback and simulate lifecycle.
+ await sender.evaluate(()=>{
+   const geo=navigator.geolocation,watch=geo.watchPosition.bind(geo),clear=geo.clearWatch.bind(geo);
+   const watches=new Set(),lost=new Set();
+   geo.watchPosition=(ok,fail,opts)=>{
+     const id=watch(p=>{if(!lost.has(id))ok(p);},fail,opts);
+     watches.add(id);return id;
+   };
+   geo.clearWatch=id=>{watches.delete(id);clear(id);};
+   let hidden=false;
+   Object.defineProperties(document,{visibilityState:{get:()=>hidden?'hidden':'visible'},hidden:{get:()=>hidden}});
+   window.testLive={watches,visibility(value){
+     hidden=value;
+     if(hidden)for(const id of watches)lost.add(id);
+     document.dispatchEvent(new Event('visibilitychange'));
+   }};
+ });
  await dialog.getByRole('button',{name:'Начать трансляцию'}).click();
  const live=receiver.locator('#messages .msg[data-message-type="live_location"]');
  await live.getByText('55.03000, 82.92000',{exact:true}).waitFor();
@@ -96,9 +93,37 @@ run(async({newClient,origin,errors})=>{
  let d=await get();assert.equal(d.status,'active');assert.equal(d.expiresAt-d.startedAt,900000);assert(!('latitude' in d.point));assert(!('longitude' in d.point));
  await sender.context().setGeolocation({latitude:55.04,longitude:82.93,accuracy:10});
  await live.getByText('55.04000, 82.93000',{exact:true}).waitFor({timeout:20000});
+ const move=latitude=>sender.context().setGeolocation({latitude,longitude:82.93,accuracy:10});
+ const expectPoint=lat=>live.getByText(lat+', 82.93000',{exact:true}).waitFor({timeout:10000});
+ const visibility=hidden=>sender.evaluate(hidden=>window.testLive.visibility(hidden),hidden);
+ const watchCount=()=>sender.evaluate(()=>window.testLive.watches.size);
+ await visibility(true);
+ await move(55.05);
+ await visibility(false);
+ await expectPoint('55.05000');
+ assert.equal(await watchCount(),1);
+ await visibility(true);
+ await sender.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+ assert.equal(await watchCount(),0);
+ await move(55.06);
+ await sender.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ await visibility(false);
+ await expectPoint('55.06000');
+ assert.equal(await watchCount(),1);
+ console.log('PASS fresh GPS after lost watch and page cache restore, single active watch');
+ await sender.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await move(55.07);
+ await move(55.08);
+ await sender.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await expectPoint('55.08000');
+ assert.equal(await watchCount(),1);
+ console.log('PASS resume after reconnect with latest position');
  await sender.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
  await live.getByText('Трансляция завершена',{exact:true}).waitFor({timeout:15000});
  d=await get();assert.equal(d.status,'stopped');
+ await visibility(true);await visibility(false);await move(55.09);
+ assert.equal(await watchCount(),0);
+ assert.equal((await get()).revision,d.revision);
  await sender.locator('#msgInput').fill('Контроль 194');await sender.locator('#sendBtn').click();
  await receiver.locator('#messages .msg[data-message-type="text"]').filter({hasText:'Контроль 194'}).waitFor();
  await receiver.goto(origin);
