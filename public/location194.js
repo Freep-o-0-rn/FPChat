@@ -91,55 +91,7 @@
     return data;
   }
   async function enc(ctx,point){const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');return encryptText(JSON.stringify(C.position(point)),key);}
-  const canUseAndroid=()=>/Android/i.test(navigator.userAgent)&&
-    (location.origin==='https://fpchat.ru'||['localhost','127.0.0.1'].includes(location.hostname));
-  const url64=bytes=>b64.encode(bytes).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-  async function dec(ctx,item){
-    let key=await getRoomKey(ctx.roomId);
-    if(!key)throw Error('Ключ чата недоступен');
-    if(item.pointKey){
-      const wrapped=C.encryptedPoint(item.pointKey);
-      const envelope=JSON.parse(await decryptText(wrapped.iv,wrapped.ciphertext,key));
-      if(envelope.room!==ctx.roomId||envelope.id!==item.messageId||envelope.v!==1)throw Error('Другая трансляция');
-      const bytes=b64.decode(envelope.key);
-      if(bytes.length!==32)throw Error('Неверный ключ');
-      key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt']);
-    }
-    const {iv,ciphertext}=item.point;
-    return C.position(JSON.parse(await decryptText(iv,ciphertext,key)));
-  }
-  function androidHandoff(rec){
-    const s=sessions.get(sessionKey(rec.ctx,rec.id));
-    if(!s?.control||!usable(s))return;
-    modal(rec.ctx,'Фоновая трансляция',(panel,err,close,signal)=>{
-      const note=el('small','fp-loc-hint194','Подготовка подключения…');
-      panel.append(note);
-      const open=el('a','fp-loc-btn194 fp-loc-android194','Открыть FPChat GPS');
-      open.hidden=true;open.rel='noreferrer';open.referrerPolicy='no-referrer';
-      panel.append(open);
-      let timer;
-      signal.addEventListener('abort',()=>{clearTimeout(timer);open.removeAttribute('href');},{once:true});
-      s.dismiss=close;
-      signal.addEventListener('abort',()=>{if(s.dismiss===close)s.dismiss=null;},{once:true});
-      (async()=>{
-        const key=crypto.getRandomValues(new Uint8Array(32)),roomKey=await getRoomKey(rec.ctx.roomId);
-        const wrappedKey=await encryptText(JSON.stringify({v:1,id:rec.id,room:rec.ctx.roomId,key:b64.encode(key)}),roomKey);
-        if(signal.aborted||!usable(s))return;
-        const path='/api/rooms/'+encodeURIComponent(rec.ctx.roomId)+'/messages/'+rec.id+'/location/android';
-        const res=await fetch(path,{method:'POST',cache:'no-store',signal,headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({deviceId:rec.ctx.deviceId,control:s.control,wrappedKey})});
-        const data=await res.json();
-        if(signal.aborted||!usable(s))return;
-        if(!res.ok||!data.ok||!/^[-_a-zA-Z0-9]{43}$/.test(data.ticket))throw Error();
-        // Explicit Android package. The ephemeral key is an Intent extra, never
-        // sent in a network URL, to the service worker or to local storage.
-        open.href='intent://share/#Intent;scheme=fpchatgps;package=ru.fpchat.location;S.ticket='+data.ticket+';S.key='+url64(key)+';end';
-        note.textContent='Нужно установить FPChat GPS на этот телефон. Откройте его и подтвердите получателей. Дождитесь уведомления о передаче и заблокируйте экран. Остановить можно здесь или в уведомлении.';
-        open.hidden=false;
-        timer=setTimeout(()=>{open.hidden=true;open.removeAttribute('href');note.textContent='Время подключения истекло. Откройте «В фоне» ещё раз.';},data.remainingMs);
-      })().catch(()=>{if(!signal.aborted)note.textContent='Не удалось подключиться. Проверьте сеть и повторите попытку.';});
-    });
-  }
+  async function dec(ctx,p){const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');return C.position(JSON.parse(await decryptText(p.iv,p.ciphertext,key)));}
   function gps(){return new Promise((resolve,reject)=>{
     if(!navigator.geolocation)return reject(Error('Геолокация недоступна'));
     navigator.geolocation.getCurrentPosition(p=>{try{resolve(C.position(p.coords));}catch(e){reject(e);}},()=>reject(Error('Не удалось определить местоположение. Проверьте разрешение.')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
@@ -261,7 +213,7 @@
         i.onchange=()=>{
           if(!i.checked)return;
           live=isLive;lookup++;err.textContent='';durationHost.hidden=!live;pointHost.hidden=live;
-          privacy.textContent=live?'Участники чата увидят ваше перемещение. '+(canUseAndroid()?'Для работы с заблокированным экраном после запуска нажмите «В фоне» в сообщении. Потребуется FPChat GPS.':'Браузер может приостановить GPS при сворачивании или блокировке экрана. Вернитесь в FPChat для обновления.'):mapHint;
+          privacy.textContent=live?'Участники чата увидят ваше перемещение. Оставьте FPChat на экране. При сворачивании или блокировке телефона GPS может приостановиться.':mapHint;
           submit.replaceChildren(icon(live?'live':'send'),live?'Начать трансляцию':'Отправить точку');
           submit.disabled=busy||(!live&&!p);
         };modes.append(l);
@@ -269,7 +221,7 @@
       durationHost.append(el('strong','','Длительность трансляции'));
       durationControls(durationHost,n=>{minutes=n;});
       panel.append(modes,pointHost,durationHost,privacy,submit);
-      const clientMessageId=crypto.randomUUID(),control=canUseAndroid()?url64(crypto.getRandomValues(new Uint8Array(32))):null;
+      const clientMessageId=crypto.randomUUID();
       async function send(){
         if(busy||signal.aborted)return;busy=true;submit.disabled=true;err.textContent='';
         modes.querySelectorAll('input').forEach(i=>i.disabled=true);
@@ -280,11 +232,10 @@
           const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');
           const body={type,minutes:duration,clientMessageId,title:await encryptText(live?'Трансляция геопозиции':'Геолокация',key),point:await enc(ctx,point)};
           if(signal.aborted||!current(ctx))return;
-          if(live&&control)body.androidControl=control;
           const result=await api(ctx,null,'POST',body);
           if(type==='live_location'){
             if(signal.aborted||!current(ctx)){await api(ctx,result.location.messageId,'PATCH',{op:'stop',revision:result.location.revision}).catch(()=>{});return;}
-            start(ctx,result.location,control);
+            start(ctx,result.location);
           }
           close();
           if(current(ctx)){await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}
@@ -303,11 +254,11 @@
     clearWatch(s);clearTimeout(s.timer);s.request?.abort();s.request=null;s.check=true;
   }
   function finish(s){
-    s.stopping=true;s.dismiss?.();s.control=null;pause(s);sessions.delete(sessionKey(s.ctx,s.id));refreshMounted(s.id);queueFeed();
+    s.stopping=true;pause(s);sessions.delete(sessionKey(s.ctx,s.id));refreshMounted(s.id);queueFeed();
   }
   async function stop(s){
     if(s.stopPending)return;
-    s.stopPending=true;s.stopping=true;s.dismiss?.();s.control=null;pause(s);
+    s.stopPending=true;s.stopping=true;pause(s);
     try{
       await s.inflight;
       await stopOnServer(s.ctx,s.id);
@@ -369,11 +320,11 @@
       if(result.location.revision>=s.data.revision){
         s.data=result.location;s.offset=Date.now()-s.data.serverTime;
       }
-      if(s.data.status!=='active'||s.data.source==='android'){finish(s);return;}
+      if(s.data.status!=='active'){finish(s);return;}
       s.check=false;s.error='';
     }catch(e){
-      if(s.stopping||s.suspended||s.offline||ctl.signal.aborted&&s.check&&s.request!==ctl)return;
-      if(e.status===403||e.status===404||e.code==='LOCATION_INACTIVE'||e.code==='LOCATION_ANDROID_ACTIVE'){finish(s);return;}
+      if(s.stopping||s.suspended||s.offline||s.request!==ctl)return;
+      if(e.status===403||e.status===404||e.code==='LOCATION_INACTIVE'){finish(s);return;}
       // A lost PATCH response can mean the server already advanced its revision.
       // Re-check ownership and status before acquiring a new fix.
       clearWatch(s);s.check=true;
@@ -390,16 +341,17 @@
     if(!s.inflight&&Date.now()>=s.retryAt&&(!document.hidden||!s.check)){
       if(!s.check&&!document.hidden&&(s.watch==null||Date.now()-s.fixAt>=refreshInterval))watch(s);
       if(s.stopping)return;
+      if(s.latest&&Date.now()-s.fixAt>refreshInterval)s.latest=null;
       if(s.check||s.latest&&Date.now()-s.last>=sendInterval){
         s.inflight=syncPosition(s).finally(()=>{s.inflight=null;paintActive();tick(s);});
       }
     }
     s.timer=setTimeout(()=>tick(s),1000);
   }
-  function start(ctx,data,control){
+  function start(ctx,data){
     const id=data.messageId,k=sessionKey(ctx,id);
     if(sessions.has(k)||data.status!=='active')return;
-    const s={ctx,id,data,control,offset:Date.now()-data.serverTime,watch:null,watchGeneration:0,
+    const s={ctx,id,data,offset:Date.now()-data.serverTime,watch:null,watchGeneration:0,
       inflight:null,request:null,latest:null,last:0,sampleAt:0,fixAt:0,retryAt:0,
       stopping:false,suspended:false,offline:false,check:false,error:'',timer:null};
     sessions.set(k,s);tick(s);paintActive();
@@ -411,7 +363,7 @@
       for(const s of sessions.values()){
         pause(s);
         if(type==='pagehide'){
-          if(!event.persisted){s.stopping=true;s.dismiss?.();s.control=null;sessions.delete(sessionKey(s.ctx,s.id));}
+          if(!event.persisted){s.stopping=true;sessions.delete(sessionKey(s.ctx,s.id));}
           else s.suspended=true;
         }else{s.offline=true;s.error='Нет связи. Трансляция приостановлена';}
       }
@@ -456,7 +408,7 @@
     const seq=++feedSequence;
     try{
       const r=await api(ctx,null,'GET',{},ctx.view.context?.signal);
-      const items=(await Promise.all(r.items.map(async item=>{try{return {...item,...await dec(ctx,item),localOffset:Date.now()-r.serverTime};}catch{return null;}}))).filter(Boolean);
+      const items=(await Promise.all(r.items.map(async item=>{try{return {...item,...await dec(ctx,item.point),localOffset:Date.now()-r.serverTime};}catch{return null;}}))).filter(Boolean);
       if(seq!==feedSequence||!current(ctx))return;
       roomFeed={ctx,items};paintActive();updateRoomMap();
     }catch(e){if(seq!==feedSequence||!current(ctx))return;
@@ -508,7 +460,7 @@
     if(d.type==='location')return coordinates(rec.point);
     const now=Date.now()-rec.offset;
     if(d.status!=='active'||now>=d.expiresAt)return 'Трансляция завершена';
-    return (d.source==='android'?'FPChat GPS · ':'')+formatTime(d.expiresAt-now)+' · '+(now-d.updatedAt>staleAfter?'Последняя точка '+ageText(now-d.updatedAt):'В эфире');
+    return formatTime(d.expiresAt-now)+' · '+(now-d.updatedAt>staleAfter?'Последняя точка '+ageText(now-d.updatedAt):'В эфире');
   }
   function render(rec){
     const d=rec.data;if(!d||!rec.point)return;
@@ -517,13 +469,10 @@
     rec.frame?.setPoint(rec.point);
     if(fullMap?.rec===rec){fullMap.frame.setPoint(rec.point);fullMap.note.textContent=statusText(rec);}
     const own=Number(state.me?.id)===Number(d.authorId),active=d.status==='active'&&Date.now()-rec.offset<d.expiresAt;
-    const android=d.source==='android',handoff=!!sessions.get(sessionKey(rec.ctx,rec.id))?.control;
-    const actionState=[own&&active,android,handoff].join('/');if(rec.actionState===actionState)return;rec.actionState=actionState;
+    const actionState=String(own&&active);if(rec.actionState===actionState)return;rec.actionState=actionState;
     rec.actions.replaceChildren();
     if(own&&active){
       rec.actions.append(btn('Остановить',async()=>{const s=sessions.get(sessionKey(rec.ctx,rec.id));if(s){await stop(s);return;}try{await stopOnServer(rec.ctx,rec.id);await refresh(rec);queueFeed();}catch(e){rec.status.textContent=e.message;}}));
-      if(android)return;
-      if(handoff)rec.actions.append(btn('В фоне',()=>androidHandoff(rec)));
       rec.actions.append(btn('Продлить',()=>modal(rec.ctx,'Продлить трансляцию',(panel,err,close)=>{
         let minutes=60;durationControls(panel,n=>{minutes=n;},[60,120,240]);
         panel.append(btn('Продлить',async()=>{try{const r=await api(rec.ctx,rec.id,'PATCH',{op:'extend',minutes,revision:rec.data.revision});const s=sessions.get(sessionKey(rec.ctx,rec.id));if(s){s.data=r.location;s.offset=Date.now()-r.location.serverTime;}close();await refresh(rec);}catch(e){err.textContent=e.message;}}));
@@ -533,10 +482,10 @@
   async function refresh(rec){
     if(!current(rec.ctx))return;const ticket=++rec.ticket;
     try{
-      const r=await api(rec.ctx,rec.id,'GET',{},rec.ctx.view.context?.signal),p=await dec(rec.ctx,r.location);
+      const r=await api(rec.ctx,rec.id,'GET',{},rec.ctx.view.context?.signal),p=await dec(rec.ctx,r.location.point);
       if(ticket!==rec.ticket||!current(rec.ctx))return;
       const sender=sessions.get(sessionKey(rec.ctx,rec.id));
-      if(sender&&!sender.stopping&&(r.location.source==='android'||r.location.status!=='active'))finish(sender);
+      if(sender&&!sender.stopping&&r.location.status!=='active')finish(sender);
       rec.data=r.location;rec.offset=Date.now()-r.location.serverTime;rec.point=p;render(rec);
     }catch(e){if(ticket===rec.ticket&&current(rec.ctx)){rec.status.textContent='Геопозиция недоступна';if(e.status===403||e.status===404){rec.data=null;rec.point=null;rec.coord.textContent='';rec.frame?.destroy();rec.frame=null;rec.actions.replaceChildren();rec.actionState=null;if(fullMap?.rec===rec)fullMap.close();}}}
   }

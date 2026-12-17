@@ -6,7 +6,28 @@ run(async({newClient,origin,errors})=>{
  const receiver=await newClient(page=>page.setViewportSize({width:390,height:844}));
  await sender.context().grantPermissions(['geolocation'],{origin});
  await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
- const {a,b}=await require('./location-pair194.cjs')(sender,receiver);
+ const a=await sender.evaluate(async()=>{
+   const deviceId=getOrCreateDeviceId(),secret='location194-'+crypto.randomUUID();
+   const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
+   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Sender194',roomSecret:secret,...recovery})});
+   if(!r.ok)throw Error('room create '+r.status);
+   const d=await r.json();
+   STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink,inviteExpiresAt:d.inviteExpiresAt});
+   upsertChat(d.publicId,{});return {roomId:d.publicId,deviceId,inviteLink:d.inviteLink};
+ });
+ const b=await receiver.evaluate(async invite=>{
+   const code=String(invite).split('/i/')[1]?.split(/[?#]/)[0]||'';
+   const deviceId=getOrCreateDeviceId();
+   const r=await fetch('/api/invites/'+encodeURIComponent(code)+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Receiver194'})});
+   if(!r.ok)throw Error('invite join '+r.status);
+   const d=await r.json();STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});
+   return {roomId:d.publicId,deviceId};
+ },a.inviteLink);
+ assert.equal(a.roomId,b.roomId);
+ for(const page of [sender,receiver]){
+   await page.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
+   await page.waitForFunction(room=>state.roomId===room&&state.ws?.readyState===WebSocket.OPEN&&document.querySelector('#sendForm')&&window.FPLocation194,a.roomId);
+ }
  let mapRequests=0;
  for(const page of [sender,receiver])page.on('request',r=>{if(r.url().includes('location-map194.html')||r.url().includes('tiles.openfreemap.org'))mapRequests++;});
  const open=async()=>{

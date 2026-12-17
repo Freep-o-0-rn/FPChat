@@ -58,18 +58,14 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
     if(title.iv===session.point.iv)fail(400,'LOCATION_IV_REUSE');
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,session.type,clientId,null).lastInsertRowid);
     insert.run(id,ctx.room.id,JSON.stringify(session));
-    android.create(id,session,body.androidControl);
     return {message:messageToDto(q.findMessageById.get(id,ctx.room.id)),location:dto(ctx,id,session),created:true};
   });
-  const mutate=db.transaction((ctx,id,body,pointKey=null)=>{
+  const mutate=db.transaction((ctx,id,body)=>{
     const stopping=body.op==='stop';
     const current=read(ctx,id,stopping);
     if(current.authorId!==ctx.actor.id)fail(403,'LOCATION_FORBIDDEN');
     if(!stopping&&(!isRoomOpen(ctx.room)||!userBlocks.roomSendGuard(ctx.room.id,ctx.deviceId).ok))fail(403,'ROOM_UNAVAILABLE');
-    if(!stopping&&current.source==='android'&&!pointKey)fail(409,'LOCATION_ANDROID_ACTIVE');
     const next=contract.mutate(current,body,ctx.actor.id,Date.now());
-    if(pointKey&&body.op==='update')next.pointKey=pointKey;
-    android.change(id,next,body.op);
     if(next!==current)update.run(JSON.stringify(next),ctx.room.id,id);
     return {location:dto(ctx,id,next),changed:next!==current};
   });
@@ -92,16 +88,10 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
     res.status(result.created?201:200).json({ok:true,...result});
   }));
   const path='/api/rooms/:publicId/messages/:messageId/location';
-  function announce(ctx,id,revision){
-    sendToRoomParticipants(ctx.room.public_id,{type:'location:update',roomId:ctx.room.public_id,messageId:id,revision});
-  }
-  const android=require('./location-android195').installAndroidLocation195({
-    app,db,q,path,route,fail,auth,read,mutate,update,announce,isRoomOpen,userBlocks
-  });
   app.get(path,route((req,res)=>{const ctx=auth(req,false),id=Number(req.params.messageId);res.json({ok:true,location:dto(ctx,id,read(ctx,id))});}));
   app.patch(path,route((req,res)=>{
     const ctx=auth(req,false),id=Number(req.params.messageId),result=mutate(ctx,id,req.body||{});
-    if(result.changed)announce(ctx,id,result.location.revision);
+    if(result.changed)sendToRoomParticipants(ctx.room.public_id,{type:'location:update',roomId:ctx.room.public_id,messageId:id,revision:result.location.revision});
     res.json({ok:true,...result});
   }));
 }
