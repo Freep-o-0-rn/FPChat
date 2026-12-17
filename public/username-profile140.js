@@ -380,7 +380,8 @@
         if (currentRole !== 'service') {
           setStatus(currentUsername ? `✓ @${currentUsername} — ваш текущий username` : 'Введите username, чтобы проверить доступность.', currentUsername ? 'success' : '');
         }
-        if (currentNick() && currentNick() !== lastSyncedName) syncDisplayName(true);
+        const autoGuest = !currentUsername && !lastSyncedName && /^Гость-[0-9]{5}$/.test(currentNick());
+        if (!autoGuest && currentNick() && currentNick() !== lastSyncedName) syncDisplayName(true);
       } catch {
         setStatus('Не удалось загрузить username.', 'error');
       }

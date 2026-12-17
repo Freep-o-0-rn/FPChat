@@ -47,6 +47,25 @@ assert.throws(()=>C.applyImport(conflicting,bundle),/IDENTITY_CONFLICT/);
 assert.equal(conflicting.getItem('fpchat:device-id'),'another-device');
 const mixed=new Storage([['fpchat:device-id',device],['fpchat:room:'+room,JSON.stringify({deviceId:device,secret:'different'})]]);
 assert.throws(()=>C.applyImport(mixed,bundle),/STATE_CONFLICT/);
+const replaced=new Storage([['fpchat:device-id','previous'],['fpchat:room:'+second,'old secret'],
+  ['fpchat:profile-setup:v1','old setup'],['unrelated','keep'],['fpchat:migration:flow:v1','in progress']]);
+const previous=C.snapshot(replaced);
+replaced.setItem('fpchat:nick','changed');
+assert.throws(()=>C.replaceProfile(replaced,bundle,previous),/CONCURRENT_STORAGE_CHANGE/);
+replaced.removeItem('fpchat:nick');
+const set=replaced.setItem.bind(replaced);
+let stop=true;
+replaced.setItem=(k,v)=>{if(stop&&k==='fpchat:theme'){stop=false;throw Error('quota');}set(k,v);};
+assert.throws(()=>C.replaceProfile(replaced,bundle,previous),/quota/);
+assert.deepEqual(C.snapshot(replaced),previous);
+assert.equal(replaced.getItem(C.JOURNAL),null);
+C.replaceProfile(replaced,bundle,previous);
+assert.deepEqual(C.capture(replaced),bundle);
+assert.equal(replaced.getItem('fpchat:room:'+second),null);
+assert.equal(replaced.getItem('fpchat:profile-setup:v1'),null);
+assert.equal(replaced.getItem('unrelated'),'keep');
+assert.equal(replaced.getItem('fpchat:migration:flow:v1'),'in progress');
+console.log('PASS explicit replace, stale snapshot, selective removal and rollback');
 const failing=new Storage();
 let failOnce=true;
 const save=failing.setItem.bind(failing);
@@ -102,7 +121,7 @@ console.log('PASS storage allowlist, identities, conflicts, exact retry, quota r
     global.fetch=async(url,request)=>{
       calls++;
       assert.equal(url,'/api/profile/unused-guest');
-      assert.deepEqual(JSON.parse(request.body),{deviceId:guestId});
+      assert.deepEqual(JSON.parse(request.body),{deviceId:guestId,guest:'Гость-45678'});
       return {ok:true,json:async()=>({unused:true})};
     };
     for(const [key,value] of [['fpchat:nick','Настоящий профиль'],['fpchat:theme','dark'],['fpchat:profile-setup:v1','{}'],

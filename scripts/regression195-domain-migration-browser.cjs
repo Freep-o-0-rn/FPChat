@@ -32,6 +32,11 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
       const response=await fetch(origin+'/manifest.webmanifest');assert(response.ok);
       const manifest=await response.json();
       assert.equal(manifest.name,'FPChat');
+      if(origin===from)assert.deepEqual(manifest.scope_extensions,[{type:'origin',origin:to}]);
+      else assert.equal(manifest.scope_extensions,undefined);
+      const association=await fetch(origin+'/.well-known/web-app-origin-association');
+      if(origin===to)assert.deepEqual(await association.json(),{[from+'/']:{scope:'/'}});
+      else assert.equal(association.status,404);
       assert.equal(new URL(manifest.id,origin).href,origin+'/');
       assert.equal(new URL(manifest.start_url,origin).href,origin+'/');
       assert.equal(new URL(manifest.scope,origin).href,origin+'/');
@@ -231,11 +236,47 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await restore.waitForFunction(()=>window.__fpBootReady169At,{timeout:25000});
     assert.equal(await restore.getByRole('heading',{name:'FPChat — первое открытие'}).count(),0);
     await recoveryContext.close();
+    const clashCtx=await browser.newContext({viewport:{width:360,height:740}});
+    const clash=await clashCtx.newPage();
+    await clash.goto(to+'/profile-transfer?mode=restore');
+    await clash.evaluate(()=>{
+      localStorage.setItem('fpchat:device-id','other-device');
+      localStorage.setItem('fpchat:nick','Другой пользователь');
+      localStorage.setItem('fpchat:room:OLDKEY1234567890',JSON.stringify({deviceId:'other-device',secret:'old secret'}));
+    });
+    await clash.locator('#backupFile').setInputFiles(backupFile);
+    await clash.locator('#backupPassword').fill(pass);
+    await clash.locator('#backupRestore').click();
+    const panel=clash.locator('.fp-conflict195');
+    await panel.waitFor();
+    clash.once('dialog',dialog=>dialog.dismiss());
+    await panel.locator('.danger').click();
+    assert.equal(await clash.evaluate(()=>localStorage.getItem('fpchat:device-id')),'other-device');
+    await panel.locator('summary').click();
+    for(const input of await panel.locator('input').all())await input.fill(pass);
+    const saved=clash.waitForEvent('download');
+    await panel.getByText('Скачать копию').click();
+    const savedPath=path.join(tmp,'before.fpchat-profile');
+    await (await saved).saveAs(savedPath);
+    const copy=await require('../public/profile-backup-crypto195').open(fs.readFileSync(savedPath,'utf8'),pass);
+    assert.equal(new Map(copy.entries).get('fpchat:device-id'),'other-device');
+    clash.once('dialog',dialog=>dialog.accept());
+    await panel.locator('.danger').click();
+    await clash.getByText('Профиль восстановлен.',{exact:false}).waitFor();
+    assert.equal(await clash.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    assert.equal(await clash.evaluate(()=>localStorage.getItem('fpchat:room:OLDKEY1234567890')),null);
+    await clashCtx.close();
+    console.log('PASS file conflict, declined confirmation, optional encrypted backup and replacement');
     const guestRestoreContext=await browser.newContext();
     const guestRestore=await guestRestoreContext.newPage();
     await guestRestore.goto(to+'/');
     await guestRestore.waitForFunction(()=>window.__fpBootReady169At,null,{timeout:20000});
     assert.notEqual(await guestRestore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    // Simulate the initial nickname auto-sync done by 195.5.
+    assert(await guestRestore.evaluate(async()=> (await fetch('/api/profile/display-name',{
+      method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        deviceId:localStorage.getItem('fpchat:device-id'),displayName:localStorage.getItem('fpchat:nick')})
+    })).ok));
     await guestRestore.goto(to+'/profile-transfer');
     await guestRestore.locator('#backupFile').setInputFiles(backupFile);
     await guestRestore.locator('#backupPassword').fill(pass);
@@ -295,7 +336,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     assert.equal(await conflict.evaluate(id=>localStorage.getItem('fpchat:room:'+id),publicId),null);
     const profiles=await conflictContext.storageState();
     assert(profiles.origins.find(o=>o.origin===from).localStorage.some(item=>item.name==='fpchat:room:'+publicId));
-    await conflict.getByRole('link',{name:'Вернуться в FPChat'}).click();
+    await conflict.getByRole('button',{name:'Отмена',exact:true}).click();
     await conflict.waitForURL(from+'/',{timeout:20000});
     const paused=conflict.getByRole('dialog',{name:'FPChat переезжает!'});
     await paused.waitFor({timeout:30000});
@@ -304,6 +345,15 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await conflict.waitForTimeout(1800);
     assert.equal(conflict.url(),from+'/');
     console.log('PASS conflict leaves both origins unchanged and returning after failure does not loop');
+    await conflict.goto(from+'/domain-migration#retry');
+    await conflict.getByRole('button',{name:'Переезжаем',exact:true}).click();
+    await conflict.locator('.fp-conflict195').waitFor({timeout:30000});
+    conflict.once('dialog',dialog=>dialog.accept());
+    await conflict.locator('.fp-conflict195 .danger').click();
+    await conflict.waitForURL(to+'/',{timeout:30000});
+    assert.equal(await conflict.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
+    assert.equal(await conflict.evaluate(id=>JSON.parse(localStorage.getItem('fpchat:room:'+id)).secret,publicId),secret);
+    console.log('PASS retry conflict and explicitly replace without a backup');
     await conflictContext.close();
     const noticeContext=await browser.newContext({viewport:{width:360,height:740}});
     // Reproduce a prior ordinary browser visit to the new domain before using
@@ -316,7 +366,8 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     await visited.close();
     let checked=0,failedConfig=false;
     await noticeContext.route(to+'/api/profile/unused-guest',route=>{
-      assert.deepEqual(route.request().postDataJSON(),{deviceId:guest});checked++;
+      const body=route.request().postDataJSON();
+      assert.equal(body.deviceId,guest);assert.match(body.guest,/^Гость-[0-9]{5}$/);checked++;
       if(checked===1)return route.abort('connectionreset');
       return route.continue();
     });

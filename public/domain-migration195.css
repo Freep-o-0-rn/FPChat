@@ -56,3 +56,14 @@
 #backupControls hr { border:0; border-top:1px solid #8a96a5; margin:18px 0; }
 
 .fp-setup-address195 { box-sizing:border-box; width:100%; min-width:0; padding:9px; border:1px solid var(--border,#dce4ee); border-radius:8px; background:var(--bg,#f0f3f8); color:var(--text,#1d2733); font:inherit; }
+
+.fp-conflict195 { text-align:left; overflow-wrap:anywhere; margin-bottom:16px; }
+.fp-conflict195 p { margin:12px 0; font-size:14px; }
+.fp-conflict195 details { padding:12px 0; border-block:1px solid #8393a866; }
+.fp-conflict195 summary { cursor:pointer; font-weight:600; }
+.fp-conflict195 label { display:block; margin-top:10px; font-size:14px; }
+.fp-conflict195 input { box-sizing:border-box; width:100%; font-size:16px; padding:10px; margin:5px 0 10px; border:1px solid #8393a8; border-radius:9px; }
+.fp-conflict195 small { display:block; margin:12px 0; }
+.fp-conflict195 .danger { background:#bc293c; }
+.fp-conflict195 .cancel { background:transparent; color:inherit; border:1px solid #8393a8; }
+.fp-conflict195 button:disabled { opacity:.55; }

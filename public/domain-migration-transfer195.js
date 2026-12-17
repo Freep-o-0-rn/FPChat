@@ -169,7 +169,17 @@
       // Membership is always enforced by existing chat APIs; no new participant
       // or recovery bypass is created by migration.
       if(localStorage.getItem(C.JOURNAL)!==null)C.rollback(localStorage);
-      await C.importProfile(localStorage,bundle);
+      const imported=await window.FPProfileConflict195.importOrAsk(bundle,status,null,async()=>{
+        // The relay may have expired or been cancelled during the decision.
+        const fresh=await call('download',{flow,destinationToken:session.destinationToken});
+        ensureBinding(fresh,session);
+        sessionFor(flow,'to');
+        if(L.freezeRecord()?.flow!==flow)throw Error('FLOW_EXPIRED');
+      });
+      if(!imported){
+        try{await keyRecord(flow,'delete');}catch{}
+        clear();L.thaw(flow);return jump(config.from,['cancel',flow]);
+      }
       // Existing values must be readable before acknowledging the relay.
       if(C.planImport(localStorage,bundle).length)throw Error('IMPORT_VERIFICATION_FAILED');
       // Persistent, origin-local setup receipt: never import browser permission decisions.
@@ -210,6 +220,7 @@
     location.replace(config.from+'/');
   }
   function errorText(error){
+    if(error?.message==='CONCURRENT_STORAGE_CHANGE')return 'Профиль изменился. Начните перенос заново.';
     if(error?.message==='GUEST_CHECK_FAILED')return 'Не удалось проверить пустой профиль. Проверьте подключение. Перенос можно продолжить.';
     if(['DESTINATION_IDENTITY_CONFLICT','DESTINATION_STATE_CONFLICT'].includes(error?.message))
       return 'На новом адресе есть сохранённые данные FPChat. Мы сохранили оба профиля. Продолжите в другом профиле браузера или вернитесь в чат.';

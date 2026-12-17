@@ -132,32 +132,32 @@
     const source=validate(bundle);
     const guest=emptyGuest(storage);
     const sourceId=source.get(IDENTITY);
+    const guestName=storage.getItem('fpchat:nick');
     if(!guest||!sourceId||guest===sourceId)return applyImport(storage,bundle);
-    // Never upload the incoming identity, room keys or backup. Only the UUID
-    // already created by this origin is checked. Network errors fail closed.
+    // Never upload the incoming identity, room keys or backup. Only the generated UUID and default
+    // nickname of the destination guest are checked. Network errors fail closed.
     for(let attempt=0;;attempt++){
       if(emptyGuest(storage)!==guest)fail('DESTINATION_IDENTITY_CONFLICT');
       let response,answer;
       try{
         response=await fetch('/api/profile/unused-guest',{method:'POST',redirect:'error',cache:'no-store',
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:guest}),signal:AbortSignal.timeout(8000)});
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:guest,guest:guestName}),signal:AbortSignal.timeout(8000)});
         if(response.ok)answer=await response.json();
       }catch{}
       if(response?.ok&&typeof answer?.unused==='boolean'){
-        if(!answer.unused||emptyGuest(storage)!==guest)fail('DESTINATION_IDENTITY_CONFLICT');
+        if(!answer.unused||emptyGuest(storage)!==guest||storage.getItem('fpchat:nick')!==guestName)fail('DESTINATION_IDENTITY_CONFLICT');
         break;
       }
       if(attempt>=2||(response&&response.status<500&&response.status!==429))fail('GUEST_CHECK_FAILED');
       await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
     }
     // Same exclusive lock, rollback journal and verification as a clean import.
-    return applyImport(storage,bundle,guest);
+    return replaceProfile(storage,bundle,snapshot(storage));
   }
-  function planImport(storage, bundle, verifiedGuest=null) {
+  function planImport(storage, bundle) {
     const source = validate(bundle);
     const existingId = storage.getItem(IDENTITY);
-    const placeholder=!!verifiedGuest&&existingId===verifiedGuest&&emptyGuest(storage)===verifiedGuest;
-    if (!placeholder && existingId !== null && existingId !== source.get(IDENTITY)) fail('DESTINATION_IDENTITY_CONFLICT');
+    if (existingId !== null && existingId !== source.get(IDENTITY)) fail('DESTINATION_IDENTITY_CONFLICT');
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
       if ((isRoomKey(key || '') || key === PENDING || key === ROOMS) && !source.has(key)) {
@@ -174,20 +174,44 @@
     for (const [key,value] of rows) {
       const old = storage.getItem(key);
       if (old === value) continue;
-      if (old !== null && (isRoomKey(key) || key === PENDING || key === ROOMS || (existingId !== null && !placeholder))) {
+      if (old !== null && (isRoomKey(key) || key === PENDING || key === ROOMS || existingId !== null)) {
         if (!((key === ROOMS && old === '[]') || (key === PENDING && old === '{}'))) fail('DESTINATION_STATE_CONFLICT');
       }
       changes.push({key,old,value});
     }
     return changes;
   }
+  // Only a local, explicit decision may replace a conflicting destination.
+  // Compare exact values again after the user has had time to save a backup.
+  function snapshot(storage) {
+    const result=new Map();
+    for(let i=0;i<storage.length;i++){
+      const key=storage.key(i);
+      if(allowed(key)||key==='fpchat:profile-setup:v1')result.set(key,storage.getItem(key));
+    }
+    return result;
+  }
+  function replaceProfile(storage,bundle,previous) {
+    const source=validate(bundle);
+    if(storage.getItem(JOURNAL)!==null)fail('UNFINISHED_IMPORT');
+    const current=snapshot(storage);
+    if(current.size!==previous.size||[...current].some(([key,v])=>previous.get(key)!==v))
+      fail('CONCURRENT_STORAGE_CHANGE');
+    const changes=[];
+    for(const key of new Set([...current.keys(),...source.keys()])){
+      const old=current.get(key)??null,value=source.get(key)??null;
+      if(old!==value)changes.push({key,old,value});
+    }
+    return commit(storage,changes,()=>{if(planImport(storage,bundle).length)fail('IMPORT_VERIFICATION_FAILED');});
+  }
   function readJournal(storage) {
     const raw = storage.getItem(JOURNAL);
     if (raw === null) return null;
     const value = parse(raw);
     if (!record(value) || value.schema !== SCHEMA || !Array.isArray(value.changes) ||
-      value.changes.length > MAX_ENTRIES || value.changes.some(item => !record(item) || !allowed(item.key) ||
-      !(item.old === null || typeof item.old === 'string') || typeof item.value !== 'string')) fail('INVALID_IMPORT_JOURNAL');
+      value.changes.length > MAX_ENTRIES*2+1 || value.changes.some(item => !record(item) ||
+      !(allowed(item.key)||item.key==='fpchat:profile-setup:v1') ||
+      !(item.old === null || typeof item.old === 'string') || !(item.value === null || typeof item.value === 'string'))) fail('INVALID_IMPORT_JOURNAL');
     return value;
   }
   function rollback(storage) {
@@ -206,9 +230,12 @@
     storage.removeItem(JOURNAL);
     return true;
   }
-  function applyImport(storage, bundle, verifiedGuest=null) {
+  function applyImport(storage, bundle) {
     if (storage.getItem(JOURNAL) !== null) fail('UNFINISHED_IMPORT');
-    const changes = planImport(storage, bundle, verifiedGuest);
+    return commit(storage,planImport(storage,bundle));
+  }
+  function commit(storage,changes,verify) {
+    if(changes.length>MAX_ENTRIES*2+1)fail('BUNDLE_TOO_LARGE');
     if (!changes.length) return 0;
     const journal = JSON.stringify({schema:SCHEMA,changes});
     storage.setItem(JOURNAL,journal);
@@ -216,9 +243,11 @@
     try {
       for (const item of changes) {
         if (storage.getItem(item.key) !== item.old) fail('CONCURRENT_STORAGE_CHANGE');
-        storage.setItem(item.key,item.value);
+        if(item.value===null)storage.removeItem(item.key);
+        else storage.setItem(item.key,item.value);
         if (storage.getItem(item.key) !== item.value) fail('IMPORT_WRITE_FAILED');
       }
+      verify?.();
       storage.removeItem(JOURNAL);
       return changes.length;
     } catch (error) {
@@ -243,5 +272,5 @@
     }
     return [...pairs.values()];
   }
-  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,rollback,roomPairs});
+  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,replaceProfile,rollback,roomPairs});
 });

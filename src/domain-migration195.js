@@ -162,6 +162,19 @@ function installDomainMigration195(app,config,{publicDir=path.join(__dirname,'..
     res.set({'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
     next();
   };
+  // Associate only the configured destination with the original app.
+  // Keep the manifest ID and start URL on their respective origins.
+  let manifest;
+  app.get('/manifest.webmanifest',noStore,(req,res,next)=>{
+    if(hostRole(req)!=='from'||now()>=config.end)return next();
+    manifest??=JSON.parse(require('node:fs').readFileSync(path.join(publicDir,'manifest.webmanifest'),'utf8'));
+    res.type('application/manifest+json').send(JSON.stringify({...manifest,
+      scope_extensions:[{type:'origin',origin:config.to}]}));
+  });
+  app.get('/.well-known/web-app-origin-association',noStore,(req,res)=>{
+    if(hostRole(req)!=='to'||now()>=config.end)return res.sendStatus(404);
+    res.json({[config.from+'/']:{scope:'/'}});
+  });
   app.get(PREFIX+'/config',noStore,(req,res)=>{
     const role=hostRole(req);
     if(!role)return res.status(404).json({enabled:false});
@@ -214,7 +227,8 @@ function installGuestCheck(app,db){
       // Prepared lazily after the normal startup installers create their tables.
       query??=db.prepare(`SELECT
         EXISTS(SELECT 1 FROM user_profiles WHERE device_id=@id) OR
-        EXISTS(SELECT 1 FROM user_identities WHERE device_id=@id) OR
+        EXISTS(SELECT 1 FROM user_identities WHERE device_id=@id
+          AND (display_name<>@guest OR created_at<>updated_at)) OR
         EXISTS(SELECT 1 FROM user_privacy_settings WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM participants WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM recovery WHERE device_id=@id) OR
@@ -228,7 +242,10 @@ function installGuestCheck(app,db){
         EXISTS(SELECT 1 FROM chat_request_pair_resets WHERE sender_device_id=@id OR target_device_id=@id) OR
         EXISTS(SELECT 1 FROM system_events WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM invites WHERE used_by_device_id=@id) AS used`);
-      return res.json({unused:query.get({id}).used===0});
+      // An initial visit to Profile in 195.5 synced even the generated name.
+      const guest=typeof req.body.guest==='string' && /^Гость-[0-9]{5}$/.test(req.body.guest)
+        ?req.body.guest:'';
+      return res.json({unused:query.get({id,guest}).used===0});
     }catch{return res.status(503).json({error:'GUEST_CHECK_FAILED'});}
   });
 }
