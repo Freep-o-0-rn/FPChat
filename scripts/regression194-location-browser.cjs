@@ -2,7 +2,24 @@
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 run(async({newClient,origin,errors})=>{
- const sender=await newClient(page=>page.setViewportSize({width:320,height:680}));
+ const sender=await newClient(async page=>{
+   await page.setViewportSize({width:320,height:680});
+   await page.addInitScript(()=>{
+     // Device power management is emulated separately from browser geolocation.
+     const power=window.testPower={requests:0,held:0,fail:false};
+     Object.defineProperty(navigator,'wakeLock',{value:{request:async type=>{
+       if(type!=='screen'||power.fail)throw new DOMException('Denied','NotAllowedError');
+       power.requests++;power.held++;
+       const lock=power.lock=new EventTarget();
+       lock.released=false;
+       lock.release=async()=>{
+         if(lock.released)return;
+         power.held--;lock.released=true;lock.dispatchEvent(new Event('release'));
+       };
+       return lock;
+     }}});
+   });
+ });
  const receiver=await newClient(page=>page.setViewportSize({width:390,height:844}));
  await sender.context().grantPermissions(['geolocation'],{origin});
  await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
@@ -79,6 +96,10 @@ run(async({newClient,origin,errors})=>{
  await sender.setViewportSize({width:390,height:844});
  await open();
  await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
+ const awake=dialog.getByRole('switch',{name:'Не гасить экран'});
+ assert.equal(await awake.isChecked(),false);
+ assert.equal(await sender.evaluate(()=>testPower.requests),0);
+ await awake.check();
  await dialog.getByRole('radio',{name:'Указать своё время'}).check();
  const hours=dialog.getByRole('spinbutton',{name:'Часы'});
  const minutes=dialog.getByRole('spinbutton',{name:'Минуты'});
@@ -87,6 +108,24 @@ run(async({newClient,origin,errors})=>{
  await hours.press('End');
  await sender.waitForFunction(()=>document.querySelector('[aria-label="Часы"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='24'&&document.querySelector('[aria-label="Минуты"][role="spinbutton"]')?.getAttribute('aria-valuenow')==='0');
  await dialog.getByRole('radio',{name:'15 мин.',exact:true}).check();
+ // A browser can silently lose a watch when the OS suspends the tab. Keep the
+ // real Geolocation API, suppress only the old callback and simulate lifecycle.
+ await sender.evaluate(()=>{
+   const geo=navigator.geolocation,watch=geo.watchPosition.bind(geo),clear=geo.clearWatch.bind(geo);
+   const watches=new Set(),lost=new Set();
+   geo.watchPosition=(ok,fail,opts)=>{
+     const id=watch(p=>{if(!lost.has(id))ok(p);},fail,opts);
+     watches.add(id);return id;
+   };
+   geo.clearWatch=id=>{watches.delete(id);clear(id);};
+   let hidden=false;
+   Object.defineProperties(document,{visibilityState:{get:()=>hidden?'hidden':'visible'},hidden:{get:()=>hidden}});
+   window.testLive={watches,visibility(value){
+     hidden=value;
+     if(hidden)for(const id of watches)lost.add(id);
+     document.dispatchEvent(new Event('visibilitychange'));
+   }};
+ });
  await dialog.getByRole('button',{name:'Начать трансляцию'}).click();
  const live=receiver.locator('#messages .msg[data-message-type="live_location"]');
  await live.getByText('55.03000, 82.92000',{exact:true}).waitFor();
@@ -94,11 +133,78 @@ run(async({newClient,origin,errors})=>{
  const endpoint=origin+'/api/rooms/'+a.roomId+'/messages/'+id+'/location';
  const get=async()=>{const r=await fetch(endpoint+'?deviceId='+encodeURIComponent(b.deviceId));assert(r.ok);return (await r.json()).location;};
  let d=await get();assert.equal(d.status,'active');assert.equal(d.expiresAt-d.startedAt,900000);assert(!('latitude' in d.point));assert(!('longitude' in d.point));
+ const power=()=>sender.evaluate(()=>testPower.held);
+ assert.equal(await power(),1);
+ const bar=sender.locator('#fp-location-active194');
+ await sender.setViewportSize({width:320,height:680});
+ await fits(bar);
+ assert(await bar.locator('.fp-loc-live-label194').evaluate(node=>node.getBoundingClientRect().height<26),'count must stay beside its label');
+ await bar.getByRole('button',{name:'Затемнить экран'}).click();
+ const shade=sender.locator('.fp-loc-night194[open]');
+ await shade.getByText('Автоблокировка приостановлена').waitFor();
+ await fits(shade);
  await sender.context().setGeolocation({latitude:55.04,longitude:82.93,accuracy:10});
  await live.getByText('55.04000, 82.93000',{exact:true}).waitFor({timeout:20000});
+ const toggle=shade.getByRole('switch',{name:'Не гасить экран'});
+ await sender.evaluate(()=>testPower.lock.release());
+ await shade.getByText(/Экран может погаснуть/).waitFor();
+ assert.equal(await toggle.isChecked(),false);
+ await sender.evaluate(()=>{testPower.fail=true;});
+ await toggle.click();
+ assert.equal(await power(),0);
+ assert.equal(await toggle.isChecked(),false);
+ await sender.evaluate(()=>{testPower.fail=false;});
+ await toggle.check();
+ assert.equal(await power(),1);
+ await toggle.uncheck();
+ assert.equal(await power(),0);
+ await toggle.check();
+ await shade.getByRole('button',{name:'Закрыть'}).click();
+ console.log('PASS screen dimmer, moving GPS, power denial, system release and user toggle');
+ const move=latitude=>sender.context().setGeolocation({latitude,longitude:82.93,accuracy:10});
+ const expectPoint=lat=>live.getByText(lat+', 82.93000',{exact:true}).waitFor({timeout:10000});
+ const visibility=hidden=>sender.evaluate(hidden=>window.testLive.visibility(hidden),hidden);
+ const watchCount=()=>sender.evaluate(()=>window.testLive.watches.size);
+ await visibility(true);
+ assert.equal(await power(),0);
+ await move(55.05);
+ await visibility(false);
+ await expectPoint('55.05000');
+ assert.equal(await power(),1);
+ assert.equal(await watchCount(),1);
+ await visibility(true);
+ await sender.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+ assert.equal(await watchCount(),0);
+ await move(55.06);
+ await sender.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ await visibility(false);
+ await expectPoint('55.06000');
+ assert.equal(await power(),1);
+ assert.equal(await watchCount(),1);
+ console.log('PASS fresh GPS after lost watch and page cache restore, single active watch');
+ await sender.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ assert.equal(await power(),0);
+ await move(55.07);
+ await move(55.08);
+ await sender.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await expectPoint('55.08000');
+ assert.equal(await power(),1);
+ assert.equal(await watchCount(),1);
+ console.log('PASS resume after reconnect with latest position');
+ await sender.evaluate(()=>showChatsList());
+ await move(55.085);
+ await expectPoint('55.08500');
+ assert.equal(await watchCount(),1);
+ assert.equal(await power(),1);
+ await sender.evaluate(room=>openChat(room),a.roomId);
+ await bar.getByRole('button',{name:'Остановить',exact:true}).waitFor();
+ console.log('PASS sharing continues from chat list and survives room re-entry');
  await sender.locator('#fp-location-active194').getByRole('button',{name:'Остановить',exact:true}).click();
  await live.getByText('Трансляция завершена',{exact:true}).waitFor({timeout:15000});
- d=await get();assert.equal(d.status,'stopped');
+ d=await get();assert.equal(d.status,'stopped');assert.equal(await power(),0);
+ await visibility(true);await visibility(false);await move(55.09);
+ assert.equal(await watchCount(),0);
+ assert.equal((await get()).revision,d.revision);
  await sender.locator('#msgInput').fill('Контроль 194');await sender.locator('#sendBtn').click();
  await receiver.locator('#messages .msg[data-message-type="text"]').filter({hasText:'Контроль 194'}).waitFor();
  await receiver.goto(origin);
@@ -135,4 +241,4 @@ run(async({newClient,origin,errors})=>{
  assert.deepEqual(errors,[]);
  console.log('PASS map theme in point, thumbnail, manual picker and settings, client isolation, page reload and narrow screens');
  console.log('PASS two-client location, no automatic map requests, duration wheel limits, live movement, stop and ordinary message');
-}).catch(e=>{console.error(e);process.exitCode=1;});
+},{engine:process.env.FPCHAT_LOCATION_ENGINE||'chromium'}).catch(e=>{console.error(e);process.exitCode=1;});
