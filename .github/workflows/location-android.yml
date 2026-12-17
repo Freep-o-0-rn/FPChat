@@ -1,0 +1,35 @@
+name: FPChat GPS for Android
+on:
+  push:
+    branches: ['feature/background-location-195']
+    paths: ['android-location/**', '.github/workflows/location-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Assemble test APK
+        working-directory: android-location
+        run: |
+          gradle --no-daemon :app:assembleDebug :app:lintDebug
+          cp app/build/outputs/apk/debug/app-debug.apk FPChat-GPS-test.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose FPChat-GPS-test.apk
+          sha256sum FPChat-GPS-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FPChat-GPS-test
+          path: android-location/FPChat-GPS-test.apk
+          if-no-files-found: error
