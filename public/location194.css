@@ -186,3 +186,7 @@
 .fp-loc-night-body194 .fp-loc-btn194{background:#191c20;color:#e3a5a5}
 @media(max-width:430px){.fp-loc-active194{padding-inline:6px;gap:2px}.fp-loc-live-label194{font-size:12px;gap:3px;min-width:0}.fp-loc-active194 .fp-loc-btn194{font-size:12px;padding-inline:5px}}
 @media(max-width:370px){.fp-loc-active194:has(.fp-loc-shade194) .fp-loc-live-label194 .fp-loc-icon194{display:none}}
+@media(max-width:350px){
+  .fp-loc-active194:has(.fp-loc-shade194){padding-inline:1px;gap:1px}
+  .fp-loc-active194:has(.fp-loc-shade194) .fp-loc-live-label194{font-size:11px;letter-spacing:-.15px}
+}

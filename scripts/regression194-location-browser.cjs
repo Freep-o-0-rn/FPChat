@@ -136,6 +136,9 @@ run(async({newClient,origin,errors})=>{
  const power=()=>sender.evaluate(()=>testPower.held);
  assert.equal(await power(),1);
  const bar=sender.locator('#fp-location-active194');
+ await sender.setViewportSize({width:320,height:680});
+ await fits(bar);
+ assert(await bar.locator('.fp-loc-live-label194').evaluate(node=>node.getBoundingClientRect().height<26),'count must stay beside its label');
  await bar.getByRole('button',{name:'Затемнить экран'}).click();
  const shade=sender.locator('.fp-loc-night194[open]');
  await shade.getByText('Автоблокировка приостановлена').waitFor();
