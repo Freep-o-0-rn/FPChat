@@ -7,18 +7,19 @@ const path = require('node:path');
 const root = process.env.FPCHAT_TEST_ROOT || path.resolve(__dirname, '..');
 const voice = fs.readFileSync(path.join(root, 'public/voice.js'), 'utf8').replace(/\r\n/g, '\n');
 
-// Frozen from the last accepted pre-177.25 state:
+// Build 182 delegates microphone lifetime to MediaManager. Only the two
+// stream lifecycle methods changed. The remaining guards are from pre-177.25:
 // 0863cc96394c4a61f618d827e64b3ee27e53ce2f
 // This is a drift guard, not a security hash. Do not update fingerprints merely
 // to make a later Build 177 refactor pass.
 const BASELINE = Object.freeze({
-  beginPressRecording: '0ac2e06b1edb70d8',
+  beginPressRecording: '3f8293bb93bcb2ff',
   lockRecording: '8932c2b3658354b7',
   cancelRecordingByGesture: 'a83db01ffe41b69b',
   handlePointerMove: '7d7746bd8983da2a',
   stopRecording: '99e678228655cce8',
   finishPress: 'db5b46a5ba53bf0f',
-  finalizeRecording: 'efcb3c7859bf8a33',
+  finalizeRecording: 'b2dd443cb0d1a727',
   showPreview: 'bf0e029b7bb7cabb',
   clearPreview: '19f928bc51f9a26b',
   togglePreviewPlayback: 'f29e758b1265875e',
@@ -63,9 +64,15 @@ for (const [name, expected] of Object.entries(BASELINE)) {
   );
 }
 
+const start = sourceOf('beginPressRecording');
+const acquire = start.indexOf('await acquireMicrophoneStream182()');
+const staleRelease = start.indexOf('releaseMicrophoneStream182(stream)');
+assert(acquire>=0 && staleRelease>acquire && staleRelease<start.indexOf('new MediaRecorder('));
+assert(sourceOf('finalizeRecording').includes('releaseMicrophoneStream182(rec.stream)'));
+assert(!start.includes('getUserMedia('),'recording should use the existing stream owner');
 const recorderConstructions = (voice.match(/new MediaRecorder\s*\(/g) || []).length;
 assert.equal(recorderConstructions, 2, 'MediaRecorder construction path count changed');
 
-console.log('PASS Build 177 voice-recording functions match the pre-177.25 baseline');
+console.log('PASS Build 177 voice-recording functions preserve the gestures and Build 182 microphone lifecycle');
 console.log('PASS press/lock/stop/preview/cancel implementation remains in voice.js');
 console.log('PASS MediaRecorder construction path is unchanged');

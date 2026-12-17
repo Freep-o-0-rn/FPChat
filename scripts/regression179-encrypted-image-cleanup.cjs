@@ -39,7 +39,8 @@ assert(cancel.includes("q.listPendingMediaByIds.all(room.id, JSON.stringify(medi
 assert(cancel.includes("const cleanupInput = { mediaKind: media.media_kind, media };"),'cleanup input missing');
 assert(cancel.includes("if (fpEncryptedImageUpload179.handles(cleanupInput)) fpEncryptedImageUpload179.cleanup(cleanupInput);"),'image cancel not wrapped');
 assert(cancel.includes("else cleanupPendingMediaFiles179(media);"),'non-image cleanup path changed');
-assert(cancel.includes("q.deletePendingMediaByIds.run(room.id, JSON.stringify(mediaIds));"),'single room-scoped batch delete changed');
+assert(cancel.includes(".filter(media=>media.status==='pending'&&(!media.upload_device_id||media.upload_device_id===deviceId))"),'pending media must belong to caller (or legacy unowned upload)');
+assert(cancel.includes("q.deletePendingMediaByIds.run(room.id, JSON.stringify(rows.map(media=>media.id)));"),'delete must use only authorized, room-scoped pending rows');
 assert.equal((cancel.match(/deletePendingMediaByIds\.run/g)||[]).length,1,'cancel introduced a second DB delete');
 assert(cancel.indexOf('q.listPendingMediaByIds.all')<cancel.indexOf('fpEncryptedImageUpload179.cleanup'),'file cleanup occurs before room-scoped row read');
 assert(cancel.indexOf('fpEncryptedImageUpload179.cleanup')<cancel.indexOf('q.deletePendingMediaByIds.run'),'DB delete moved before file cleanup');

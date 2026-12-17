@@ -27,11 +27,11 @@ const pill=functionSource(app,'renderNewMessagesPill');
 const goUnread=functionSource(history,'goToUnread');
 const jump=functionSource(history,'jump');
 
-// Hydration target keeps the established opening decision: unread -> saved anchor -> tail.
-const unreadPick=initialTarget.indexOf('if(unreadCount>0&&Number.isSafeInteger(firstUnreadId)&&firstUnreadId>0)return firstUnreadId;');
+// Hydration target keeps the established opening decision: saved bottom/anchor -> unread -> tail.
+const unreadPick=initialTarget.indexOf('return unreadCount>0&&Number.isSafeInteger(firstUnreadId)&&firstUnreadId>0?firstUnreadId:null;');
 const atBottomPick=initialTarget.indexOf('if(data?.viewState?.atBottom)return null;');
 const restorePick=initialTarget.indexOf('const savedAnchorId=Number(data?.viewState?.anchorMessageId);');
-assert(unreadPick>=0&&atBottomPick>unreadPick&&restorePick>atBottomPick,'initial hydrate target priority changed');
+assert(atBottomPick>=0&&restorePick>atBottomPick&&unreadPick>restorePick,'initial hydrate target priority changed');
 
 const applyStart=app.indexOf('  async applyInitial(viewState){');
 const applyEnd=app.indexOf('\n  stop(){',applyStart);
@@ -40,8 +40,8 @@ const apply=app.slice(applyStart,applyEnd);
 const unreadBranch=apply.indexOf('if(unreadTarget){');
 const noUnreadBranch=apply.indexOf("}else if(!activeChatHistory?.unreadCount&&!activeChatHistory?.unloadedUnreadCount){");
 const bottomBranch=apply.indexOf('if(viewState?.atBottom){');
-const restoreBranch=apply.indexOf('const target=getViewStateMessageElement(box,viewState);');
-assert(unreadBranch>=0&&noUnreadBranch>unreadBranch&&bottomBranch>noUnreadBranch&&restoreBranch>bottomBranch,
+const restoreBranch=apply.indexOf('else if(Number(viewState?.anchorMessageId)>0)');
+assert(bottomBranch>=0&&restoreBranch>bottomBranch&&unreadBranch>restoreBranch&&noUnreadBranch>unreadBranch,
   'opening unread/restore/bottom branch order changed');
 assert(apply.includes("this.write(box,box.scrollTop+rect.bottom-boxRect.top-box.clientHeight+8,'auto');"),
   'first-unread positioning formula changed');
@@ -64,20 +64,24 @@ assert(goUnread.includes("const first=box.querySelector('.msg[data-read=\"0\"][d
   'mounted first-unread lookup changed');
 assert(goUnread.includes("if(first)scrollCoordinator.focus(first,'smooth',8);"),
   'mounted unread focus behavior changed');
-assert(goUnread.includes('else scrollCoordinator.requestBottom(box);'),
+assert(goUnread.includes('else scrollCoordinator.navigateBottom(box);'),
   'no-unread down transition no longer requests the real bottom');
 
-// requestBottom must load the actual tail when a bounded history window has newer content.
-const bottomStart=app.indexOf('requestBottom(box=this.box)');
-const bottomEnd=app.indexOf('focus(target',bottomStart);
-assert(bottomStart>=0&&bottomEnd>bottomStart,'requestBottom missing');
-const requestBottom=app.slice(bottomStart,bottomEnd);
-assert(requestBottom.includes("if((activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)&&this.phase!=='opening'&&window.FPHistory174){void FPHistory174.jump();return;}"),
-  'bottom request no longer jumps to the actual history tail');
+// Layout requests stay passive. Only explicit navigation may load the real tail.
+const layoutStart=app.indexOf('requestBottom(box=this.box)');
+const navigationStart=app.indexOf('navigateBottom(box=this.box)',layoutStart);
+const bottomEnd=app.indexOf('focus(target',navigationStart);
+assert(layoutStart>=0&&navigationStart>layoutStart&&bottomEnd>navigationStart);
+const layout=app.slice(layoutStart,navigationStart);
+assert(layout.includes("this.positionState?.interacting()||this.positionState?.mode()==='READ_HISTORY'")&&
+  layout.includes('if(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)return;')&&!layout.includes('.jump('));
+const navigation=app.slice(navigationStart,bottomEnd);
+assert(navigation.includes('if((activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)&&window.FPHistory174){void window.FPHistory174.jump().then(')&&
+  navigation.includes('if(this.positionState?.ticket()!==ticket)return;'),'bottom navigation must reach the tail and ignore superseded results');
 assert(jump.includes('if(history.tailJump174)return history.tailJump174;'),
   'tail jump deduplication changed');
 
-console.log('PASS 178.25 opening keeps first-unread before saved restore and bottom');
+console.log('PASS 178.25 opening applies saved position before unread fallback');
 console.log('PASS 178.25 saved anchor and explicit atBottom keep their existing formulas');
 console.log('PASS 178.25 bounded history is not mistaken for the real bottom');
-console.log('PASS 178.25 down/new-message transition uses unread focus or FPHistory174 tail jump under the old conditions');
+console.log('PASS 178.25 down/new-message transition uses unread focus or FPHistory174 tail jump on explicit navigation');

@@ -17,6 +17,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180x180.png">
   <link rel="manifest" href="/manifest.webmanifest" />
+  <script src="/pwa-install195.js?v=195.7"></script>
     <style>
     html, body {
       margin: 0;
@@ -97,6 +98,15 @@
       animation: boot-progress 1.15s ease-in-out infinite;
     }
 
+    #bootSplash:has(.fp-pwa-first-run195) { box-sizing: border-box; min-height: 100dvh; padding: 16px; }
+    .fp-pwa-first-run195 { display: grid; gap: 14px; box-sizing: border-box; font-size: 15px; line-height: 1.4; }
+    .fp-pwa-first-run195 .boot-text { color: #bbc9d9; }
+    .fp-pwa-first-run195 [hidden], .fp-pwa-first-run195 p:empty { display: none !important; }
+    .fp-pwa-first-run195 .boot-title, .fp-pwa-first-run195 p { margin: 0; }
+    .fp-pwa-first-run195 strong { overflow-wrap: anywhere; }
+    .fp-pwa-first-run195 button { border-radius: 10px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
+    .fp-pwa-first-primary195 { background: #277ab9; color: #fff; border: 0; }
+    .fp-pwa-first-secondary195 { background: transparent; border: 1px solid #8390a2; color: #e7edf4; }
     @keyframes boot-progress {
       0% { left: -45%; }
       100% { left: 100%; }
@@ -152,16 +162,60 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=194">
-  <script src="/checklist189.js?v=194"></script>
-  <link rel="stylesheet" href="/location194.css?v=194&amp;r=themes">
-  <script src="/location-contract194.js?v=194"></script>
-  <script src="/location194.js?v=194&amp;r=themes"></script>
-  <script src="/scroll-state190.js?v=194"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=194">
-  <script src="/room-media191.js?v=194"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=195.7">
+  <script src="/checklist189.js?v=195.7"></script>
+  <link rel="stylesheet" href="/location194.css?v=195.7&amp;r=themes">
+  <script src="/location-contract194.js?v=195.7"></script>
+  <script src="/location194.js?v=195.7&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=195.7"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=195.7">
+  <script src="/room-media191.js?v=195.7"></script>
+  <script src="/profile-lock195.js?v=195.7"></script>
+  <script defer src="/domain-migration-notice195.js?v=195.7"></script>
+  <script defer src="/domain-migration-setup195.js?v=195.7"></script>
   <script>
     (async () => {
+      try {
+        if (localStorage.getItem('fpchat:migration:journal:v1') !== null && !window.FPProfileLock195?.readTransfer()) {
+          location.replace('/profile-transfer');
+          return;
+        }
+        if (Object.keys(localStorage).some(key=>key.startsWith('fpchat:migration:completed:'))) {
+          const response=await fetch('/api/domain-migration/config',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+          if (response.ok) {
+            const migration=await response.json();
+            if(migration.role==='from'&&location.origin===migration.from&&localStorage.getItem('fpchat:migration:completed:'+migration.campaign)==='1'){
+              location.replace(migration.to+location.pathname+location.search);return;
+            }
+          }
+        }
+      } catch {}
+      try {
+        // A closed/reopened tab must finish the existing origin-local operation
+        // before any app bootstrap or creation of a second identity.
+        const transfer=window.FPProfileLock195?.readTransfer();
+        if(transfer&&['from','to'].includes(transfer.role)&&sessionStorage.getItem('fpchat:migration:hold:'+transfer.campaign)!=='1'){
+          location.replace('/domain-migration');return;
+        }
+      } catch {}
+      if(!window.FPPwa195){
+        document.getElementById('bootTitle').textContent='Не удалось загрузить установку FPChat';
+        const retry=document.createElement('button');retry.textContent='Повторить';retry.onclick=()=>location.reload();
+        document.querySelector('#bootSplash .boot-card')?.append(retry);return;
+      }
+      await window.FPPwa195.firstLaunch();
+      // Do not initialise an identity while another tab is importing it.
+      const profileLock=window.FPProfileLock195;
+      if(profileLock.freezeRecord()||!await profileLock.acquire('shared')||profileLock.freezeRecord()){
+        const splash=document.getElementById('bootSplash');
+        const target=splash||document.body;
+        target.replaceChildren();
+        const note=document.createElement('p');note.textContent='Выполняется перенос профиля. Завершите операцию в другой вкладке или обновите страницу.';
+        const retry=document.createElement('button');retry.textContent='Обновить';retry.onclick=()=>location.reload();
+        const resume=document.createElement('button');resume.textContent='Продолжить перенос';resume.onclick=()=>location.assign('/domain-migration');
+        const card=document.createElement('div');card.className='boot-card';card.append(note,retry,resume);target.append(card);
+        return;
+      }
       // Build 153: keep the Build 152 readiness gate, and mirror the original
       // boot status into it so the existing app update screen stays visible.
       const sourceSplash = document.getElementById('bootSplash');

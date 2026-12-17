@@ -15,7 +15,14 @@ const dom=read('public/dom-lifecycle173.js');
 const managerStart=app.indexOf('class FPMediaManager177Class {');
 const managerEnd=app.indexOf('\nconst FPMediaManager177 =',managerStart);
 assert(managerStart>=0&&managerEnd>managerStart,'MediaManager177 class missing');
-const manager=app.slice(managerStart,managerEnd);
+// Build 182 owns microphone permission and stream acquisition separately
+// from UI lifecycle. Recorder and playback must still remain in voice.js.
+const fullManager=app.slice(managerStart,managerEnd);
+const microphone=fullManager.indexOf('  async microphonePermission() {');
+const release=fullManager.indexOf('  releaseMicrophoneStream(stream)',microphone);
+assert(microphone>0&&release>microphone);
+assert.equal((fullManager.slice(microphone,release).match(/getUserMedia\(/g)||[]).length,1);
+const manager=fullManager.slice(0,microphone)+fullManager.slice(release);
 
 assert(manager.includes('#voiceUiByForm = new WeakMap();'),'voice UI per-form registry missing');
 assert(manager.includes('mountVoiceUI(form, mountWorker)'),'voice UI mount delegation missing');
@@ -25,7 +32,7 @@ for(const forbidden of [
   'MediaRecorder','getUserMedia','beginPressRecording','stopRecording','clearPreview',
   'sendPreview','togglePreviewPlayback','recordingState','previewState','uploadInFlight'
 ]){
-  assert(!manager.includes(forbidden),'MediaManager took voice implementation ownership: '+forbidden);
+  assert(!(forbidden==='getUserMedia'?manager:fullManager).includes(forbidden),'MediaManager took voice implementation ownership: '+forbidden);
 }
 
 assert(!voice.includes('boundComposers'),'old independent composer mount guard must be removed');

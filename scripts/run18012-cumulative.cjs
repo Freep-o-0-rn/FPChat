@@ -9,9 +9,9 @@ const scriptsDir=path.join(root,'scripts');
 const probe=process.argv.includes('--probe');
 const timeoutMs=Number(process.env.FPCHAT_18012_TEST_TIMEOUT_MS||120000);
 
-const expectedFailures=Object.freeze({
-  'regression178-release.cjs': 'Historical Build 178.28.1 release gate freezes the pre-180 updater/launcher contract; superseded by Build 180.4-180.7 Windows contract/isolated acceptance.'
-});
+// The old 178 release test now validates current version and launcher
+// consistency. A failure here must fail the suite like any other check.
+const expectedFailures=Object.freeze({});
 
 const checks=[
   'check-build169.js',

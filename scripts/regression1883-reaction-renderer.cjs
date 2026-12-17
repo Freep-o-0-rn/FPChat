@@ -24,7 +24,8 @@ assert.equal((renderer.match(/new WebSocket/g) || []).length, 0, 'reaction rende
 assert(renderer.includes("if ((count === 1 || count === 2) && preview.length === count)"), '1-2 avatar compact rule missing');
 assert(renderer.includes("value.textContent = String(count);"), '3+ compact count fallback missing');
 assert(renderer.includes("pill.classList.toggle('is-mine', reaction?.mine === true);"), 'own reaction highlight missing');
-assert(renderer.includes("preview.forEach((participantId) => avatars.appendChild(makeAvatar(participantId)))"), 'profile circle preview missing');
+assert(renderer.includes("const avatar = makeAvatar(participantId, provided);"), 'profile circle preview missing');
+assert(renderer.includes('previewParticipants.find((entry) => Number(entry?.participantId) === participantId)')&&renderer.includes('avatars.appendChild(avatar);'),'profile circle must match the supplied participant identity');
 assert(renderer.includes("container.appendChild(pill);"), 'keyed pill reorder/patch path missing');
 assert(renderer.includes("pill.dataset.fpReactionSignature188 === signature"), 'unchanged pills are rebuilt');
 assert(renderer.includes("bubble.insertBefore(container, meta || null);"), 'reaction lane is not isolated inside the existing bubble');

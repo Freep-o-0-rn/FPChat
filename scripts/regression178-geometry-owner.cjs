@@ -92,10 +92,10 @@ assert(styles.includes('padding-bottom:calc(12px + env(safe-area-inset-bottom))'
 // The known viewport-fix direct scroll is not viewport geometry and must not justify this migration.
 assert(viewport.includes('window.FPScroll173.requestBottom(box);'),
   'keyboard bottom pin no longer prefers the message-scroll owner');
-assert(viewport.includes('box.scrollTop = box.scrollHeight;'),
-  'known message-scroll compatibility fallback moved during geometry-only 178.27');
+assert(!viewport.includes('box.scrollTop = box.scrollHeight;'),
+  'direct message-scroll fallback reintroduced');
 
 console.log('PASS 178.27 no second active JS writer exists for either viewport numeric CSS property');
 console.log('PASS 178.27 no runtime writer migration is justified without a same-property competitor');
 console.log('PASS 178.27 existing viewport, keyboard and safe-area formulas remain unchanged');
-console.log('PASS 178.27 known message-scroll fallback remains classified separately');
+console.log('PASS 178.27 viewport has no competing message-scroll writer');

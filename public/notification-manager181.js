@@ -172,12 +172,12 @@
     }
   }
 
-  async function syncAll({ requestPermission = false, showErrors = false, subscription = null } = {}) {
+  async function syncAll({ requestPermission = false, showErrors = false, subscription = null, requireAll = false } = {}) {
     if (!state.notif.enabled) return false;
     const pushSubscription = subscription || await ensureSubscription({ requestPermission, showErrors });
     const bodySubscription = serialized(pushSubscription);
     if (!bodySubscription) return false;
-    let synced = false;
+    let synced = false, failed = false;
     for (const { roomId, deviceId } of getLocalRoomDevicePairs()) {
       if (state.roomMute[roomId]) continue;
       try {
@@ -192,13 +192,13 @@
           })
         });
         if (response.ok) synced = true;
-        else if (showErrors) console.warn('Push subscription sync failed', roomId, response.status);
+        else { failed = true; if (showErrors) console.warn('Push subscription sync failed', roomId, response.status); }
       } catch (error) {
-        if (showErrors) console.warn('Push subscription sync failed', roomId, error);
+        failed = true; if (showErrors) console.warn('Push subscription sync failed', roomId, error);
       }
     }
     const deviceSynced = await syncDevice({ subscription: pushSubscription, showErrors });
-    return synced || deviceSynced;
+    return requireAll ? deviceSynced && !failed : synced || deviceSynced;
   }
 
   async function updateAllSettings({ showErrors = false } = {}) {
@@ -270,6 +270,22 @@
     if (subscription) await syncAll({ subscription });
     renderNotificationPermissionStatus();
     return subscription;
+  }
+
+  // A browser grant alone does not confirm room and device delivery.
+  let startupSync = null;
+  async function restoreAfterMigration({ requestPermission = true, enable = false } = {}) {
+    if (!state.notif.enabled && !enable) return 'disabled';
+    if (!requestPermission && permission() !== 'granted') return permission();
+    if (!requestPermission && startupSync) return (await startupSync) ? 'ready' : 'retry';
+    if (requestPermission && configCache && !configCache.enabled) configCache = null;
+    const subscription = await ensureSubscription({ requestPermission });
+    if (!subscription || permission() !== 'granted') return permission() === 'granted' ? 'retry' : permission();
+    if (!state.notif.enabled && enable) {
+      state.notif = { ...normalize(state.notif), enabled: true };
+      STORAGE.set(STORAGE.notif, state.notif);
+    }
+    return await syncAll({ subscription, requireAll: true }) ? 'ready' : 'retry';
   }
 
   async function enableFromSettings() {
@@ -371,12 +387,15 @@
     updateAllSettings,
     unsubscribeAll,
     initialize,
+    restoreAfterMigration,
     openSystemTarget,
     owner: 'NotificationManager181'
   });
 
   queueMicrotask(consumeSystemTargetFromUrl);
   if (state.notif.enabled && permission() === 'granted') {
-    queueMicrotask(() => { void syncAll(); });
+    queueMicrotask(() => {
+      startupSync = syncAll({ requireAll: true }).catch(() => false).finally(() => { startupSync = null; });
+    });
   }
 })();

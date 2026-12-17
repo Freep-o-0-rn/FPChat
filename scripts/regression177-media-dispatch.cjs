@@ -12,13 +12,13 @@ const manager=read('public/send-manager177.js');
 const app=read('public/app.js');
 const voice=read('public/voice.js');
 
-const executeStart=media.indexOf('  function executeMediaFromPreview170(root) {');
+const executeStart=media.indexOf('  function executeMediaFromPreview170(root,dueAt=null) {');
 const executeEnd=media.indexOf('\n  function dispatchMediaFromPreview170(root)',executeStart);
 assert(executeStart>=0&&executeEnd>executeStart,'existing media entry executor missing');
 const executeBlock=media.slice(executeStart,executeEnd);
 assert(executeBlock.includes('preview.sending || preview.cancelled || preview.committed'),'media duplicate/cancel guard changed');
 assert(executeBlock.includes("contexts.beginOperation(context.roomId, 'media-send')"),'media operation context changed');
-assert(executeBlock.includes('preview.task = send(preview, context, root, preview.operation);'),'existing media worker handoff changed');
+assert(executeBlock.includes('preview.task = send(preview, context, root, preview.operation,dueAt);'),'existing media worker handoff changed');
 
 const dispatchStart=media.indexOf('  function dispatchMediaFromPreview170(root) {');
 const dispatchEnd=media.indexOf('\n\n  sendMediaFromPreview = dispatchMediaFromPreview170;',dispatchStart);
@@ -32,6 +32,8 @@ assert((dispatchBlock.match(/executeMediaFromPreview170\(root\)/g)||[]).length==
   'media wrapper must have exactly one executor call site');
 assert(media.includes('sendMediaFromPreview = dispatchMediaFromPreview170;'),'global media entry must be the dispatcher wrapper');
 
+assert(media.includes('schedule:(root,dueAt)=>window.FPSendManager177?.dispatch(()=>executeMediaFromPreview170(root,dueAt))'),
+  'scheduled and immediate media must share dispatch and the guarded executor');
 assert(manager.includes('return executor();'),'SendManager must remain stateless');
 assert(media.includes('item.uploadId ||= crypto.randomUUID().replaceAll'), 'stable media uploadId changed');
 assert(media.includes("confirm(`Не удалось загрузить файл"),'existing media retry prompt changed');

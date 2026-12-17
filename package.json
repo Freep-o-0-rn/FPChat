@@ -167,7 +167,10 @@
     "test:188": "npm run test:188.8",
     "test:190:scroll": "node scripts/regression190-scroll-state.cjs",
     "test:191:browser": "node scripts/regression191-media-browser.cjs",
-    "test:192:browser": "node scripts/regression192-navigation-browser.cjs"
+    "test:192:browser": "node scripts/regression192-navigation-browser.cjs",
+    "test:195:core": "node scripts/regression195-domain-migration.cjs",
+    "test:195:browser": "node scripts/regression195-domain-migration-browser.cjs",
+    "test:195": "npm run test:195:core && npm run test:195:browser"
   },
   "license": "MIT",
   "dependencies": {
@@ -177,5 +180,8 @@
     "multer": "^1.4.5-lts.1",
     "web-push": "^3.6.7",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "maplibre-gl": "5.24.2"
   }
 }

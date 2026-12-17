@@ -59,7 +59,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       WHERE device_id=?
     `),
     deleteByDevice: db.prepare('DELETE FROM device_push_subscriptions WHERE device_id=?'),
-    deleteById: db.prepare('DELETE FROM device_push_subscriptions WHERE id=?'),
+    deleteById: db.prepare('DELETE FROM device_push_subscriptions WHERE id=? AND endpoint=?'),
     byDevice: db.prepare('SELECT * FROM device_push_subscriptions WHERE device_id=?'),
     claimSystem: db.prepare('INSERT OR IGNORE INTO system_push_deliveries(system_event_id, device_id) VALUES(?, ?)'),
     releaseSystem: db.prepare('DELETE FROM system_push_deliveries WHERE system_event_id=? AND device_id=?'),
@@ -113,7 +113,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
     return { ok: true, updated: Number(info.changes || 0) > 0 };
   }
 
-  function installDeviceRoutes({ app, pushOff }) {
+  function installDeviceRoutes({ app, pushOff, onRegistered=()=>{} }) {
     app.post('/api/push/device/subscribe', (req, res) => {
       if (!pushEnabled) return pushOff(res);
       const result = registerDevice({
@@ -122,6 +122,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
         settings: req.body?.settings
       });
       if (!result.ok) return res.status(400).json(result);
+      onRegistered(req,safeDeviceId181(req.body?.deviceId));
       return res.json({ ok: true });
     });
 
@@ -171,7 +172,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
         delivered = true;
       } catch (error) {
         q.deletePushDelivery.run(roomId, safeMessageId, sub.device_id);
-        if (error?.statusCode === 404 || error?.statusCode === 410) q.deletePushById.run(sub.id);
+        if (error?.statusCode === 404 || error?.statusCode === 410) q.deletePushById.run(sub.id,sub.endpoint);
         else console.warn(`Push send failed for room ${roomPublicId}: ${error?.statusCode || 'error'}`);
       }
     }
@@ -212,7 +213,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
         delivered = true;
       } catch (error) {
         q.deletePushDelivery.run(room.id, safeMessageId, sub.device_id);
-        if (error?.statusCode === 404 || error?.statusCode === 410) q.deletePushById.run(sub.id);
+        if (error?.statusCode === 404 || error?.statusCode === 410) q.deletePushById.run(sub.id,sub.endpoint);
         else console.warn(`System push failed for room ${room.public_id}: ${error?.statusCode || 'error'}`);
       }
     }
@@ -283,7 +284,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       return true;
     } catch (error) {
       deviceQ.releaseSystem.run(systemEventId, deviceId);
-      if (error?.statusCode === 404 || error?.statusCode === 410) deviceQ.deleteById.run(sub.id);
+      if (error?.statusCode === 404 || error?.statusCode === 410) deviceQ.deleteById.run(sub.id,sub.endpoint);
       else console.warn(`Personal system push failed for event ${systemEventId}: ${error?.statusCode || 'error'}`);
       return false;
     }

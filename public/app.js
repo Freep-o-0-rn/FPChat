@@ -266,7 +266,6 @@ const APP_BUILD_KEY='fpchat:app-build';
 const APP_UPDATE_RELOADING_KEY='fpchat:update-reloading';
 let activeChatDeviceId=null;let activeChatHistory=null;let pendingIncomingReadIds=[];const pendingReadQueue=new Map();const pendingReceivedQueue=new Map();const pendingTextSends=new Map();let unreadVisibleObserver=null;let initialMessagesScrollPending=false;let pendingMediaThumbLoads=0;let chatViewReadyRoomId=null;let chatOpenToken=0;let unreadDividerSession={roomId:null,messageId:null,dismissed:false};let unreadDividerOutgoingObserver=null;const roomKeyCache=new Map();const lastKnownMessageIdByRoom=new Map();const bufferedRoomMessages=new Map();let stableWsDesiredDeviceId=null;let stableWsConnectPromise=null;let stableWsConnectDeviceId=null;let stableWsSyncPromise=null;let unreadRefreshPromise=null;let appSyncWatchdogTimer=null;let unreadEventSequence=0;const unreadEventSequenceByRoom=new Map();let unreadSyncSequence=0;const unreadSyncSequenceByRoom=new Map();
 let appVersionCheckInFlight=false;
-let deferredInstallPrompt=null;
 function setBootSplashText(title, text) {
   const titleEl = document.getElementById('bootTitle');
   const textEl = document.getElementById('bootText');
@@ -1819,62 +1818,21 @@ async function refreshSettingsVersionLine(){
   if(el)el.textContent=settingsVersionInfo;
 }
 
-function isStandalonePwa(){
-  return window.matchMedia('(display-mode: standalone)').matches
-    || window.navigator.standalone===true;
-}
-function isIosDevice(){
-  return /iphone|ipad|ipod/i.test(navigator.userAgent);
-}
-function getInstallHelpText(){
-  if(isStandalonePwa()){
-    return 'FPChat уже установлен и запущен как приложение.';
-  }
-  if(deferredInstallPrompt){
-    return 'Можно установить FPChat как отдельное приложение.';
-  }
-  if(isIosDevice()){
-    return 'Для установки на iPhone/iPad откройте меню «Поделиться» в Safari и выберите «На экран Домой».';
-  }
-  return 'Если кнопка установки недоступна, откройте меню браузера и выберите «Установить приложение» или «Добавить на главный экран».';
-}
+function isStandalonePwa(){return window.FPPwa195.standalone();}
+function isIosDevice(){return window.FPPwa195.ios();}
+function getInstallHelpText(){return window.FPPwa195.helpText();}
 function updateInstallUi(){
   const help=document.getElementById('installHelpText');
   const btn=document.getElementById('installPwaBtn');
-  if(help){
-    help.textContent=getInstallHelpText();
-  }
+  if(help)help.textContent=getInstallHelpText();
   if(!btn)return;
-  if(isStandalonePwa()){
-    btn.textContent='Приложение установлено';
-    btn.disabled=true;
-    return;
-  }
-  btn.textContent=deferredInstallPrompt?'Установить FPChat':'Как установить FPChat';
-  btn.disabled=false;
+  btn.textContent=window.FPPwa195.canPrompt()?'Установить FPChat':isStandalonePwa()?'Приложение открыто':'Как установить FPChat';
+  btn.disabled=isStandalonePwa()&&!window.FPPwa195.canPrompt();
 }
 async function handleInstallClick(){
-  if(isStandalonePwa()){
-    alert('FPChat уже установлен.');
-    return;
-  }
-  if(!deferredInstallPrompt){
-    alert(getInstallHelpText());
-    return;
-  }
-  try{
-    deferredInstallPrompt.prompt();
-    const choice=await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt=null;
-    if(typeof updateInstallUi==='function'){
-      updateInstallUi();
-    }
-    if(choice?.outcome==='accepted'){
-      alert('FPChat устанавливается.');
-    }
-  }catch{
-    alert('Не удалось открыть установку. Попробуйте установить через меню браузера.');
-  }
+  const result=await window.FPPwa195.requestInstall();
+  if(result==='accepted')alert('Запрос на установку принят. Откройте новый ярлык FPChat и проверьте чаты.');
+  else if(['manual','standalone','error'].includes(result))alert(window.FPPwa195.helpText({migration:true}));
 }
 function renderSettings(){els.content.innerHTML=`<div class='panel'><h2>Настройки</h2><label>Ваш ник</label><input id="nick" value="${safeText(state.nick)}"/><label>Тема</label><select id='theme'><option value='auto'>Авто</option><option value='light'>Светлая</option><option value='dark'>Тёмная</option></select><div class='settings-section notification-settings'><h3>Уведомления</h3><label><input type='checkbox' id='nEnabled' ${state.notif.enabled?'checked':''}/> Включить уведомления</label><label><input type='checkbox' id='nText' ${state.notif.showText?'checked':''}/> Показывать текст сообщения</label><label><input type='checkbox' id='nSender' ${state.notif.hideSender?'checked':''}/> Скрывать отправителя</label><label><input type='checkbox' id='nSound' ${state.notif.sound?'checked':''}/> Звук нового сообщения</label><p id='notificationPermissionStatus' class='settings-hint'></p><button id='requestNotificationsBtn' type='button' class='btn btn-secondary'>Разрешить уведомления</button></div><div class='settings-section'><h3>Установка приложения</h3><p id='installHelpText' class='settings-hint'></p><button id='installPwaBtn' class='btn btn-secondary'>Установить FPChat</button></div><div id='settingsVersion' class='sys'>${settingsVersionInfo}</div><div class='panel-actions'><button id='save' class='btn btn-primary'>Сохранить</button><button id='backBtn' class='btn btn-secondary'>Назад</button></div></div>`;void refreshSettingsVersionLine(); document.getElementById('backBtn').onclick=()=>setView('chats'); const t=document.getElementById('theme'); t.value=localStorage.getItem(STORAGE.theme)||'auto'; t.onchange=()=>applyTheme(t.value); const toggle=()=>updateNotificationOptionControls(); document.getElementById('nEnabled').onchange=async()=>{if(document.getElementById('nEnabled').checked){await ensurePushSubscription({requestPermission:true,showErrors:true});}toggle();renderNotificationPermissionStatus();}; toggle();renderNotificationPermissionStatus();bindClick('requestNotificationsBtn',enableNotificationsFromSettings);bindClick('installPwaBtn',handleInstallClick);updateInstallUi(); document.getElementById('save').onclick=async()=>{state.nick=document.getElementById('nick').value.trim()||state.nick;localStorage.setItem(STORAGE.nick,state.nick);state.notif=normalizeNotificationSettings({enabled:document.getElementById('nEnabled').checked,showText:document.getElementById('nText').checked,hideSender:document.getElementById('nSender').checked,sound:document.getElementById('nSound').checked});STORAGE.set(STORAGE.notif,state.notif);let pushReady=true;if(!state.notif.enabled){await unsubscribeAllPushDevices();}else{const subscription=await ensurePushSubscription({requestPermission:true,showErrors:true});if(subscription){await syncAllPushSubscriptions({subscription});await updateAllPushSettings();}else pushReady=false;}renderNotificationPermissionStatus();alert(pushReady?'Сохранено':'Сохранено. Уведомления включены в FPChat, но разрешение браузера или push-подписка не выданы.');};}
 function applyTheme(v){localStorage.setItem(STORAGE.theme,v);const root=document.documentElement;if(v==='auto'){root.dataset.theme=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';} else root.dataset.theme=v;}
@@ -1889,20 +1847,8 @@ function showInAppToast({roomId,roomName,sender,text}){if(!state.notif.enabled||
 function notifyIncoming(sender,text,roomId,mine=false){if(shouldShowInAppToast({roomId,mine})){showInAppToast({roomId,roomName:state.roomNames[roomId],sender,text});}playNotificationSound({roomId,mine});}
 
 function bindClick(id,handler){const el=document.getElementById(id); if(el) el.onclick=handler; return el;}
-window.addEventListener('beforeinstallprompt',(event)=>{
-  event.preventDefault();
-  deferredInstallPrompt=event;
-  if(typeof updateInstallUi==='function'){
-    updateInstallUi();
-  }
-});
-window.addEventListener('appinstalled',()=>{
-  deferredInstallPrompt=null;
-  localStorage.setItem('fpchat:pwa-installed','1');
-  if(typeof updateInstallUi==='function'){
-    updateInstallUi();
-  }
-});
+window.addEventListener(window.FPPwa195.EVENT,updateInstallUi);
+
 bindClick('emptyCreateBtn',()=>setView('create'));
 bindClick('emptyRestoreBtn',()=>setView('restore'));
 bindClick('emptyJoinBtn',()=>setView('join'));

@@ -56,7 +56,7 @@ assert(server.includes("listMessagesBefore: db.prepare(`${MESSAGE_SELECT} WHERE 
 assert(server.includes("listMediaByMessageId: db.prepare(`SELECT id, public_id, mime_type, media_kind, size_bytes, encrypted_size_bytes, width, height, duration_seconds, file_order FROM media WHERE message_id=? ORDER BY file_order ASC, id ASC`)"),'media prepared SQL changed');
 
 assert(server.includes("const fpHistoryRead179 = createHistoryRead179({\n  db,\n  listMessagesLatest: q.listMessagesLatest,\n  listMessagesBefore: q.listMessagesBefore\n});"),'history owner wiring changed');
-assert(server.includes("return fpHistoryRead179.readPage({ roomId, beforeCursor, safeLimit, serializeMessages });"),'history page no longer delegates to owner');
+assert(server.includes("const page = fpHistoryRead179.readPage({ roomId, beforeCursor, safeLimit, serializeMessages });"),'history page no longer delegates to owner');
 assert(server.includes("m.type === 'media' ? q.listMediaByMessageId.all(m.id)"),'existing media N+1 query path changed');
 
 for(const forbidden of ['db.prepare(', 'new Database', 'CREATE TABLE', 'CREATE INDEX', 'ALTER TABLE', 'cache', 'Map(', 'Set(']){

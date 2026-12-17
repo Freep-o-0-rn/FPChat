@@ -30,9 +30,14 @@ const saveView = functionSource(app, 'saveViewStateNow');
 const waitLayout = functionSource(app, 'waitForInitialMediaLayout');
 const normalizeViewState = functionSource(server, 'normalizeViewState');
 
-// Existing open priority is preserved: unread first, then saved view state, then bottom.
-assert(initialTarget.includes('if(unreadCount>0&&Number.isSafeInteger(firstUnreadId)&&firstUnreadId>0)return firstUnreadId;'),
-  'first unread no longer has priority over saved anchor');
+// Build 190 restores an intentional position before the unread fallback.
+const pick = require('node:vm').runInNewContext('('+initialTarget.trim()+')');
+const unread={unreadCount:4,firstUnreadMessageId:7};
+assert.equal(pick({...unread,viewState:{atBottom:true,anchorMessageId:5}}),null);
+assert.equal(pick({...unread,viewState:{atBottom:false,anchorMessageId:5}}),5);
+assert.equal(pick({...unread,viewState:{anchorMessageId:-1}}),7);
+assert.equal(pick(unread),7);
+assert.equal(pick({unreadCount:0,firstUnreadMessageId:7}),null);
 assert(initialTarget.includes('if(data?.viewState?.atBottom)return null;'),
   'saved atBottom contract changed');
 assert(initialTarget.includes('const savedAnchorId=Number(data?.viewState?.anchorMessageId);'),
@@ -61,7 +66,8 @@ assert(anchorLookup.includes("node.dataset.messageId===String(anchorId)"),
 // Save and restore use the same top-relative pixel coordinate.
 assert(saveAnchor.includes('anchorOffsetPx:Math.round(rect.top-boxTop)'),
   'saved anchor offset is no longer message.top - box.top');
-assert(saveView.includes('anchorOffsetPx:anchor?.anchorOffsetPx||0'),
+assert(saveView.includes('scrollCoordinator.positionState?.flush(keepalive)')&&
+  fs.readFileSync(path.join(root,'public/scroll-state190.js'),'utf8').includes('anchorOffsetPx:Math.round(x.offset)'),
   'saved pixel offset is not sent to the server');
 assert(normalizeViewState.includes('anchorOffsetPx: Number(row.anchor_offset_px || 0)'),
   'server no longer returns the stored pixel offset unchanged as a number');

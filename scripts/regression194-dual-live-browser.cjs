@@ -1,8 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
+const {prepareLocationMap194}=require('./location-map-fixture194.cjs');
 run(async({newClient,origin,errors})=>{
- const sender=await newClient(),receiver=await newClient();
+ const sender=await newClient(prepareLocationMap194),receiver=await newClient(prepareLocationMap194);
  for(const page of [sender,receiver])await page.setViewportSize({width:390,height:844});
  for(const page of [sender,receiver])await page.context().grantPermissions(['geolocation'],{origin});
  await sender.context().setGeolocation({latitude:55.03,longitude:82.92,accuracy:10});
@@ -59,7 +60,8 @@ run(async({newClient,origin,errors})=>{
  }
  const maps=[sender,receiver].map(p=>p.frameLocator('.fp-loc-dialog194[open] iframe'));
  for(const frame of maps){
-   await frame.locator('.fp-person-marker').first().waitFor({timeout:30000});
+   try{await frame.locator('.fp-person-marker').first().waitFor({timeout:30000});}
+   catch(error){console.error('Map frame notice:',await frame.locator('#notice').textContent().catch(()=>null));throw error;}
    await frame.locator('.fp-person-marker[data-person-id="'+own.authorId+'"]').waitFor();
    await frame.locator('.fp-person-marker[data-person-id="'+other.authorId+'"]').waitFor();
    assert.equal(await frame.locator('.fp-person-marker').count(),2);
@@ -84,7 +86,7 @@ run(async({newClient,origin,errors})=>{
  }
  assert(await maps[1].locator('#map[data-theme="light"]').isVisible());
  assert.equal(await sender.evaluate(()=>document.documentElement.dataset.theme),'light');
- console.log('PASS change real map style during simultaneous sharing, keep camera, canvas, markers and peer theme');
+ console.log('PASS switch actual MapLibre style during simultaneous sharing, keep camera, canvas, markers and peer theme');
  const before=await Promise.all(maps.map(positions));
  await Promise.all([sender.context().setGeolocation({latitude:55.0303,longitude:82.9203,accuracy:10}),receiver.context().setGeolocation({latitude:55.0313,longitude:82.9223,accuracy:10})]);
  for(const page of [sender,receiver]){
@@ -125,6 +127,9 @@ run(async({newClient,origin,errors})=>{
  await map.locator('#map[data-theme="dark"]').waitFor();
  await map.locator('canvas.maplibregl-canvas').click({position:{x:140,y:280}});
  await map.locator('.maplibregl-marker').waitFor();
+ // The child creates the pin before postMessage delivers the selection to
+ // the parent. Wait for both, then check the exact coordinates after restyling.
+ await manual.locator('.fp-loc-summary194').filter({hasText:/^-?[0-9]+[.][0-9]{5}, -?[0-9]+[.][0-9]{5}$/}).waitFor({timeout:5000});
  const selected=await manual.locator('.fp-loc-summary194').innerText();
  assert.match(selected,/^-?[0-9]+[.][0-9]{5}, -?[0-9]+[.][0-9]{5}$/);
  await manual.getByRole('button',{name:'Тема карты'}).click();

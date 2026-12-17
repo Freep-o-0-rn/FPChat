@@ -1,5 +1,5 @@
 {
-  "name": "FreeP0rn Chat",
+  "name": "FPChat",
   "short_name": "FPChat",
   "description": "Private chat application",
   "display": "standalone",
@@ -20,5 +20,6 @@
       "type": "image/png",
       "purpose": "any"
     }
-  ]
+  ],
+  "id": "/"
 }

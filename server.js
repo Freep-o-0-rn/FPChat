@@ -50,7 +50,20 @@ const UPLOAD_DIR = process.env.FPCHAT_UPLOAD_DIR || path.join(__dirname, 'data',
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 110 * 1024 * 1024 } });
 const app = express();
+const { configuration: domainMigrationConfig195, installDomainMigration195, installGuestCheck } = require('./src/domain-migration195');
+const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
+const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
 app.use(express.json({ limit: '128kb' }));
+app.use('/api/push',pushOrigin195.middleware);
+// Empty guest verification is shared with encrypted file recovery when no
+// migration campaign is active. No guest storage, access grants or server writes.
+installGuestCheck(app,db);
+// Offline-capable profile format is independent of campaign availability.
+app.get(['/profile-transfer','/profile-backup195.html'],(req,res)=>{
+  res.set({'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+  res.sendFile(path.join(__dirname,'public','profile-backup195.html'),{cacheControl:false});
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 const socketsByDevice = new Map();
@@ -116,7 +129,7 @@ const q = {
   deletePushByDeviceRoom: db.prepare('DELETE FROM push_subscriptions WHERE device_id=? AND room_id=?'),
   deletePushByDevice: db.prepare('DELETE FROM push_subscriptions WHERE device_id=?'),
   listPushForRoom: db.prepare(`SELECT ps.*, r.public_id as room_public_id, p.display_name as device_name FROM push_subscriptions ps JOIN rooms r ON r.id=ps.room_id JOIN participants p ON p.room_id=ps.room_id AND p.device_id=ps.device_id AND p.access_revoked=0 WHERE ps.room_id=?`),
-  deletePushById: db.prepare('DELETE FROM push_subscriptions WHERE id=?'),
+  deletePushById: db.prepare('DELETE FROM push_subscriptions WHERE id=? AND endpoint=?'),
   claimPushDelivery: db.prepare('INSERT OR IGNORE INTO push_deliveries (room_id, message_id, device_id) VALUES (?, ?, ?)'),
   deletePushDelivery: db.prepare('DELETE FROM push_deliveries WHERE room_id=? AND message_id=? AND device_id=?'),
 
@@ -300,7 +313,7 @@ const fpNotification181 = createNotificationService181({
   pushEnabled,
   hasVisibleRoomSocketForDevice
 });
-fpNotification181.installDeviceRoutes({ app, pushOff });
+fpNotification181.installDeviceRoutes({ app, pushOff, onRegistered:pushOrigin195.registered });
 subscribeSystemEventInserted((event) => fpNotification181.sendPersonalSystemEvent(event));
 
 app.get('/api/push/vapid-public-key', (req, res) => res.json(pushEnabled ? { enabled: true, publicKey: VAPID_PUBLIC_KEY } : { enabled: false }));
@@ -329,6 +342,7 @@ app.post('/api/push/subscribe', (req, res) => {
     settings?.hideSender ? 1 : 0,
     settings?.notifySystemEvents === false ? 0 : 1
   );
+  pushOrigin195.registered(req,safeDeviceId);
   res.json({ ok: true });
 });
 app.post('/api/push/settings', (req, res) => {
@@ -420,7 +434,7 @@ function mediaToDto(media, req) {
     height: media.height,
     duration_seconds: media.duration_seconds,
     file_order: media.file_order,
-    thumbnail_url: media.thumbnail_filename ? `${getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
+    thumbnail_url: media.thumbnail_filename ? `${domainMigration195 ? '' : getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
   };
 }
 function cleanupStalePendingMedia() {
@@ -460,7 +474,7 @@ app.post('/api/rooms', (req, res) => {
   return res.json({
     ok: true,
     publicId,
-    inviteLink: `${getBaseUrl(req)}/i/${inviteCode}`,
+    inviteLink: `${domainMigration195?.config.to || getBaseUrl(req)}/i/${inviteCode}`,
     inviteExpiresAt: toIsoUtc(invite.expires_at),
     participant: { id: participant.id, displayName: participant.display_name, deviceId: participant.device_id },
     roomStatus: ROOM_OPEN,
@@ -1280,7 +1294,7 @@ wss.on('connection', (ws, req) => {
       if (!row) return;
       const message = messageToDto(row);
       if (msgType === 'media') {
-        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
+        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
       }
       broadcastRoomMessage(room, message, ws.deviceId);
       broadcastUnreadState(room);
@@ -1421,7 +1435,7 @@ installVoiceServer({
 require('./src/scheduled-messages193').installScheduled193({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
   broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,
-  mediaThumbnailUrl:media=>`${PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
+  mediaThumbnailUrl:media=>`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
 });
 
 cleanupExpiredSoloRooms();

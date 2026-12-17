@@ -146,10 +146,11 @@ assert(interaction.includes('FPReactionRenderer188?.patchMounted?.(info.roomId, 
 assert(interaction.includes("code = error?.name === 'AbortError'"), 'active-room reaction cancellation code is hidden during acceptance');
 
 // Release identity.
-assert.equal(version.build, '188.8', 'version.json is not Build 188.8');
-assert(updater.includes('set "EXPECTED_BUILD=188.8"'), 'updater does not require Build 188.8');
-assert(buildUi.includes("const BUILD_LABEL = 'Build 188.8';"), 'build UI label is not 188.8');
-assert(settingsUi.includes("const BUILD = '188.8';"), 'settings UI label is not 188.8');
+assert.match(version.build,/^\d+(?:\.\d+)*$/,'invalid build metadata');
+assert(Number(version.build.split('.')[0])>=188,'expected an integrating build');
+assert(updater.includes(`set "EXPECTED_BUILD=${version.build}"`), 'updater does not require the current build');
+assert(buildUi.includes(`const BUILD_LABEL = 'Build ${version.build}';`), 'build UI label disagrees with version.json');
+assert(settingsUi.includes(`const BUILD = '${version.build}';`), 'settings UI label disagrees with version.json');
 assert.equal(pkg.scripts['test:188'], 'npm run test:188.8', 'final Build 188 alias missing');
 
 // Server domain acceptance with real SQLite.
