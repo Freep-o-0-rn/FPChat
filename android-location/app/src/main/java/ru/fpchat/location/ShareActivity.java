@@ -66,6 +66,7 @@ public final class ShareActivity extends Activity {
     }
 
     private void handle(Intent intent) {
+        ui.removeCallbacksAndMessages(null);
         setIntent(new Intent());
         int request = ++generation;
         ticket = key = preview = null;
@@ -156,7 +157,8 @@ public final class ShareActivity extends Activity {
     }
 
     private void showService() {
-        if (isDestroyed()) return;
+        if (ticket != null) return;
+        if (isDestroyed() || preview != null) return;
         note(LocationService.status);
         if (!LocationService.running) return;
         action.setVisibility(Button.VISIBLE);
