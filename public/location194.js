@@ -14,6 +14,7 @@
     layers:'m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5',
     expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
     back:'M20 12H4m7-7-7 7 7 7',close:'m6 6 12 12M6 18 18 6',check:'m5 12 4 4L19 6',
+    moon:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z',
     clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-9-5v5l3 2',
     send:'M3 4 22 12 3 20l2-8Zm2 8h16'
   };
@@ -220,6 +221,8 @@
       }
       durationHost.append(el('strong','','Длительность трансляции'));
       durationControls(durationHost,n=>{minutes=n;});
+      const awake=wakeControl(false);
+      if(wakeSupported())durationHost.append(awake.label);
       panel.append(modes,pointHost,durationHost,privacy,submit);
       const clientMessageId=crypto.randomUUID();
       async function send(){
@@ -235,7 +238,7 @@
           const result=await api(ctx,null,'POST',body);
           if(type==='live_location'){
             if(signal.aborted||!current(ctx)){await api(ctx,result.location.messageId,'PATCH',{op:'stop',revision:result.location.revision}).catch(()=>{});return;}
-            start(ctx,result.location);
+            start(ctx,result.location,awake.input.checked);
           }
           close();
           if(current(ctx)){await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}
@@ -243,6 +246,70 @@
         finally{busy=false;submit.disabled=!live&&!p;modes.querySelectorAll('input').forEach(i=>i.disabled=false);}
       }
     });
+  }
+  // One optional screen lock shared by visible, user-started broadcasts.
+  // This only prevents automatic sleep. It cannot unlock or wake a phone.
+  let screenLock=null,requesting=false,screenError='',shade=null;
+  const wakeSupported=()=>typeof navigator.wakeLock?.request==='function';
+  const needScreen=()=>!document.hidden&&[...sessions.values()].some(s=>s.awake&&!s.stopping&&!s.suspended&&!s.offline);
+  function wakeControl(checked){
+    const label=el('label','fp-loc-wake194','Не гасить экран'),input=el('input');
+    input.type='checkbox';input.checked=checked;input.setAttribute('role','switch');
+    label.append(input);return {label,input};
+  }
+  function screenDenied(){
+    for(const s of sessions.values())s.awake=false;
+    screenError='Телефон разрешает автоблокировку. Проверьте энергосбережение или повторите попытку.';
+    paintActive();
+  }
+  async function syncScreen(){
+    if(!needScreen()){
+      const previous=screenLock;screenLock=null;
+      if(previous)await previous.release().catch(()=>{});
+      return;
+    }
+    if(requesting||screenLock)return;
+    requesting=true;
+    try{
+      const lock=await navigator.wakeLock.request('screen');
+      if(!needScreen()){await lock.release();return;}
+      if(lock.released){screenDenied();return;}
+      screenLock=lock;screenError='';
+      lock.addEventListener('release',()=>{
+        if(screenLock!==lock)return;
+        screenLock=null;
+        if(needScreen())screenDenied();
+      },{once:true});
+    }catch{if(needScreen())screenDenied();}
+    finally{
+      requesting=false;paintActive();
+      if(needScreen()&&!screenLock)void syncScreen();
+    }
+  }
+  function darkScreen(s){
+    if(!usable(s)||shade)return;
+    let ctx;try{ctx=context(state.roomId);}catch{return;}
+    modal(ctx,'Геопозиция',(panel,err,close,signal,d)=>{
+      d.classList.add('fp-loc-night194');
+      const body=el('div','fp-loc-night-body194'),status=el('strong'),hint=el('small');
+      const toggle=wakeControl(s.awake);
+      toggle.input.onchange=()=>{
+        s.awake=toggle.input.checked;screenError='';void syncScreen();paintActive();
+      };
+      body.append(icon('live'),status);
+      if(wakeSupported())body.append(toggle.label);
+      body.append(hint,el('small','','Экран затемнён. Телефон остаётся разблокированным.'));
+      const end=btn('Остановить трансляцию',()=>{close();void stop(s);});
+      body.append(end);panel.append(body);
+      shade={render(){
+        if(s.stopping){close();return;}
+        toggle.input.checked=s.awake;
+        status.textContent=s.error||statusText(s);
+        hint.textContent=screenError||(screenLock?'Автоблокировка приостановлена':requesting?'Проверяем доступ…':'Экран может погаснуть автоматически');
+      }};
+      signal.addEventListener('abort',()=>{shade=null;},{once:true});
+      shade.render();
+    },{fullscreen:true});
   }
   const sendInterval=5000,refreshInterval=20000,staleAfter=30000;
   function clearWatch(s){
@@ -254,11 +321,12 @@
     clearWatch(s);clearTimeout(s.timer);s.request?.abort();s.request=null;s.check=true;
   }
   function finish(s){
-    s.stopping=true;pause(s);sessions.delete(sessionKey(s.ctx,s.id));refreshMounted(s.id);queueFeed();
+    s.stopping=true;pause(s);sessions.delete(sessionKey(s.ctx,s.id));void syncScreen();
+    refreshMounted(s.id);queueFeed();
   }
   async function stop(s){
     if(s.stopPending)return;
-    s.stopPending=true;s.stopping=true;pause(s);
+    s.stopPending=true;s.stopping=true;pause(s);void syncScreen();paintActive();
     try{
       await s.inflight;
       await stopOnServer(s.ctx,s.id);
@@ -348,13 +416,13 @@
     }
     s.timer=setTimeout(()=>tick(s),1000);
   }
-  function start(ctx,data){
+  function start(ctx,data,awake){
     const id=data.messageId,k=sessionKey(ctx,id);
     if(sessions.has(k)||data.status!=='active')return;
-    const s={ctx,id,data,offset:Date.now()-data.serverTime,watch:null,watchGeneration:0,
+    const s={ctx,id,data,awake,offset:Date.now()-data.serverTime,watch:null,watchGeneration:0,
       inflight:null,request:null,latest:null,last:0,sampleAt:0,fixAt:0,retryAt:0,
       stopping:false,suspended:false,offline:false,check:false,error:'',timer:null};
-    sessions.set(k,s);tick(s);paintActive();
+    screenError='';sessions.set(k,s);tick(s);void syncScreen();paintActive();
   }
   // The existing lifecycle owner dispatches this event even when it loads after this script.
   window.addEventListener('fpchat:lifecycle170',({detail:event})=>{
@@ -367,11 +435,11 @@
           else s.suspended=true;
         }else{s.offline=true;s.error='Нет связи. Трансляция приостановлена';}
       }
-      paintActive();return;
+      void syncScreen();paintActive();return;
     }
     if(type==='background'){
       for(const s of sessions.values())s.latest=null;
-      return;
+      void syncScreen();return;
     }
     if(!['foreground','online','pageshow'].includes(type))return;
     if(type==='pageshow'&&!event.persisted)return;
@@ -381,9 +449,10 @@
       if(s.stopping||s.suspended||s.offline||document.hidden)continue;
       pause(s);s.last=0;s.retryAt=0;tick(s);
     }
-    if(!document.hidden){refreshMounted();queueFeed();}
+    if(!document.hidden){void syncScreen();refreshMounted();queueFeed();}
   });
   function paintActive(){
+    shade?.render();
     const header=document.querySelector('.chat-view .chat-header');
     let bar=document.getElementById('fp-location-active194');
     const active=[...sessions.values()];
@@ -391,12 +460,21 @@
     if(!header||(!active.length&&!people.length)){bar?.remove();return;}
     if(!bar){bar=el('div','fp-loc-active194');bar.id='fp-location-active194';header.after(bar);}
     const count=Math.max(active.filter(s=>s.ctx.roomId===state.roomId).length,people.length);
-    const signature=JSON.stringify([state.roomId,count,active.map(s=>[s.id,s.ctx.roomId,s.error])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
+    const signature=JSON.stringify([state.roomId,count,!!screenLock,screenError,active.map(s=>[s.id,s.ctx.roomId,s.error,s.stopping])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
     const title=el('span','fp-loc-live-label194',count?'Геопозиция · '+count:'Трансляция в другом чате');
     title.prepend(icon('live'));
     const open=btn('На карте',()=>openRoomMap(state.roomId));open.classList.add('fp-loc-link194');
     bar.replaceChildren(title);if(count)bar.append(open);
+    if(screenError&&active.length)bar.append(el('small','fp-loc-error194',screenError));
     for(const s of active){
+      if(!s.stopping&&s.ctx.roomId===state.roomId){
+        const shadeButton=btn('',()=>darkScreen(s));
+        shadeButton.classList.add('fp-loc-shade194');
+        shadeButton.setAttribute('aria-label','Затемнить экран');
+        shadeButton.title=screenLock?'Затемнить экран · автоблокировка приостановлена':'Затемнить экран';
+        shadeButton.setAttribute('data-awake',String(!!screenLock));
+        shadeButton.append(icon('moon'));bar.append(shadeButton);
+      }
       const stopButton=btn(s.ctx.roomId===state.roomId?'Остановить':'Остановить · '+(state.roomNames[s.ctx.roomId]||'другой чат'),()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
       if(s.error)bar.append(el('small','fp-loc-error194',s.error));
       bar.append(stopButton);
