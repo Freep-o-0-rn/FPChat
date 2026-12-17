@@ -70,4 +70,67 @@ db.prepare("UPDATE participants SET access_revoked=1 WHERE id=4").run();
 assert.equal(list().items.length,1);
 assert.equal(list('third').status,403);
 console.log('PASS three-participant room feed, independent updates/stop, authorization, hidden and revoked');
+// A participant identifier by itself must never be enough to take over GPS.
+const {randomBytes,randomUUID}=require('node:crypto');
+const token=()=>randomBytes(32).toString('base64url');
+const handoff=item+'/android',native='/api/location/android';
+const delegate=()=>{
+  const control=token(),writer=token();
+  const fresh=call('post',create,{body:{...body,clientMessageId:randomUUID(),androidControl:control}});
+  const id=fresh.message.id;
+  assert(!JSON.stringify(fresh).includes(control));
+  const prepare=(device,secret)=>call('post',handoff,{id,device,body:{control:secret,wrappedKey:envelope('X')}});
+  assert.equal(prepare('peer',control).status,403);
+  assert.equal(prepare('author',token()).status,403);
+  const ticket=prepare('author',control).ticket;
+  const send=(op,extras={})=>call('post',native,{device:'outsider',body:{op,token:writer,...extras}});
+  const claim=()=>send('claim',{token:ticket,writer});
+  return {id,ticket,writer,send,claim};
+};
+{
+  const {id,send,claim}=delegate();
+  const start=claim();assert.equal(start.status,200);
+  const point=envelope('K');
+  assert.equal(send('update',{revision:start.revision,point}).accepted,true);
+  const location=call('get',item,{id}).location;
+  assert.deepEqual(location.pointKey,envelope('X'));
+  assert.deepEqual(location.point,point);
+  assert.equal(call('patch',item,{id,body:{op:'extend',revision:location.revision,minutes:60}}).status,409);
+  blocked=true;
+  assert.equal(send('status').status,403);
+  assert.equal(send('update',{revision:location.revision,point:envelope('L')}).status,403);
+  assert.equal(send('stop').status,200);
+  blocked=false;
+  assert.equal(send('status').status,403);
+}
+{
+  const {id,send,claim}=delegate();
+  const start=claim();
+  assert.equal(call('patch',item,{id,body:{op:'stop',revision:start.revision}}).location.status,'stopped');
+  assert.equal(send('update',{revision:start.revision,point:envelope('J')}).status,403);
+  assert.equal(claim().status,403);
+}
+{
+  const {id,claim,send}=delegate();claim();
+  db.prepare("UPDATE participants SET access_revoked=1 WHERE id=1").run();
+  assert.equal(send('status').status,403);
+  db.prepare("UPDATE participants SET access_revoked=0 WHERE id=1").run();
+  db.prepare("INSERT INTO message_hidden VALUES(1,?,'author')").run(id);
+  assert.equal(send('status').status,404);
+  db.prepare("UPDATE messages SET deleted_for_all=1 WHERE id=?").run(id);
+  assert.equal(send('status').status,403);
+  assert(!db.prepare('SELECT 1 FROM location_android195 WHERE message_id=?').get(id));
+}
+{
+  const first=delegate(),second=delegate();second.claim();
+  const clock=Date.now,now=clock();
+  try{
+    Date.now=()=>now+120001;
+    assert.equal(first.claim().status,403);
+    Date.now=()=>now+15*60000;
+    assert.equal(second.send('status').status,409);
+    assert.equal(second.send('update',{revision:1,point:envelope('M')}).status,409);
+  }finally{Date.now=clock;}
+}
+console.log('PASS Android authorization, stops on either side, blocks, revocation, deletion, ticket and GPS expiry');
 db.close();console.log('PASS location server persistence, room authorization, idempotency, revisions, stop, deletion and push privacy');
