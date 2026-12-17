@@ -1,9 +1,8 @@
-/* Destination setup, not a new permission owner. Each privileged request is
- * started by the user's own button; skipping never blocks the imported profile. */
+/* Post-transfer UI. Only a user's tap may trigger a permission prompt. */
 (() => {
   'use strict';
   const KEY='fpchat:profile-setup:v1', RESUME='fpchat:pwa:resume-setup195';
-  let dialog=null,release=null,requesting=false,autoStarted=false,installCleanup=null;
+  let dialog=null,autoStarted=false,dispose=null;
   function receipt(){
     try{
       const value=JSON.parse(localStorage.getItem(KEY)||'null');
@@ -11,124 +10,227 @@
     }catch{return null;}
   }
   const descriptions={
-    granted:'Разрешено',ready:'Подключено',denied:'Запрещено. Измените разрешение сайта в настройках браузера.',
-    unsupported:'Недоступно на этом устройстве',disabled:'Выключено в настройках FPChat',
-    retry:'Не удалось подключить. Повторите попытку.',default:'Требуется разрешение',
-    prompt:'Требуется разрешение',unknown:'Разрешить при необходимости'
+    checking:'Проверяем…',pending:'Ждём ответа…',default:'Нужно разрешение',prompt:'Нужно разрешение',
+    unknown:'Нажмите, чтобы проверить',disabled:'Выключено в FPChat',unsupported:'Недоступно в этом браузере',
+    denied:'Запрещено в настройках',retry:'Не удалось проверить. Повторите попытку.',
+    partial:'Подписка подключена не полностью. Повторите попытку.',
+    granted:'Разрешено',ready:'Подключено'
   };
   function css(){
     if(document.querySelector('link[data-fp-setup195]'))return;
-    const link=document.createElement('link');link.rel='stylesheet';link.href='/domain-migration195.css?v=195.6';link.dataset.fpSetup195='1';document.head.append(link);
+    const link=document.createElement('link');link.rel='stylesheet';link.href='/domain-migration195.css?v=195.7';link.dataset.fpSetup195='1';document.head.append(link);
   }
   function create(tag,text,cls){const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el;}
-  async function permissionState(name){
-    try{return (await navigator.permissions.query({name})).state;}catch{return 'unknown';}
+  function button(label,cls,handler){
+    const b=create('button',label,cls);b.type='button';b.onclick=handler;return b;
   }
-  function finish(){
-    if(requesting)return;
-    if(dialog?.open)dialog.close();
+  async function withLimit(task,ms){
+    let timer;
+    try{return await Promise.race([task,new Promise(resolve=>{timer=setTimeout(()=>resolve('retry'),ms);})]);}
+    catch(error){return error?.name==='NotAllowedError'?'denied':'retry';}
+    finally{clearTimeout(timer);}
   }
   function show(){
     const record=receipt();
     if(!record||dialog?.open)return false;
-    if(dialog){installCleanup?.();release?.();dialog.remove();}
+    dispose?.();
     css();
-    dialog=create('dialog',null,'fp-migrate-dialog195 fp-setup-dialog195');dialog.setAttribute('aria-labelledby','fpSetupHeading195');
+    const current=dialog=create('dialog',null,'fp-migrate-dialog195 fp-setup-dialog195');
+    current.setAttribute('aria-label','Настройка FPChat');
+    const events=new AbortController(),opts={signal:events.signal};
+    const live=()=>current.open&&!events.signal.aborted;
     const panel=create('div',null,'fp-migrate-panel195');
     const heading=create('h2','Настройка FPChat');heading.id='fpSetupHeading195';heading.tabIndex=-1;heading.autofocus=true;
-    panel.append(heading,create('p','Профиль перенесён на '+location.hostname+'. Проверьте чаты в новом приложении, прежде чем удалять старое.'));
-    const more=create('details');more.append(create('summary','Другие разрешения и резервная копия'));
+    const permissions=create('div'),installation=create('div',null,'fp-setup-install195');
+    installation.hidden=true;
+    const progress=create('div',null,'fp-setup-progress195');
+    const count=create('strong');count.setAttribute('role','status');
+    progress.append(create('span','Разрешения'),count);
+    const hint=create('p',null,'fp-setup-hint195');hint.setAttribute('role','status');
+    permissions.append(create('p','Профиль перенесён. Нажмите на переключатели, чтобы разрешить доступ.'),progress);
+    const owner=window.FPNotification181,media=window.FPMediaManager177,geo=window.FPLocation194,pwa=window.FPPwa195;
+    let requesting=false,installing=false,revision=0,review=false,verified=false;
     const rows=[];
-    const done=create('button','Позже','fp-migrate-later195');done.type='button';done.onclick=finish;
-    function row(title,why,initial,action,available=true,container=more){
-      const item=create('section',null,'fp-setup-row195');
-      const status=create('small',descriptions[initial]||initial,'fp-setup-status195');status.setAttribute('role','status');
-      const btn=create('button',container===panel?'Разрешить уведомления':'Разрешить','fp-setup-button195');btn.type='button';
-      let clicked=false;
-      const paint=value=>{
-        status.textContent=descriptions[value]||value;
-        btn.hidden=['granted','ready','unsupported','disabled','denied'].includes(value);
-        btn.disabled=requesting||!available;
-      };
-      btn.onclick=async()=>{
-        if(requesting)return;
-        // Call action synchronously in this gesture, before awaiting anything.
-        clicked=true;requesting=true;done.disabled=true;for(const r of rows)r.btn.disabled=true;
-        status.textContent='Ожидаем разрешение…';
-        let result='retry';try{result=await action();}catch(error){if(error?.name==='NotAllowedError')result='denied';}
-        requesting=false;done.disabled=false;for(const r of rows)r.btn.disabled=!r.available;paint(result);
-      };
-      item.append(create('strong',title),create('small',why),status,btn);container.append(item);
-      rows.push({btn,available,paint});paint(initial);return value=>{if(!clicked)paint(value);};
+    const later=button('Позже','fp-migrate-later195',()=>current.close());
+    const next=button('Перейти к установке','fp-migrate-primary195',()=>{
+      if(!requesting&&verified)step(true);
+    });
+    next.hidden=true;
+    function step(install){
+      permissions.hidden=install;installation.hidden=!install;
+      heading.textContent=install?'Установка FPChat':'Настройка FPChat';
+      current.scrollTop=0;heading.focus({preventScroll:true});
     }
-    const owner=window.FPNotification181;
-    const notif=state.notif.enabled?owner?.permission()||'unsupported':'disabled';
-    // Existing permission is synced by FPNotification181 at startup.
-    if(notif!=='granted'&&notif!=='disabled'&&notif!=='unsupported')
-      row('Уведомления','Новые сообщения и системные события.',notif,()=>owner.restoreAfterMigration(),!!owner,panel);
-    const media=window.FPMediaManager177;
-    const mic=row('Микрофон','Только для голосовых сообщений.',navigator.mediaDevices?.getUserMedia?'unknown':'unsupported',async()=>{
-      let stream;try{stream=await media.acquireMicrophoneStream();return 'granted';}
-      catch(error){return error?.name==='NotAllowedError'?'denied':'retry';}
-      finally{if(stream)media.releaseMicrophoneStream(stream);}
-    },!!media);
-    const geo=row('Геолокация','Только для отправки точки или трансляции.',navigator.geolocation?'unknown':'unsupported',()=>window.FPLocation194.requestPermission(),!!window.FPLocation194);
-    // Read permission states only; never prompt or collect position on startup.
-    if(navigator.mediaDevices?.getUserMedia)void permissionState('microphone').then(value=>{if(!requesting)mic(value);});
-    if(navigator.geolocation)void permissionState('geolocation').then(value=>{if(!requesting)geo(value);});
-    // Even display-mode:standalone can belong to the old application's window.
-    // Never infer that its launch URL has changed based on the current page URL.
-    const pwa=window.FPPwa195;
-    if(pwa){
+    const hintForSettings='Изменить доступ можно в разрешениях сайта в браузере. Затем нажмите «Проверить ещё раз».';
+    function add(name,title,why,available,ask){
       const item=create('section',null,'fp-setup-row195');
-      const url=create('input',null,'fp-setup-address195');url.type='url';url.readOnly=true;url.value=pwa.address();url.setAttribute('aria-label','Новый адрес приложения');
-      const status=create('small','','fp-setup-status195');status.setAttribute('role','status');
-      const install=create('button','Установить','fp-migrate-primary195');install.type='button';
-      const copy=create('button','Скопировать ссылку для установки','fp-setup-button195');copy.type='button';
-      const backup=create('button','Сохранить копию для нового приложения','fp-setup-button195');backup.type='button';
-      let installed=false;
-      function onInstalled(){
-        installed=true;
-        if(!requesting)finish();
-      }
-      function refresh(){
-        install.textContent=pwa.canPrompt({migration:true})?'Установить':'Как установить';
-        if(pwa.canPrompt({migration:true}))status.textContent='';
-      }
-      install.onclick=async()=>{
-        if(requesting)return;
-        requesting=true;done.disabled=copy.disabled=backup.disabled=install.disabled=true;
-        for(const r of rows)r.btn.disabled=true;
-        let result;try{result=await pwa.requestInstall({migration:true});}finally{requesting=false;done.disabled=copy.disabled=backup.disabled=install.disabled=false;for(const r of rows)r.btn.disabled=!r.available;}
-        if(installed||result==='installed')return finish();
-        refresh();
-        if(result==='accepted')status.textContent='Запрос на установку принят. Откройте новый ярлык и проверьте, что он запускает '+pwa.address()+'.';
-        else if(result==='dismissed')status.textContent='Установка отложена. Можно вернуться к ней позже.';
-        else status.textContent=pwa.helpText({migration:true});
-      };
-      copy.onclick=async()=>{
-        try{await navigator.clipboard.writeText(pwa.installAddress());status.textContent='Ссылка скопирована. Откройте её в браузере для установки.';}
-        catch{url.value=pwa.installAddress();url.focus();url.select();status.textContent='Скопируйте выделенную ссылку и откройте её в браузере.';}
-      };
-      backup.onclick=()=>{if(!requesting){sessionStorage.setItem(RESUME,'1');location.assign('/profile-transfer');}};
-      window.addEventListener(pwa.EVENT,refresh);
-      window.addEventListener('appinstalled',onInstalled);
-      installCleanup=()=>{
-        window.removeEventListener(pwa.EVENT,refresh);
-        window.removeEventListener('appinstalled',onInstalled);
-      };
-      refresh();
-      item.append(install,status);panel.append(item);
-      const alternatives=create('section',null,'fp-setup-row195');
-      alternatives.append(url,copy,backup);more.append(alternatives);
+      const status=create('small',null,'fp-setup-status195');
+      status.id='fpSetupStatus-'+name;
+      const label=create('span',null,'fp-setup-caption195');
+      label.append(create('strong',title),create('small',why),status);
+      const btn=button('', 'fp-setup-switch195',()=>{
+        if(requesting||!live())return;
+        if(row.ok||row.value==='denied'){
+          hint.textContent=hintForSettings;recheck.hidden=false;
+          if(!row.ok)void refresh();
+          return;
+        }
+        void request(row);
+      });
+      btn.setAttribute('role','switch');btn.setAttribute('aria-label',title);
+      btn.setAttribute('aria-describedby',status.id);
+      item.append(label,btn);permissions.append(item);
+      const row={name,btn,status,available,ask,ok:false,failed:null,confirmed:false};
+      rows.push(row);paint(row,available?'checking':'unsupported');return row;
     }
-    panel.append(more,done);dialog.append(panel);document.body.append(dialog);
-    dialog.addEventListener('cancel',e=>{if(requesting)e.preventDefault();});
-    const current=dialog;
-    dialog.addEventListener('close',()=>{if(dialog!==current)return;installCleanup?.();installCleanup=null;release?.();release=null;dialog.remove();dialog=null;});
-    release=window.FPLayer173?.claim?.('modal','domain-migration-setup195');
-    try{dialog.showModal();}catch{installCleanup?.();installCleanup=null;release?.();release=null;dialog.remove();dialog=null;return false;}
+    function paint(row,value){
+      row.value=value;row.ok=value==='ready'||value==='granted';
+      row.status.textContent=descriptions[value]||descriptions.unknown;
+      row.btn.setAttribute('aria-checked',String(row.ok));
+      row.btn.disabled=requesting||!row.available||value==='checking';
+      row.btn.parentElement.dataset.state=value;
+    }
+    const push=add('notifications','Уведомления','Новые сообщения и события',!!owner&&owner.permission()!=='unsupported',
+      ()=>owner.restoreAfterMigration({enable:!state.notif.enabled}));
+    add('microphone','Микрофон','Голосовые сообщения',!!(media&&navigator.mediaDevices?.getUserMedia),async()=>{
+      let stream;
+      try{
+        stream=await media.acquireMicrophoneStream();
+        const tracks=stream.getAudioTracks?.()||stream.getTracks();
+        return tracks.some(track=>track.readyState!=='ended'&&track.enabled!==false)?'granted':'retry';
+      }finally{if(stream)media.releaseMicrophoneStream(stream);}
+    });
+    add('geolocation','Геолокация','Отправка и трансляция геопозиции',!!(geo&&navigator.geolocation),()=>geo.requestPermission());
+    const unavailable=create('p','Для установки без этих разрешений нажмите «Позже». Установку можно открыть в настройках, в разделе «О приложении».','fp-setup-hint195');
+    unavailable.hidden=rows.every(row=>row.available);
+    const recheck=button('Проверить ещё раз','fp-setup-button195',()=>{hint.textContent='';void refresh(true);});
+    recheck.hidden=true;
+    permissions.append(hint,unavailable,recheck,next);
+
+    // Re-read all grants after a prompt. Never infer success from a click or
+    // cache a permission across launches. Some browsers cannot query a grant.
+    const watched=new Map();
+    async function read(row){
+      if(!row.available)return 'unsupported';
+      try{
+        const status=await navigator.permissions.query({name:row.name});
+        if(live()&&status.addEventListener&&!watched.has(row.name)){
+          watched.set(row.name,status);
+          status.addEventListener('change',resume,opts);
+        }
+        return status.state;
+      }catch{return 'unknown';}
+    }
+    async function refresh(checkPush=true,asked=null,result=null){
+      if(!live()||requesting)return;
+      const ticket=++revision;
+      const states=await Promise.all(rows.map(row=>withLimit(read(row),3000)));
+      if(!live()||ticket!==revision)return;
+      let notification=push.available?owner.permission():'unsupported';
+      if(!state.notif.enabled&&push.available&&notification!=='denied')notification='disabled';
+      if(notification==='granted'){
+        if(asked===push)notification=result==='ready'?'ready':'partial';
+        else if(checkPush||!['ready','partial'].includes(push.value)){
+          paint(push,'checking');
+          const outcome=await withLimit(owner.restoreAfterMigration({requestPermission:false}),15000);
+          if(!live()||ticket!==revision)return;
+          notification=owner.permission();
+          if(notification==='granted')notification=outcome==='ready'?'ready':'partial';
+        }else notification=push.value;
+      }
+      paint(push,notification);
+      for(let i=1;i<rows.length;i++){
+        const row=rows[i],value=states[i];
+        if(value==='granted'&&row.previous!=='granted')row.failed=null;
+        row.previous=value;
+        if(row===asked){
+          row.confirmed=result==='granted';
+          row.failed=row.confirmed?null:result;
+        }
+        if(value!=='unknown'&&value!=='granted')row.confirmed=false;
+        let status=value;
+        if(value==='unknown'&&row.confirmed)status='granted';
+        if(row.failed&&value!=='denied'&&value!=='unsupported'){
+          // A device or OS failure wins over a browser-level grant. Let the
+          // user retry even when the browser did not remember a refusal.
+          status=row.failed==='denied'?'retry':row.failed;
+        }
+        paint(row,status);
+      }
+      const n=rows.filter(row=>row.ok).length;
+      verified=n===rows.length;
+      count.textContent=n+' из '+rows.length;
+      recheck.hidden=verified||!rows.some(r=>['denied','partial','retry','unknown'].includes(r.value));
+      next.hidden=!verified;
+      if(rows.some(r=>r.value==='denied'))hint.textContent=hintForSettings;
+      else if(hint.textContent===hintForSettings)hint.textContent='';
+      if(!verified&&!installation.hidden&&!installing){review=false;step(false);}
+      if(verified&&!review&&installation.hidden)step(true);
+    }
+    async function request(row){
+      ++revision;requesting=true;next.disabled=recheck.disabled=true;hint.textContent='';
+      for(const r of rows)r.btn.disabled=true;
+      paint(row,'pending');
+      // Invoke immediately within this tap, before any permission queries.
+      let result;
+      try{result=await withLimit(row.ask(),45000);}catch{result='retry';}
+      if(!live())return;
+      requesting=false;next.disabled=recheck.disabled=false;
+      await refresh(false,row,result);
+    }
+    function resume(){
+      if(!live()||requesting||installing||document.hidden)return;
+      void refresh();
+    }
+    window.addEventListener('focus',resume,opts);
+    window.addEventListener('pageshow',resume,opts);
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden&&!requesting)for(const row of rows)row.confirmed=false;
+      resume();
+    },opts);
+
+    const open=pwa.installLink();open.className='fp-migrate-primary195';
+    const note=create('p','Откройте '+location.hostname+' в том же браузере, где перенесли профиль. В другом браузере может понадобиться резервная копия.');
+    const status=create('small',null,'fp-setup-status195');status.setAttribute('role','status');
+    const direct=button('Установить','fp-setup-button195',async()=>{
+      if(installing)return;
+      installing=true;direct.disabled=true;
+      const result=await pwa.requestInstall({migration:true}).catch(()=>'error');
+      if(!live())return;
+      installing=false;direct.disabled=false;
+      if(result==='installed')return current.close();
+      updateInstall();
+      if(result==='accepted')status.textContent='Запрос на установку принят. Откройте новый ярлык и проверьте свои чаты.';
+      else if(result==='dismissed')status.textContent='Установка отложена. Можно повторить позже.';
+      else status.textContent='Для установки откройте ссылку в браузере.';
+    });
+    function updateInstall(){direct.hidden=!installing&&!pwa.canPrompt({migration:true});}
+    const url=create('input',null,'fp-setup-address195');url.type='url';url.readOnly=true;url.value=open.href;url.setAttribute('aria-label','Ссылка для установки');
+    const copy=button('Скопировать ссылку','fp-setup-button195',async()=>{
+      try{await navigator.clipboard.writeText(open.href);status.textContent='Ссылка скопирована.';}
+      catch{url.hidden=false;url.focus();url.select();status.textContent='Скопируйте выделенную ссылку.';}
+    });
+    url.hidden=true;
+    const more=create('details');
+    const backup=button('Сохранить копию для нового приложения','fp-setup-button195',()=>{
+      sessionStorage.setItem(RESUME,'1');location.assign('/profile-transfer');
+    });
+    more.append(create('summary','Резервная копия'),backup);
+    const back=button('Назад к разрешениям','fp-setup-skip195',()=>{review=true;step(false);void refresh(false);});
+    installation.append(note,open,direct,copy,url,status,more,create('small','Проверьте чаты в новом приложении перед удалением старого.'),back);
+    window.addEventListener(pwa.EVENT,updateInstall,opts);
+    window.addEventListener('appinstalled',()=>{if(!installation.hidden)current.close();},opts);
+    updateInstall();
+    panel.append(heading,permissions,installation,later);current.append(panel);document.body.append(current);
+    const release=window.FPLayer173?.claim?.('modal','domain-migration-setup195');
+    dispose=()=>{
+      events.abort();watched.clear();release?.();current.remove();
+      if(dialog===current){dialog=null;dispose=null;}
+    };
+    current.addEventListener('close',dispose,opts);
+    try{current.showModal();}catch{dispose();return false;}
     try{localStorage.setItem(KEY,JSON.stringify({...record,seen:true}));}catch{}
+    void refresh();
     return true;
   }
   function start(){

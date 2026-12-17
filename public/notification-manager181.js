@@ -272,10 +272,19 @@
     return subscription;
   }
 
-  async function restoreAfterMigration() {
-    if (!state.notif.enabled) return 'disabled';
-    const subscription = await ensureSubscription({ requestPermission: true });
-    if (!subscription) return permission() === 'granted' ? 'retry' : permission();
+  // A browser grant alone does not confirm room and device delivery.
+  let startupSync = null;
+  async function restoreAfterMigration({ requestPermission = true, enable = false } = {}) {
+    if (!state.notif.enabled && !enable) return 'disabled';
+    if (!requestPermission && permission() !== 'granted') return permission();
+    if (!requestPermission && startupSync) return (await startupSync) ? 'ready' : 'retry';
+    if (requestPermission && configCache && !configCache.enabled) configCache = null;
+    const subscription = await ensureSubscription({ requestPermission });
+    if (!subscription || permission() !== 'granted') return permission() === 'granted' ? 'retry' : permission();
+    if (!state.notif.enabled && enable) {
+      state.notif = { ...normalize(state.notif), enabled: true };
+      STORAGE.set(STORAGE.notif, state.notif);
+    }
     return await syncAll({ subscription, requireAll: true }) ? 'ready' : 'retry';
   }
 
@@ -385,6 +394,8 @@
 
   queueMicrotask(consumeSystemTargetFromUrl);
   if (state.notif.enabled && permission() === 'granted') {
-    queueMicrotask(() => { void syncAll(); });
+    queueMicrotask(() => {
+      startupSync = syncAll({ requireAll: true }).catch(() => false).finally(() => { startupSync = null; });
+    });
   }
 })();

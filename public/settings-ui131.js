@@ -3,7 +3,7 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '195.6';
+  const BUILD = '195.7';
   let attempts = 0;
 
   const boot = () => {
@@ -79,13 +79,12 @@
         ${row('profile', 'profile', 'Профиль', state.nick || '')}
         ${row('notifications', 'notifications', 'Уведомления', '', notifLabel())}
         ${row('privacy', 'privacy', 'Конфиденциальность')}
-        ${window.FPDomainMigrationSetup195?.available() ? row('migration-setup', 'privacy', 'Разрешения нового сайта') : ''}
         ${row('appearance', 'appearance', 'Оформление', '', themeLabel())}
         ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
         ${row('about', 'about', 'О приложении', 'FPChat', `Build ${BUILD}`)}
       </div>`, () => setView('chats'));
-      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => { if(el.dataset.open==='profile-backup')location.assign('/profile-transfer'); else if(el.dataset.open==='migration-setup')window.FPDomainMigrationSetup195.show();else openPage(el.dataset.open); });
+      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => { if(el.dataset.open==='profile-backup')location.assign('/profile-transfer'); else openPage(el.dataset.open); });
     }
 
     function renderProfile() {
@@ -347,7 +346,16 @@
       panel?.querySelector('#settingsVersion')?.remove();
 
       const root = mount('О приложении', `<div class="fp-settings131-card"><div class="fp-settings131-about"><div class="fp-settings131-logo">FP</div><b>FPChat</b><span id="fpVersion131">Версия 1.0.0 · Build ${BUILD}</span></div><div id="fpInstallHost131"></div><a class="fp-settings131-link" href="https://github.com/Freep-o-0-rn/FPChat" target="_blank" rel="noopener noreferrer">${icons.github}<span>GitHub проекта</span></a></div>`, renderMain);
-      if (install) root.querySelector('#fpInstallHost131').appendChild(install);
+      if (install) {
+        root.querySelector('#fpInstallHost131').appendChild(install);
+        // Even a standalone window can be the old shortcut after transfer.
+        if (window.FPDomainMigrationSetup195?.available() && window.FPPwa195) {
+          const link = window.FPPwa195.installLink();
+          link.className = 'btn btn-secondary';
+          install.querySelector('#installHelpText').textContent = 'Откройте страницу установки в браузере с перенесённым профилем.';
+          install.querySelector('#installPwaBtn').replaceWith(link);
+        }
+      }
       const loading186 = window.FPRuntime169?.loading;
       if (loading186) {
         const diagnostics = document.createElement('div');
