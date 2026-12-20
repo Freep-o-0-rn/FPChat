@@ -27,5 +27,8 @@ jobs:
       - run: node scripts/regression194-location-browser.cjs
         env:
           FPCHAT_LOCATION_ENGINE: ${{ matrix.engine }}
+      - run: node scripts/regression195-location-menu-browser.cjs
+        env:
+          FPCHAT_LOCATION_ENGINE: ${{ matrix.engine }}
       - if: matrix.engine == 'chromium'
         run: node scripts/regression194-dual-live-browser.cjs

@@ -1,10 +1,10 @@
 /* Shared controls for chat cards, the picker and the map. */
-:is(.fp-location194,.fp-loc-dialog194,.fp-loc-active194,.fp-loc-theme-picker194){
+:is(.fp-location194,.fp-loc-dialog194,.fp-loc-active194,.fp-loc-theme-picker194,.fp-loc-share194){
   --loc-link:#096db8;--loc-stop:#b83239;--loc-line:#8799ab35;--loc-wash:#8295a819;
   --loc-green:#108357;--loc-green-soft:#14aa791c;
   font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
 }
-:root[data-theme="dark"] :is(.fp-location194,.fp-loc-dialog194,.fp-loc-active194,.fp-loc-theme-picker194){
+:root[data-theme="dark"] :is(.fp-location194,.fp-loc-dialog194,.fp-loc-active194,.fp-loc-theme-picker194,.fp-loc-share194){
   --loc-link:#82caff;--loc-stop:#ff9999;--loc-line:#b4c7d62b;--loc-wash:#a3b7d11c;
   --loc-green:#54d9ad;--loc-green-soft:#3fd49d1c;
 }
@@ -105,6 +105,31 @@
 .fp-loc-theme-tile194:has(input:checked){color:var(--loc-link);font-weight:650}
 .fp-loc-theme-tile194:has(input:checked) .fp-loc-swatch194{outline:2px solid var(--accent);outline-offset:1px}
 .fp-loc-theme-picker194 .fp-loc-error194:not(:empty){display:block;margin-top:10px}
+
+/* Active outgoing broadcasts above the chat list and in the chat chooser. */
+.fp-loc-share194{
+  width:100%;display:flex;flex:none;gap:10px;padding:9px 6px;
+  background:transparent;color:var(--text);text-align:left;outline-offset:-2px;
+}
+#fp-location-menu194{
+  padding-inline:calc(12px + env(safe-area-inset-left)) calc(16px + env(safe-area-inset-right));
+  border-radius:0;border-bottom:1px solid var(--loc-line);
+}
+.fp-loc-share194 .fp-loc-icon194{width:36px;height:36px;padding:6px;border-radius:50%;background:var(--loc-green-soft);color:var(--loc-green)}
+.fp-loc-share-copy194{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.fp-loc-share-copy194 strong,.fp-loc-share-copy194 small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fp-loc-share-copy194 strong{font-size:14px;font-weight:600}
+.fp-loc-share-copy194 small{font-weight:400;font-size:13px;color:var(--muted)}
+.fp-loc-share-badge194{font-size:13px;color:var(--loc-green);font-variant-numeric:tabular-nums}
+.fp-loc-share194[aria-haspopup] .fp-loc-share-badge194{padding:2px 7px;border-radius:16px;background:var(--loc-green-soft)}
+.fp-loc-share194::after{content:'';flex:none;width:7px;height:7px;border:solid var(--muted);border-width:1.6px 1.6px 0 0;transform:rotate(45deg)}
+.fp-loc-share-list194 .fp-loc-share-copy194 small{white-space:normal}
+.fp-loc-share-list194 .fp-loc-share-copy194 strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.fp-loc-share-list194 .fp-loc-share194+button{border-top:1px solid var(--loc-line);border-radius:0}
+@media(hover:hover){.fp-loc-share194:hover{background:var(--loc-wash)}}
+@media(max-width:900px){
+  .app[data-pane="list"] .chat-list:has(#fp-location-menu194){display:flex}
+}
 
 /* In-chat status strip and location cards. */
 .fp-loc-active194{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:none;padding:3px 10px;border-bottom:1px solid var(--loc-line);background:var(--panel);color:var(--text)}

@@ -93,9 +93,9 @@
   }
   async function enc(ctx,point){const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');return encryptText(JSON.stringify(C.position(point)),key);}
   async function dec(ctx,p){const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');return C.position(JSON.parse(await decryptText(p.iv,p.ciphertext,key)));}
-  function gps(){return new Promise((resolve,reject)=>{
+  function gps(maximumAge=0){return new Promise((resolve,reject)=>{
     if(!navigator.geolocation)return reject(Error('Геолокация недоступна'));
-    navigator.geolocation.getCurrentPosition(p=>{try{resolve(C.position(p.coords));}catch(e){reject(e);}},()=>reject(Error('Не удалось определить местоположение. Проверьте разрешение.')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+    navigator.geolocation.getCurrentPosition(p=>{try{resolve(C.position(p.coords));}catch(e){reject(e);}},()=>reject(Error('Не удалось определить местоположение. Проверьте разрешение.')),{enableHighAccuracy:true,timeout:15000,maximumAge});
   });}
   function mapFrame(ctx,host,initial,selectable,onSelect,signal){
     const f=el('iframe','fp-loc-map194');f.title='Карта OpenFreeMap';f.setAttribute('sandbox','allow-scripts');f.referrerPolicy='no-referrer';
@@ -158,15 +158,18 @@
   }
   function modal(ctx,title,build,{fullscreen=false}={}){
     if(!current(ctx))return;
+    showDialog(title,build,fullscreen,ctx.view.context?.signal);
+  }
+  function showDialog(title,build,fullscreen=false,roomSignal){
     document.activeElement?.blur?.();
     const d=el('dialog','fp-loc-dialog194'),panel=el('div','fp-loc-panel194'),head=el('div','fp-loc-head194'),err=el('div','fp-loc-error194');
     if(fullscreen)d.classList.add('fp-loc-fullscreen194');
     d.setAttribute('aria-label',title);
     const ctl=new AbortController();let release,closed=false;
-    function close(){if(closed)return;closed=true;ctl.abort();ctx.view.context?.signal?.removeEventListener('abort',close);release?.();if(d.open)d.close();d.remove();}
+    function close(){if(closed)return;closed=true;ctl.abort();roomSignal?.removeEventListener('abort',close);release?.();if(d.open)d.close();d.remove();}
     const dismiss=btn('',close);dismiss.append(icon(fullscreen?'back':'close'));dismiss.classList.add('fp-loc-dismiss194');dismiss.setAttribute('aria-label','Закрыть');
     head.append(el('strong','',title),dismiss);panel.append(head);err.setAttribute('role','alert');d.append(panel);document.body.append(d);
-    d.addEventListener('cancel',e=>{e.preventDefault();close();});d.addEventListener('close',close,{once:true});ctx.view.context?.signal?.addEventListener('abort',close,{once:true});
+    d.addEventListener('cancel',e=>{e.preventDefault();close();});d.addEventListener('close',close,{once:true});roomSignal?.addEventListener('abort',close,{once:true});
     build(panel,err,close,ctl.signal,d);panel.append(err);
     try{d.showModal();release=window.FPLayer173?.claim?.('modal','location194-'+crypto.randomUUID());}catch(e){close();throw e;}
   }
@@ -229,7 +232,10 @@
         if(busy||signal.aborted)return;busy=true;submit.disabled=true;err.textContent='';
         modes.querySelectorAll('input').forEach(i=>i.disabled=true);
         try{
-          const type=live?'live_location':'location',point=live?await gps():p;
+          // A concurrent watch may already have the latest GPS fix. Allow up to
+          // one send interval for another live start, never for a static point.
+          const type=live?'live_location':'location';
+          const point=live?await gps(sharing().some(s=>s.watch!=null)?sendInterval:0):p;
           const duration=live?C.duration(minutes):null;
           if(signal.aborted||!current(ctx))return;
           const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');
@@ -362,7 +368,7 @@
         // Ignore queued fixes from before suspension. Never replay a route.
         if(Date.now()-v.timestamp>refreshInterval||v.timestamp<s.sampleAt)return;
         try{s.latest=C.position(v.coords);}catch{return;}
-        s.sampleAt=v.timestamp;s.fixAt=Date.now();tick(s);
+        s.sampleAt=v.timestamp;s.fixAt=Date.now();s.error='';tick(s);
       },error=>{
         if(generation!==s.watchGeneration||!usable(s))return;
         if(error?.code===1){void stop(s);return;}
@@ -456,24 +462,93 @@
     }
     if(!document.hidden){void syncScreen();refreshMounted();queueFeed();}
   });
+  // A shortcut to this page's senders. Never collect coordinates or load other rooms.
+  let shortcut=null,chooser=null;
+  const roomLabel=s=>state.roomNames[s.ctx.roomId]||'Комната '+shortId(s.ctx.roomId);
+  const remaining=s=>s.data.expiresAt+s.offset-Date.now();
+  const sharing=()=>[...sessions.values()].filter(s=>!s.stopping&&remaining(s)>0);
+  async function goToShare(s){
+    chooser?.close();
+    if(sessions.get(sessionKey(s.ctx,s.id))!==s||!usable(s))return;
+    const room=s.ctx.roomId;
+    if(state.roomId!==room||window.FPRoomContext170?.pending())await openChat(room);
+    if(state.roomId!==room||window.FPRoomContext170?.pending()||!usable(s))return;
+    // Use the same guarded message navigation as replies and the media gallery.
+    await findAndFocusReplyMessage(s.id);
+  }
+  function shareRow(onClick){
+    const button=btn('',onClick),copy=el('span','fp-loc-share-copy194');
+    const title=el('strong'),detail=el('small'),badge=el('span','fp-loc-share-badge194');
+    button.classList.add('fp-loc-share194');
+    copy.append(title,detail);button.append(icon('live'),copy,badge);
+    return {button,title,detail,badge};
+  }
+  function label(node,value){if(node.textContent!==value)node.textContent=value;}
+  function openShares(){
+    const items=sharing();
+    if(!items.length){paintShares();return;}
+    if(items.length===1){void goToShare(items[0]);return;}
+    showDialog('Мои трансляции',(panel,err,close,signal)=>{
+      const list=el('div','fp-loc-share-list194'),rows=new Map();
+      panel.append(list);
+      chooser={close,render(active){
+        for(const [s,row] of rows)if(!active.includes(s)){row.button.remove();rows.delete(s);}
+        for(const s of active){
+          let row=rows.get(s);
+          if(!row){
+            row=shareRow(()=>void goToShare(s));
+            rows.set(s,row);list.append(row.button);
+            row.started='Начало в '+new Date(s.data.startedAt).toLocaleTimeString('ru-RU');
+          }
+          label(row.title,roomLabel(s));
+          label(row.detail,s.error?row.started+' · '+s.error:row.started);
+          label(row.badge,formatTime(remaining(s)));
+        }
+      }};
+      signal.addEventListener('abort',()=>{chooser=null;},{once:true});
+      window.addEventListener('fpchat:room-context-changed',close,{signal});
+      chooser.render(items);
+    });
+  }
+  function paintShares(){
+    const items=sharing();
+    if(!items.length){
+      shortcut?.button.remove();shortcut=null;chooser?.close();return;
+    }
+    if(!shortcut){
+      const top=document.querySelector('#chatListPane .chat-list-top');
+      if(!top)return;
+      shortcut=shareRow(openShares);
+      shortcut.button.id='fp-location-menu194';top.after(shortcut.button);
+    }
+    const single=items.length===1?items[0]:null;
+    label(shortcut.title,single?'Моя трансляция':'Мои трансляции');
+    const names=[...new Set(items.map(roomLabel))].join(', ');
+    label(shortcut.detail,(single?.error?'Пауза · ':'')+names);
+    label(shortcut.badge,single?formatTime(remaining(single)):String(items.length));
+    if(single)shortcut.button.removeAttribute('aria-haspopup');
+    else if(!shortcut.button.hasAttribute('aria-haspopup'))shortcut.button.setAttribute('aria-haspopup','dialog');
+    chooser?.render(items);
+  }
   function paintActive(){
     if(typeof state==='undefined')return;
+    paintShares();
     shade?.render();
     const header=document.querySelector('.chat-view .chat-header');
     let bar=document.getElementById('fp-location-active194');
-    const active=[...sessions.values()];
+    const active=[...sessions.values()].filter(s=>s.ctx.roomId===state.roomId);
     const people=roomFeed?.ctx.roomId===state.roomId?roomFeed.items.filter(p=>Date.now()-p.localOffset<p.expiresAt):[];
     if(!header||(!active.length&&!people.length)){bar?.remove();return;}
     if(!bar){bar=el('div','fp-loc-active194');bar.id='fp-location-active194';header.after(bar);}
-    const count=Math.max(active.filter(s=>s.ctx.roomId===state.roomId).length,people.length);
+    const count=Math.max(active.length,people.length);
     const signature=JSON.stringify([state.roomId,count,!!screenLock,screenError,active.map(s=>[s.id,s.ctx.roomId,s.error,s.stopping])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
-    const title=el('span','fp-loc-live-label194',count?'Геопозиция · '+count:'Трансляция в другом чате');
+    const title=el('span','fp-loc-live-label194','Геопозиция · '+count);
     title.prepend(icon('live'));
     const open=btn('На карте',()=>openRoomMap(state.roomId));open.classList.add('fp-loc-link194');
-    bar.replaceChildren(title);if(count)bar.append(open);
+    bar.replaceChildren(title,open);
     if(screenError&&active.length)bar.append(el('small','fp-loc-error194',screenError));
     for(const s of active){
-      if(!s.stopping&&s.ctx.roomId===state.roomId){
+      if(!s.stopping){
         const shadeButton=btn('',()=>darkScreen(s));
         shadeButton.classList.add('fp-loc-shade194');
         shadeButton.setAttribute('aria-label','Затемнить экран');
@@ -481,7 +556,7 @@
         shadeButton.setAttribute('data-awake',String(!!screenLock));
         shadeButton.append(icon('moon'));bar.append(shadeButton);
       }
-      const stopButton=btn(s.ctx.roomId===state.roomId?'Остановить':'Остановить · '+(state.roomNames[s.ctx.roomId]||'другой чат'),()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
+      const stopButton=btn('Остановить',()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
       if(s.error)bar.append(el('small','fp-loc-error194',s.error));
       bar.append(stopButton);
     }
