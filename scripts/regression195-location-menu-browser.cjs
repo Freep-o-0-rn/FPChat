@@ -1,0 +1,106 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run}=require('./browser-harness174.cjs');
+
+run(async({newClient,origin,errors})=>{
+  const page=await newClient(p=>p.setViewportSize({width:320,height:680}));
+  await page.context().grantPermissions(['geolocation'],{origin});
+  const room=async name=>page.evaluate(async name=>{
+    const deviceId=getOrCreateDeviceId(),secret=crypto.randomUUID();
+    const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
+    const res=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({deviceId,displayName:'Sender195',roomSecret:secret,...recovery})});
+    if(!res.ok)throw Error('room create '+res.status);
+    const {publicId:id}=await res.json();
+    STORAGE.set(STORAGE.roomState(id),{deviceId,secret});
+    state.roomNames[id]=name;saveRoomNames();upsertChat(id,{});
+    return id;
+  },name);
+  const first=await room('Поездка'),second=await room('Семья и друзья с очень длинным названием чата');
+  const menu=page.locator('#fp-location-menu194'),picker=page.getByRole('dialog',{name:'Мои трансляции'});
+  const bar=page.locator('#fp-location-active194');
+  const list=async()=>{await page.evaluate(()=>showChatsList());await menu.waitFor();};
+  const enter=async id=>{
+    await page.evaluate(async id=>{showChatsList();await openChat(id);},id);
+    await page.waitForFunction(id=>state.roomId===id&&document.querySelector('#sendForm'),id);
+  };
+  let latitude=55.03;
+  const start=async()=>{
+    // Supply a new browser fix when previous broadcasts already have a watch.
+    latitude+=0.001;
+    await page.context().setGeolocation({latitude,longitude:82.92,accuracy:10});
+    await page.locator('.composer-attach').click();
+    await page.getByRole('button',{name:'Геолокация',exact:true}).click();
+    const dialog=page.locator('.fp-loc-dialog194[open]');
+    await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
+    const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/locations'));
+    await dialog.getByRole('button',{name:'Начать трансляцию'}).click();
+    const result=await (await saved).json();
+    assert(result.ok,JSON.stringify(result.code));
+    await dialog.waitFor({state:'detached'});
+    await bar.waitFor();
+    return result.location.messageId;
+  };
+  const focused=async(room,id)=>{
+    await page.locator('#messages .msg.reply-highlight[data-message-id="'+id+'"]').waitFor();
+    assert.equal(await page.evaluate(()=>state.roomId),room);
+    assert.equal(await picker.count(),0);
+  };
+  const fits=async node=>assert(await node.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  let maps=0;
+  page.on('request',r=>{if(r.url().includes('location-map194.html'))maps++;});
+  await enter(first);
+  const a=await start();
+  await enter(second);
+  assert.equal(await bar.count(),0,'another room must not show controls for the first one');
+  const b=await start();
+  assert.equal(await bar.getByRole('button',{name:'Остановить'}).count(),1);
+  await list();
+  await menu.getByText('2',{exact:true}).waitFor();
+  await fits(menu);
+  await menu.click();
+  await picker.waitFor();
+  await fits(picker);
+  assert.equal(await picker.locator('.fp-loc-share194').count(),2);
+  assert.equal(await picker.getByText(/^00:1[45]:\d\d$/).count(),2);
+  assert.equal(await page.evaluate(()=>state.roomId),null);
+  await picker.getByRole('button',{name:'Закрыть'}).click();
+  await menu.click();
+  await picker.getByRole('button',{name:/Поездка/}).click();
+  await focused(first,a);
+  console.log('PASS menu, cancel, navigation to first broadcast, no unrelated stop actions');
+  await page.setViewportSize({width:1080,height:710});
+  await page.evaluate(()=>applyTheme('dark'));
+  await menu.click();
+  await picker.getByRole('button',{name:/Семья/}).click();
+  await focused(second,b);
+  await bar.getByRole('button',{name:'Остановить',exact:true}).click();
+  await menu.getByText('Моя трансляция').waitFor();
+  assert.match(await menu.innerText(),/Поездка/);
+  await menu.click();
+  await focused(first,a);
+  const c=await start();
+  await list();
+  await menu.click();
+  const rows=picker.getByRole('button',{name:/Поездка/});
+  assert.equal(await rows.count(),2);
+  await rows.nth(1).click();
+  await focused(first,c);
+  await page.locator('#messages .msg[data-message-id="'+c+'"]').getByRole('button',{name:'Остановить'}).click();
+  await list();
+  await menu.getByText('Моя трансляция').waitFor();
+  await menu.click();
+  await focused(first,a);
+  await start();
+  await list();
+  await menu.click();
+  await picker.waitFor();
+  // Simulate the local clock passing the end of both sessions while choosing.
+  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60000;});
+  await picker.waitFor({state:'detached'});
+  await menu.waitFor({state:'detached'});
+  await page.waitForFunction(()=>!FPLocation194.hasActiveTransfer());
+  assert.equal(maps,0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS desktop selection, independent shares in one chat, stop, expiry in open chooser, no maps');
+},{engine:process.env.FPCHAT_LOCATION_ENGINE||'chromium'}).catch(e=>{console.error(e);process.exitCode=1;});

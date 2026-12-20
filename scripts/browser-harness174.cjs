@@ -8,7 +8,7 @@ let playwright;
 try { playwright = require('playwright'); }
 catch { playwright = require(path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES || '', 'playwright')); }
 
-exports.run = async function run(task) {
+exports.run = async function run(task,{engine='chromium'}={}) {
   const root = process.env.FPCHAT_TEST_ROOT || path.resolve(__dirname, '..');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fpchat-174-'));
   const probe = net.createServer();
@@ -29,7 +29,7 @@ exports.run = async function run(task) {
       server.once('error', reject);
       server.once('exit', code => {clearTimeout(timer);reject(Error(`Server exited: ${code}`));});
     });
-    browser = await playwright.chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined, args:['--no-sandbox','--disable-dev-shm-usage']});
+    browser = engine==='webkit' ? await playwright.webkit.launch({headless:true}) : await playwright.chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined, args:['--no-sandbox','--disable-dev-shm-usage']});
     const errors = [];
     const origin = `http://127.0.0.1:${port}`;
     const newClient = async (prepare) => {

@@ -14,6 +14,7 @@
     layers:'m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5',
     expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
     back:'M20 12H4m7-7-7 7 7 7',close:'m6 6 12 12M6 18 18 6',check:'m5 12 4 4L19 6',
+    moon:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z',
     clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-9-5v5l3 2',
     send:'M3 4 22 12 3 20l2-8Zm2 8h16'
   };
@@ -92,9 +93,9 @@
   }
   async function enc(ctx,point){const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');return encryptText(JSON.stringify(C.position(point)),key);}
   async function dec(ctx,p){const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');return C.position(JSON.parse(await decryptText(p.iv,p.ciphertext,key)));}
-  function gps(){return new Promise((resolve,reject)=>{
+  function gps(maximumAge=0){return new Promise((resolve,reject)=>{
     if(!navigator.geolocation)return reject(Error('Геолокация недоступна'));
-    navigator.geolocation.getCurrentPosition(p=>{try{resolve(C.position(p.coords));}catch(e){reject(e);}},()=>reject(Error('Не удалось определить местоположение. Проверьте разрешение.')),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+    navigator.geolocation.getCurrentPosition(p=>{try{resolve(C.position(p.coords));}catch(e){reject(e);}},()=>reject(Error('Не удалось определить местоположение. Проверьте разрешение.')),{enableHighAccuracy:true,timeout:15000,maximumAge});
   });}
   function mapFrame(ctx,host,initial,selectable,onSelect,signal){
     const f=el('iframe','fp-loc-map194');f.title='Карта OpenFreeMap';f.setAttribute('sandbox','allow-scripts');f.referrerPolicy='no-referrer';
@@ -157,15 +158,18 @@
   }
   function modal(ctx,title,build,{fullscreen=false}={}){
     if(!current(ctx))return;
+    showDialog(title,build,fullscreen,ctx.view.context?.signal);
+  }
+  function showDialog(title,build,fullscreen=false,roomSignal){
     document.activeElement?.blur?.();
     const d=el('dialog','fp-loc-dialog194'),panel=el('div','fp-loc-panel194'),head=el('div','fp-loc-head194'),err=el('div','fp-loc-error194');
     if(fullscreen)d.classList.add('fp-loc-fullscreen194');
     d.setAttribute('aria-label',title);
     const ctl=new AbortController();let release,closed=false;
-    function close(){if(closed)return;closed=true;ctl.abort();ctx.view.context?.signal?.removeEventListener('abort',close);release?.();if(d.open)d.close();d.remove();}
+    function close(){if(closed)return;closed=true;ctl.abort();roomSignal?.removeEventListener('abort',close);release?.();if(d.open)d.close();d.remove();}
     const dismiss=btn('',close);dismiss.append(icon(fullscreen?'back':'close'));dismiss.classList.add('fp-loc-dismiss194');dismiss.setAttribute('aria-label','Закрыть');
     head.append(el('strong','',title),dismiss);panel.append(head);err.setAttribute('role','alert');d.append(panel);document.body.append(d);
-    d.addEventListener('cancel',e=>{e.preventDefault();close();});d.addEventListener('close',close,{once:true});ctx.view.context?.signal?.addEventListener('abort',close,{once:true});
+    d.addEventListener('cancel',e=>{e.preventDefault();close();});d.addEventListener('close',close,{once:true});roomSignal?.addEventListener('abort',close,{once:true});
     build(panel,err,close,ctl.signal,d);panel.append(err);
     try{d.showModal();release=window.FPLayer173?.claim?.('modal','location194-'+crypto.randomUUID());}catch(e){close();throw e;}
   }
@@ -213,20 +217,25 @@
         i.onchange=()=>{
           if(!i.checked)return;
           live=isLive;lookup++;err.textContent='';durationHost.hidden=!live;pointHost.hidden=live;
-          privacy.textContent=live?'Участники чата увидят ваше перемещение. В фоне передача может приостановиться.':mapHint;
+          privacy.textContent=live?'Участники чата увидят ваше перемещение. Оставьте FPChat на экране. При сворачивании или блокировке телефона GPS может приостановиться.':mapHint;
           submit.replaceChildren(icon(live?'live':'send'),live?'Начать трансляцию':'Отправить точку');
           submit.disabled=busy||(!live&&!p);
         };modes.append(l);
       }
       durationHost.append(el('strong','','Длительность трансляции'));
       durationControls(durationHost,n=>{minutes=n;});
+      const awake=wakeControl(false);
+      if(wakeSupported())durationHost.append(awake.label);
       panel.append(modes,pointHost,durationHost,privacy,submit);
       const clientMessageId=crypto.randomUUID();
       async function send(){
         if(busy||signal.aborted)return;busy=true;submit.disabled=true;err.textContent='';
         modes.querySelectorAll('input').forEach(i=>i.disabled=true);
         try{
-          const type=live?'live_location':'location',point=live?await gps():p;
+          // A concurrent watch may already have the latest GPS fix. Allow up to
+          // one send interval for another live start, never for a static point.
+          const type=live?'live_location':'location';
+          const point=live?await gps(sharing().some(s=>s.watch!=null)?sendInterval:0):p;
           const duration=live?C.duration(minutes):null;
           if(signal.aborted||!current(ctx))return;
           const key=await getRoomKey(ctx.roomId);if(!key)throw Error('Ключ чата недоступен');
@@ -235,7 +244,7 @@
           const result=await api(ctx,null,'POST',body);
           if(type==='live_location'){
             if(signal.aborted||!current(ctx)){await api(ctx,result.location.messageId,'PATCH',{op:'stop',revision:result.location.revision}).catch(()=>{});return;}
-            start(ctx,result.location);
+            start(ctx,result.location,awake.input.checked);
           }
           close();
           if(current(ctx)){await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}
@@ -244,55 +253,310 @@
       }
     });
   }
-  function clearWatch(s){if(s.watch!=null){navigator.geolocation.clearWatch(s.watch);s.watch=null;}clearTimeout(s.timer);}
-  function finish(s){s.stopping=true;s.latest=null;clearWatch(s);sessions.delete(sessionKey(s.ctx,s.id));refreshMounted(s.id);}
-  async function stop(s){
-    if(s.stopPending)return;s.stopPending=true;s.stopping=true;s.latest=null;clearWatch(s);
-    try{await s.inflight;let result=await api(s.ctx,s.id,'GET');if(result.location.status==='active'){try{result=await api(s.ctx,s.id,'PATCH',{op:'stop',revision:result.location.revision});}catch(e){if(e.code!=='LOCATION_REVISION_CONFLICT')throw e;result=await api(s.ctx,s.id,'GET');await api(s.ctx,s.id,'PATCH',{op:'stop',revision:result.location.revision});}}finish(s);}
-    catch(e){s.error='Передача остановлена на устройстве; серверное подтверждение не получено. Повторите остановку.';paintActive();}finally{s.stopPending=false;}
+  // One optional screen lock shared by visible, user-started broadcasts.
+  // This only prevents automatic sleep. It cannot unlock or wake a phone.
+  let screenLock=null,requesting=false,screenError='',shade=null;
+  const wakeSupported=()=>typeof navigator.wakeLock?.request==='function';
+  const needScreen=()=>!document.hidden&&[...sessions.values()].some(s=>s.awake&&!s.stopping&&!s.suspended&&!s.offline);
+  function wakeControl(checked){
+    const label=el('label','fp-loc-wake194','Не гасить экран'),input=el('input');
+    input.type='checkbox';input.checked=checked;input.setAttribute('role','switch');
+    label.append(input);return {label,input};
   }
-  function start(ctx,data){
-    const id=data.messageId,k=sessionKey(ctx,id);if(sessions.has(k)||data.status!=='active')return;
-    const s={ctx,id,data,watch:null,inflight:null,last:0,latest:null,stopping:false,error:'',timer:null};sessions.set(k,s);
-    function tick(){
-      if(s.stopping)return;
-      if(STORAGE.get(STORAGE.roomState(ctx.roomId))?.deviceId!==ctx.deviceId||Date.now()>=s.data.expiresAt+s.offset){finish(s);return;}
-      if(s.latest&&!s.inflight&&Date.now()-s.last>=5000){
-        const p=s.latest;s.latest=null;s.last=Date.now();
-        s.inflight=(async()=>{
-          try{
-            const point=await enc(ctx,p);if(s.stopping)return;
-            const r=await api(ctx,id,'PATCH',{op:'update',revision:s.data.revision,point});
-            s.data=r.location;s.offset=Date.now()-r.location.serverTime;s.error='';
-            if(s.data.status!=='active')finish(s);
-          }catch(e){
-            if(e.status===403||e.status===404||e.code==='LOCATION_INACTIVE'){finish(s);return;}
-            if(e.code==='LOCATION_REVISION_CONFLICT'){try{const r=await api(ctx,id,'GET');s.data=r.location;s.offset=Date.now()-r.location.serverTime;if(s.data.status!=='active')finish(s);}catch{}}
-            else s.error='Нет связи: точка не обновлена';
-          }finally{s.inflight=null;paintActive();}
-        })();
-      }
-      if(sessions.has(k))s.timer=setTimeout(tick,1000);
+  function screenDenied(){
+    for(const s of sessions.values())s.awake=false;
+    screenError='Экран может погаснуть. Проверьте энергосбережение или повторите попытку.';
+    paintActive();
+  }
+  async function syncScreen(){
+    if(!needScreen()){
+      const previous=screenLock;screenLock=null;
+      if(previous)await previous.release().catch(()=>{});
+      return;
     }
-    s.offset=Date.now()-data.serverTime;
-    try{s.watch=navigator.geolocation.watchPosition(v=>{if(!s.stopping){try{s.latest=C.position(v.coords);}catch{}}},error=>{s.error='Геопозиция недоступна';if(error?.code===1){void stop(s);return;}paintActive();},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}catch{void stop(s);}
-    tick();paintActive();
+    if(requesting||screenLock)return;
+    requesting=true;
+    try{
+      const lock=await navigator.wakeLock.request('screen');
+      if(!needScreen()){await lock.release();return;}
+      if(lock.released){screenDenied();return;}
+      screenLock=lock;screenError='';
+      lock.addEventListener('release',()=>{
+        if(screenLock!==lock)return;
+        screenLock=null;
+        if(needScreen())screenDenied();
+      },{once:true});
+    }catch{if(needScreen())screenDenied();}
+    finally{
+      requesting=false;paintActive();
+      if(needScreen()&&!screenLock)void syncScreen();
+    }
+  }
+  function darkScreen(s){
+    if(!usable(s)||shade)return;
+    let ctx;try{ctx=context(state.roomId);}catch{return;}
+    modal(ctx,'Геопозиция',(panel,err,close,signal,d)=>{
+      d.classList.add('fp-loc-night194');
+      const body=el('div','fp-loc-night-body194'),status=el('strong'),hint=el('small');
+      const toggle=wakeControl(s.awake);
+      toggle.input.onchange=()=>{
+        s.awake=toggle.input.checked;screenError='';void syncScreen();paintActive();
+      };
+      body.append(icon('live'),status);
+      if(wakeSupported())body.append(toggle.label);
+      body.append(hint,el('small','','Экран затемнён. Телефон остаётся разблокированным.'));
+      const end=btn('Остановить трансляцию',()=>{close();void stop(s);});
+      body.append(end);panel.append(body);
+      shade={render(){
+        if(s.stopping){close();return;}
+        toggle.input.checked=s.awake;
+        status.textContent=s.error||statusText(s);
+        hint.textContent=screenError||(screenLock?'Автоблокировка приостановлена':requesting?'Проверяем доступ…':'Экран может погаснуть автоматически');
+      }};
+      signal.addEventListener('abort',()=>{shade=null;},{once:true});
+      shade.render();
+    },{fullscreen:true});
+  }
+  const sendInterval=5000,refreshInterval=20000,staleAfter=30000;
+  function clearWatch(s){
+    s.watchGeneration++;
+    if(s.watch!=null){navigator.geolocation.clearWatch(s.watch);s.watch=null;}
+    s.latest=null;
+  }
+  function pause(s){
+    clearWatch(s);clearTimeout(s.timer);s.request?.abort();s.request=null;s.check=true;
+  }
+  function finish(s){
+    s.stopping=true;pause(s);sessions.delete(sessionKey(s.ctx,s.id));void syncScreen();
+    refreshMounted(s.id);queueFeed();
+  }
+  async function stop(s){
+    if(s.stopPending)return;
+    s.stopPending=true;s.stopping=true;pause(s);void syncScreen();paintActive();
+    try{
+      await s.inflight;
+      await stopOnServer(s.ctx,s.id);
+      finish(s);
+    }catch{
+      s.error='Передача на устройстве остановлена. Сервер не подтвердил остановку. Повторите попытку.';
+      paintActive();
+    }finally{s.stopPending=false;}
+  }
+  async function stopOnServer(ctx,id){
+    for(let attempt=0;attempt<2;attempt++){
+      const {location}=await api(ctx,id,'GET',{},AbortSignal.timeout(10000));
+      if(location.status!=='active')return;
+      try{return await api(ctx,id,'PATCH',{op:'stop',revision:location.revision},AbortSignal.timeout(10000));}
+      catch(e){if(e.code!=='LOCATION_REVISION_CONFLICT'||attempt)throw e;}
+    }
+  }
+  function usable(s){
+    if(s.stopping)return false;
+    if(STORAGE.get(STORAGE.roomState(s.ctx.roomId))?.deviceId!==s.ctx.deviceId||
+       Date.now()-s.offset>=s.data.expiresAt){
+      finish(s);return false;
+    }
+    return true;
+  }
+  function watch(s){
+    clearWatch(s);
+    const generation=s.watchGeneration;
+    s.fixAt=Date.now();
+    try{
+      s.watch=navigator.geolocation.watchPosition(v=>{
+        if(generation!==s.watchGeneration||!usable(s))return;
+        // Ignore queued fixes from before suspension. Never replay a route.
+        if(Date.now()-v.timestamp>refreshInterval||v.timestamp<s.sampleAt)return;
+        try{s.latest=C.position(v.coords);}catch{return;}
+        s.sampleAt=v.timestamp;s.fixAt=Date.now();s.error='';tick(s);
+      },error=>{
+        if(generation!==s.watchGeneration||!usable(s))return;
+        if(error?.code===1){void stop(s);return;}
+        s.error='Ожидаем сигнал GPS';paintActive();
+      },{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+    }catch{void stop(s);}
+  }
+  async function syncPosition(s){
+    const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),10000);
+    s.request=ctl;
+    try{
+      let result;
+      if(s.check){
+        result=await api(s.ctx,s.id,'GET',{},ctl.signal);
+      }else{
+        const sample=s.latest;s.latest=null;
+        const point=await enc(s.ctx,sample);
+        if(ctl.signal.aborted||!usable(s)||s.check)return;
+        s.last=Date.now();
+        result=await api(s.ctx,s.id,'PATCH',{op:'update',revision:s.data.revision,point},ctl.signal);
+      }
+      if(ctl.signal.aborted||s.stopping)return;
+      if(result.location.revision>=s.data.revision){
+        s.data=result.location;s.offset=Date.now()-s.data.serverTime;
+      }
+      if(s.data.status!=='active'){finish(s);return;}
+      s.check=false;s.error='';
+    }catch(e){
+      if(s.stopping||s.suspended||s.offline||s.request!==ctl)return;
+      if(e.status===403||e.status===404||e.code==='LOCATION_INACTIVE'){finish(s);return;}
+      // A lost PATCH response can mean the server already advanced its revision.
+      // Re-check ownership and status before acquiring a new fix.
+      clearWatch(s);s.check=true;
+      if(e.code!=='LOCATION_REVISION_CONFLICT'){
+        s.retryAt=Date.now()+sendInterval;s.error='Нет связи. Повторяем подключение…';
+      }
+    }finally{
+      clearTimeout(timeout);s.request=null;
+    }
+  }
+  function tick(s){
+    clearTimeout(s.timer);
+    if(!usable(s)||s.suspended)return;
+    if(s.offline){
+      s.timer=setTimeout(()=>tick(s),Math.max(1,s.data.expiresAt+s.offset-Date.now()));return;
+    }
+    if(!s.inflight&&Date.now()>=s.retryAt&&(!document.hidden||!s.check)){
+      if(!s.check&&!document.hidden&&(s.watch==null||Date.now()-s.fixAt>=refreshInterval))watch(s);
+      if(s.stopping)return;
+      if(s.latest&&Date.now()-s.fixAt>refreshInterval)s.latest=null;
+      if(s.check||s.latest&&Date.now()-s.last>=sendInterval){
+        s.inflight=syncPosition(s).finally(()=>{s.inflight=null;paintActive();tick(s);});
+      }
+    }
+    s.timer=setTimeout(()=>tick(s),1000);
+  }
+  function start(ctx,data,awake){
+    const id=data.messageId,k=sessionKey(ctx,id);
+    if(sessions.has(k)||data.status!=='active')return;
+    const s={ctx,id,data,awake,offset:Date.now()-data.serverTime,watch:null,watchGeneration:0,
+      inflight:null,request:null,latest:null,last:0,sampleAt:0,fixAt:0,retryAt:0,
+      stopping:false,suspended:false,offline:false,check:false,error:'',timer:null};
+    screenError='';sessions.set(k,s);tick(s);void syncScreen();paintActive();
+  }
+  // The existing lifecycle owner dispatches this event even when it loads after this script.
+  window.addEventListener('fpchat:lifecycle170',({detail:event})=>{
+    const type=event.lastType;
+    if(type==='pagehide'||type==='offline'){
+      for(const s of sessions.values()){
+        pause(s);
+        if(type==='pagehide'){
+          if(!event.persisted){s.stopping=true;sessions.delete(sessionKey(s.ctx,s.id));}
+          else s.suspended=true;
+        }else{s.offline=true;s.error='Нет связи. Трансляция приостановлена';tick(s);}
+      }
+      void syncScreen();paintActive();return;
+    }
+    if(type==='background'){
+      for(const s of sessions.values())s.latest=null;
+      void syncScreen();return;
+    }
+    if(!['foreground','online','pageshow'].includes(type))return;
+    if(type==='pageshow'&&!event.persisted)return;
+    for(const s of sessions.values()){
+      if(type==='pageshow')s.suspended=false;
+      s.offline=!event.online;
+      if(s.stopping||s.suspended)continue;
+      if(s.offline){tick(s);continue;}
+      if(document.hidden)continue;
+      pause(s);s.last=0;s.retryAt=0;tick(s);
+    }
+    if(!document.hidden){void syncScreen();refreshMounted();queueFeed();}
+  });
+  // A shortcut to this page's senders. Never collect coordinates or load other rooms.
+  let shortcut=null,chooser=null;
+  const roomLabel=s=>state.roomNames[s.ctx.roomId]||'Комната '+shortId(s.ctx.roomId);
+  const remaining=s=>s.data.expiresAt+s.offset-Date.now();
+  const sharing=()=>[...sessions.values()].filter(s=>!s.stopping&&remaining(s)>0);
+  async function goToShare(s){
+    chooser?.close();
+    if(sessions.get(sessionKey(s.ctx,s.id))!==s||!usable(s))return;
+    const room=s.ctx.roomId;
+    if(state.roomId!==room||window.FPRoomContext170?.pending())await openChat(room);
+    if(state.roomId!==room||window.FPRoomContext170?.pending()||!usable(s))return;
+    // Use the same guarded message navigation as replies and the media gallery.
+    await findAndFocusReplyMessage(s.id);
+  }
+  function shareRow(onClick){
+    const button=btn('',onClick),copy=el('span','fp-loc-share-copy194');
+    const title=el('strong'),detail=el('small'),badge=el('span','fp-loc-share-badge194');
+    button.classList.add('fp-loc-share194');
+    copy.append(title,detail);button.append(icon('live'),copy,badge);
+    return {button,title,detail,badge};
+  }
+  function label(node,value){if(node.textContent!==value)node.textContent=value;}
+  function openShares(){
+    const items=sharing();
+    if(!items.length){paintShares();return;}
+    if(items.length===1){void goToShare(items[0]);return;}
+    showDialog('Мои трансляции',(panel,err,close,signal)=>{
+      const list=el('div','fp-loc-share-list194'),rows=new Map();
+      panel.append(list);
+      chooser={close,render(active){
+        for(const [s,row] of rows)if(!active.includes(s)){row.button.remove();rows.delete(s);}
+        for(const s of active){
+          let row=rows.get(s);
+          if(!row){
+            row=shareRow(()=>void goToShare(s));
+            rows.set(s,row);list.append(row.button);
+            row.started='Начало в '+new Date(s.data.startedAt).toLocaleTimeString('ru-RU');
+          }
+          label(row.title,roomLabel(s));
+          label(row.detail,s.error?row.started+' · '+s.error:row.started);
+          label(row.badge,formatTime(remaining(s)));
+        }
+      }};
+      signal.addEventListener('abort',()=>{chooser=null;},{once:true});
+      window.addEventListener('fpchat:room-context-changed',close,{signal});
+      chooser.render(items);
+    });
+  }
+  function paintShares(){
+    const items=sharing();
+    if(!items.length){
+      shortcut?.button.remove();shortcut=null;chooser?.close();return;
+    }
+    if(!shortcut){
+      const top=document.querySelector('#chatListPane .chat-list-top');
+      if(!top)return;
+      shortcut=shareRow(openShares);
+      shortcut.button.id='fp-location-menu194';top.after(shortcut.button);
+    }
+    const single=items.length===1?items[0]:null;
+    label(shortcut.title,single?'Моя трансляция':'Мои трансляции');
+    const names=[...new Set(items.map(roomLabel))].join(', ');
+    label(shortcut.detail,(single?.error?'Пауза · ':'')+names);
+    label(shortcut.badge,single?formatTime(remaining(single)):String(items.length));
+    if(single)shortcut.button.removeAttribute('aria-haspopup');
+    else if(!shortcut.button.hasAttribute('aria-haspopup'))shortcut.button.setAttribute('aria-haspopup','dialog');
+    chooser?.render(items);
   }
   function paintActive(){
+    if(typeof state==='undefined')return;
+    paintShares();
+    shade?.render();
     const header=document.querySelector('.chat-view .chat-header');
     let bar=document.getElementById('fp-location-active194');
-    const active=[...sessions.values()];
-    const people=roomFeed?.ctx.roomId===state.roomId?roomFeed.items:[];
+    const active=[...sessions.values()].filter(s=>s.ctx.roomId===state.roomId);
+    const people=roomFeed?.ctx.roomId===state.roomId?roomFeed.items.filter(p=>Date.now()-p.localOffset<p.expiresAt):[];
     if(!header||(!active.length&&!people.length)){bar?.remove();return;}
     if(!bar){bar=el('div','fp-loc-active194');bar.id='fp-location-active194';header.after(bar);}
-    const count=Math.max(active.filter(s=>s.ctx.roomId===state.roomId).length,people.length);
-    const signature=JSON.stringify([state.roomId,count,active.map(s=>[s.id,s.ctx.roomId,s.error])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
-    const title=el('span','fp-loc-live-label194',count?'Геопозиция · '+count:'Трансляция в другом чате');
+    const count=Math.max(active.length,people.length);
+    const signature=JSON.stringify([state.roomId,count,!!screenLock,screenError,active.map(s=>[s.id,s.ctx.roomId,s.error,s.stopping])]);if(bar.dataset.signature===signature)return;bar.dataset.signature=signature;
+    const title=el('span','fp-loc-live-label194','Геопозиция · '+count);
     title.prepend(icon('live'));
     const open=btn('На карте',()=>openRoomMap(state.roomId));open.classList.add('fp-loc-link194');
-    bar.replaceChildren(title);if(count)bar.append(open);
+    bar.replaceChildren(title,open);
+    if(screenError&&active.length)bar.append(el('small','fp-loc-error194',screenError));
     for(const s of active){
-      const stopButton=btn(s.ctx.roomId===state.roomId?'Остановить':'Остановить · '+(state.roomNames[s.ctx.roomId]||'другой чат'),()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
+      if(!s.stopping){
+        const shadeButton=btn('',()=>darkScreen(s));
+        shadeButton.classList.add('fp-loc-shade194');
+        shadeButton.setAttribute('aria-label','Затемнить экран');
+        shadeButton.title=screenLock?'Затемнить экран · автоблокировка приостановлена':'Затемнить экран';
+        shadeButton.setAttribute('data-awake',String(!!screenLock));
+        shadeButton.append(icon('moon'));bar.append(shadeButton);
+      }
+      const stopButton=btn('Остановить',()=>void stop(s));stopButton.classList.add('fp-loc-danger194');
       if(s.error)bar.append(el('small','fp-loc-error194',s.error));
       bar.append(stopButton);
     }
@@ -305,7 +569,16 @@
       const r=await api(ctx,null,'GET',{},ctx.view.context?.signal);
       const items=(await Promise.all(r.items.map(async item=>{try{return {...item,...await dec(ctx,item.point),localOffset:Date.now()-r.serverTime};}catch{return null;}}))).filter(Boolean);
       if(seq!==feedSequence||!current(ctx))return;
-      roomFeed={ctx,items};paintActive();updateRoomMap();
+      roomFeed={ctx,items};
+      // The live feed can arrive before (or instead of) WebSocket invalidation.
+      // Reuse the decrypted point for mounted cards without touching other rooms.
+      const byId=new Map(items.map(item=>[item.messageId,item]));
+      for(const root of document.querySelectorAll('.fp-location194')){
+        const rec=records.get(root),item=byId.get(rec?.id);
+        if(!item||!current(rec.ctx)||rec.ctx.roomId!==ctx.roomId||rec.data?.revision>=item.revision)continue;
+        rec.ticket++;rec.data=item;rec.point=C.position(item);rec.offset=item.localOffset;render(rec);
+      }
+      paintActive();updateRoomMap();
     }catch(e){if(seq!==feedSequence||!current(ctx))return;
       if(e.status===403||e.status===404){roomFeed=null;updateRoomMap();paintActive();}
       else if(roomMap&&current(roomMap.ctx))roomMap.note.textContent='Нет связи · последние полученные позиции';
@@ -314,9 +587,9 @@
   function updateRoomMap(fit=false){
     if(!roomMap||!current(roomMap.ctx))return;
     const now=Date.now(),list=(roomFeed?.ctx.roomId===roomMap.ctx.roomId?roomFeed.items:[]).filter(p=>now-p.localOffset<p.expiresAt);
-    const people=list.map(p=>({id:String(p.authorId),name:p.own?'Вы':p.name,own:p.own,latitude:p.latitude,longitude:p.longitude}));
+    const people=list.map(p=>({id:String(p.authorId),name:p.own?'Вы':p.name,own:p.own,latitude:p.latitude,longitude:p.longitude,age:now-p.localOffset-p.updatedAt}));
     roomMap.frame.setPeople(people,fit||!roomMap.fitted&&people.length>0);if(people.length)roomMap.fitted=true;
-    roomMap.list.replaceChildren(...people.map(p=>el('div','fp-loc-person194'+(p.own?' own':''),p.name)));
+    roomMap.list.replaceChildren(...people.map(p=>el('div','fp-loc-person194'+(p.own?' own':'')+(p.age>staleAfter?' stale':''),p.name+(p.age>staleAfter?' · '+ageText(p.age):''))));
     roomMap.note.textContent=people.length?'Участников на карте: '+people.length:'Нет активных трансляций';
   }
   function openRoomMap(roomId){
@@ -349,12 +622,13 @@
   }
   function formatTime(ms){const t=Math.max(0,Math.ceil(ms/1000));return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':');}
   const coordinates=p=>p.latitude.toFixed(5)+', '+p.longitude.toFixed(5);
+  function ageText(ms){return ms<60000?Math.floor(ms/1000)+' с назад':Math.floor(ms/60000)+' мин назад';}
   function statusText(rec){
     const d=rec.data;if(!d)return '';
     if(d.type==='location')return coordinates(rec.point);
     const now=Date.now()-rec.offset;
     if(d.status!=='active'||now>=d.expiresAt)return 'Трансляция завершена';
-    return formatTime(d.expiresAt-now)+' · '+(now-d.updatedAt>30000?'Нет свежих данных':'В эфире');
+    return formatTime(d.expiresAt-now)+' · '+(now-d.updatedAt>staleAfter?'Последняя точка '+ageText(now-d.updatedAt):'В эфире');
   }
   function render(rec){
     const d=rec.data;if(!d||!rec.point)return;
@@ -366,7 +640,7 @@
     const actionState=String(own&&active);if(rec.actionState===actionState)return;rec.actionState=actionState;
     rec.actions.replaceChildren();
     if(own&&active){
-      rec.actions.append(btn('Остановить',async()=>{const s=sessions.get(sessionKey(rec.ctx,rec.id));if(s){await stop(s);return;}try{await api(rec.ctx,rec.id,'PATCH',{op:'stop',revision:rec.data.revision});await refresh(rec);}catch(e){rec.status.textContent=e.message;}}));
+      rec.actions.append(btn('Остановить',async()=>{const s=sessions.get(sessionKey(rec.ctx,rec.id));if(s){await stop(s);return;}try{await stopOnServer(rec.ctx,rec.id);await refresh(rec);queueFeed();}catch(e){rec.status.textContent=e.message;}}));
       rec.actions.append(btn('Продлить',()=>modal(rec.ctx,'Продлить трансляцию',(panel,err,close)=>{
         let minutes=60;durationControls(panel,n=>{minutes=n;},[60,120,240]);
         panel.append(btn('Продлить',async()=>{try{const r=await api(rec.ctx,rec.id,'PATCH',{op:'extend',minutes,revision:rec.data.revision});const s=sessions.get(sessionKey(rec.ctx,rec.id));if(s){s.data=r.location;s.offset=Date.now()-r.location.serverTime;}close();await refresh(rec);}catch(e){err.textContent=e.message;}}));
@@ -377,7 +651,9 @@
     if(!current(rec.ctx))return;const ticket=++rec.ticket;
     try{
       const r=await api(rec.ctx,rec.id,'GET',{},rec.ctx.view.context?.signal),p=await dec(rec.ctx,r.location.point);
-      if(ticket!==rec.ticket||!current(rec.ctx))return;
+      if(ticket!==rec.ticket||!current(rec.ctx)||r.location.revision<rec.data?.revision)return;
+      const sender=sessions.get(sessionKey(rec.ctx,rec.id));
+      if(sender&&!sender.stopping&&r.location.status!=='active')finish(sender);
       rec.data=r.location;rec.offset=Date.now()-r.location.serverTime;rec.point=p;render(rec);
     }catch(e){if(ticket===rec.ticket&&current(rec.ctx)){rec.status.textContent='Геопозиция недоступна';if(e.status===403||e.status===404){rec.data=null;rec.point=null;rec.coord.textContent='';rec.frame?.destroy();rec.frame=null;rec.actions.replaceChildren();rec.actionState=null;if(fullMap?.rec===rec)fullMap.close();}}}
   }
@@ -409,9 +685,6 @@
   setInterval(()=>{document.querySelectorAll('.fp-location194').forEach(root=>{const rec=records.get(root);if(rec?.data){const next=statusText(rec);if(next!==rec.status.textContent)rec.status.textContent=next;if(rec.data.status==='active'&&Date.now()-rec.offset>=rec.data.expiresAt){rec.actions.replaceChildren();rec.actionState=null;}}});if(sessions.size||document.getElementById('fp-location-active194'))paintActive();},1000);
   let lastRoom=null,lastFeed=0,lastFullRefresh=0;
   setInterval(()=>{if(typeof state==='undefined')return;if(fullMap){const rec=fullMap.rec;if(!current(rec.ctx))fullMap.close();else{fullMap.note.textContent=statusText(rec);if(rec.data?.status==='active'&&!document.hidden&&Date.now()-lastFullRefresh>=5000){lastFullRefresh=Date.now();void refresh(rec);}}}const room=state.roomId;if(room!==lastRoom){lastRoom=room;roomFeed=null;feedSequence++;paintActive();queueFeed();}else if(room&&!document.hidden&&Date.now()-lastFeed>=5000&&(roomMap||roomFeed?.items.length||sessions.size)){lastFeed=Date.now();queueFeed();}},1000);
-  window.addEventListener('pagehide',()=>{for(const s of sessions.values()){s.stopping=true;s.latest=null;clearWatch(s);}sessions.clear();});
-  window.addEventListener('online',()=>{refreshMounted();queueFeed();});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshMounted();queueFeed();}});
   window.FPLocation194=Object.freeze({create,mount,ingest,refreshMounted,themePicker,
     // Explicit permission setup: no coordinates persisted, shared or transmitted.
     requestPermission:()=>new Promise(resolve=>{
