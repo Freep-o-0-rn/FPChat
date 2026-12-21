@@ -32,6 +32,9 @@ function installAccounts({app,db,origin,sockets}){
       counter INTEGER NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS subscriptions200(endpoint TEXT PRIMARY KEY, session TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS enrollment200(principal TEXT PRIMARY KEY, proof TEXT, room TEXT, salt TEXT);
+    CREATE TABLE IF NOT EXISTS account_guests200(
+      principal TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE);
+    CREATE INDEX IF NOT EXISTS account_guests_owner200 ON account_guests200(account);
     CREATE TABLE IF NOT EXISTS account_meta200(key TEXT PRIMARY KEY);
   `);
   // Freeze the legacy ownership evidence once. A later room/recovery update must
@@ -54,7 +57,10 @@ function installAccounts({app,db,origin,sockets}){
   function notify(a,text){
     events.add({deviceId:a.principal,eventType:'account_security',payload:{text}});
   }
-  const principal=sql('SELECT id FROM accounts200 WHERE principal=?');
+  const owner=sql('SELECT id FROM accounts200 WHERE principal=? UNION ALL SELECT account AS id FROM account_guests200 WHERE principal=?');
+  const principal={get:id=>owner.get(id,id)};
+  const guestIds=sql('SELECT principal FROM account_guests200 WHERE account=? ORDER BY principal').pluck();
+  const linked=account=>guestIds.all(account);
   const byLogin=sql('SELECT * FROM accounts200 WHERE login=?');
   const byId=sql('SELECT * FROM accounts200 WHERE id=?');
   const session=sql(`SELECT s.id,s.account,s.seen,s.expires,a.principal,a.login FROM sessions200 s
@@ -87,12 +93,15 @@ function installAccounts({app,db,origin,sockets}){
   function revoke(account,id){
     const {principal:id200}=byId.get(account);
     if(!sql('DELETE FROM sessions200 WHERE id=? AND account=?').run(id,account).changes)return;
-    for(const {endpoint} of sql('SELECT endpoint FROM subscriptions200 WHERE session=?').all(id)){
-      for(const table of ['push_subscriptions','device_push_subscriptions'])sql('DELETE FROM '+table+' WHERE endpoint=? AND device_id=?').run(endpoint,id200);
+    const endpoints=sql('SELECT endpoint FROM subscriptions200 WHERE session=?').all(id);
+    for(const deviceId of [id200,...linked(account)]){
+      for(const {endpoint} of endpoints){
+        for(const table of ['push_subscriptions','device_push_subscriptions'])sql('DELETE FROM '+table+' WHERE endpoint=? AND device_id=?').run(endpoint,deviceId);
+      }
+      closeSockets(deviceId,id);
     }
     sql('DELETE FROM subscriptions200 WHERE session=?').run(id);
     elevated.delete(id);
-    closeSockets(id200,id);
   }
   function revokeOthers(id,keep=null){
     for(const row of sql('SELECT id FROM sessions200 WHERE account=?').all(id))if(row.id!==keep)revoke(id,row.id);
@@ -107,7 +116,7 @@ function installAccounts({app,db,origin,sockets}){
     setCookie(req,res,'session',raw);
     req.auditActor=a.id;
     if(req.path!==base+'register')notify(a,'Новый вход в FPChat · '+label+'. Проверьте список устройств в настройках аккаунта.');
-    return {session:id,account:a.id,principal:a.principal,login:a.login,vault:a.vault,version:a.version};
+    return {session:id,account:a.id,linked:linked(a.id),principal:a.principal,login:a.login,vault:a.vault,version:a.version};
   }
   const limits=new Map(),pending=new Map(),challenges=new Map(),elevated=new Map();
   const privileged=new Set(['roles/read','roles/write','support/read','moderation/block','moderation/revoke','announcement','audit/check']);
@@ -205,6 +214,12 @@ function installAccounts({app,db,origin,sockets}){
     return {room:row?.room||null,salt:row?.salt||null,username:profile?.username||'',registered:!!principal.get(id),
       canEnroll:issued||!!row?.room||owns(req,id)};
   });
+  const guests=require('./account-legacy200').legacyRooms(db,principal,legacy,same,check);
+  for(const step of ['rooms','verify'])post('legacy/'+step,(req,res,b)=>{
+    noSession(req);limit('legacy:'+req.ip,20);
+    check(isId(b.principal)&&!principal.get(b.principal)&&owns(req,b.principal,b.proof),'GUEST_PROOF',403);
+    return {rooms:guests.examine(b.principal,b.rooms,step==='verify')};
+  });
   post('register',async(req,res,b)=>{
     noSession(req);
     const id=b.principal,login=loginOf(b.login),name=nameOf(b.name);
@@ -218,22 +233,30 @@ function installAccounts({app,db,origin,sockets}){
       check(!prior||prior.role==='user'&&prior.username_normalized===login,'PROFILE_MISMATCH',409);
       check(!principal.get(id)&&!byLogin.get(login)&&!sql('SELECT 1 FROM user_profiles WHERE username_normalized=? AND device_id<>?').get(login,id),'USERNAME_TAKEN',409);
       check(owns(req,id,b.proof),'GUEST_PROOF',403);
+      const extra=b.rooms===undefined?[]:b.rooms;
+      const checked=guests.examine(id,extra,true);
+      check(checked.length===extra.length,'LEGACY_CHANGED',409);
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
       sql(`INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,login,login,name);
       sql(`INSERT INTO user_identities(device_id,display_name) VALUES(?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,name);
-      sql('DELETE FROM enrollment200 WHERE principal=?').run(id);
-      for(const t of ['push_subscriptions','device_push_subscriptions'])sql('DELETE FROM '+t+' WHERE device_id=?').run(id);
+      const ids=new Set(checked.map(row=>row.deviceId));
+      for(const other of ids)sql('INSERT INTO account_guests200(principal,account) VALUES (?,?)').run(other,aid);
+      for(const deviceId of [id,...ids]){
+        sql('DELETE FROM enrollment200 WHERE principal=?').run(deviceId);
+        for(const t of ['push_subscriptions','device_push_subscriptions'])sql('DELETE FROM '+t+' WHERE device_id=?').run(deviceId);
+      }
       return byId.get(aid);
     }).immediate();
-    closeSockets(id);setCookie(req,res,'guest','');
+    for(const deviceId of [id,...linked(a.id)])closeSockets(deviceId);
+    setCookie(req,res,'guest','');
     return issue(req,res,a);
   });
   post('me',req=>{
     const s=authorized(req),a=byId.get(s.account);
-    return {access:roles.get(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
+    return {access:roles.get(s.account),linked:linked(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
       vault:req.body.version===a.version?undefined:a.vault,
       devices:sql('SELECT id,label,created,seen,expires FROM sessions200 WHERE account=? AND expires>? ORDER BY seen DESC').all(a.id,now()),
       passkeys:sql('SELECT id,created FROM credentials200 WHERE account=?').all(a.id)};
@@ -457,9 +480,10 @@ function installAccounts({app,db,origin,sockets}){
       if(raw==null)continue;
       if(typeof raw!=='string'||raw.length>64||raw!==raw.trim()||raw.includes('\0'))
         return res.status(400).json({ok:false,code:'INVALID_DEVICE'});
-      if(!principal.get(raw))continue;
+      const account=principal.get(raw);
+      if(!account)continue;
       const s=current(req);
-      if(s?.principal!==raw||(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req)))
+      if(s?.account!==account.id||(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req)))
         return res.status(401).json({ok:false,code:'SESSION_REQUIRED'});
       if(/^\/(?:api\/)?profile\/username\/?$/i.test(req.path)&&['PUT','DELETE'].includes(req.method))
         return res.status(409).json({ok:false,code:'LOGIN_FIXED',error:'Логин аккаунта закреплён'});
@@ -473,9 +497,10 @@ function installAccounts({app,db,origin,sockets}){
     next();
   }
   function socket(req,id,ws){
-    if(!principal.get(id))return true;
+    const account=principal.get(id);
+    if(!account)return true;
     const s=current(req);
-    if(!sameSite(req)||s?.principal!==id)return false;
+    if(!sameSite(req)||s?.account!==account.id)return false;
     ws.session200=s.id;ws.expires200=s.expires;
     return true;
   }

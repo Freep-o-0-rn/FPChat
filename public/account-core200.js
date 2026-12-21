@@ -63,38 +63,114 @@
     return {...d,raw:await open(d.key,'device/'+d.account,d.wrapped)};
   }
   const roomPattern=/^[A-Z0-9]{16}$/i;
-  function capture(){
-    const id=read(ID),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
-    const pending=json(PENDING,{}),names=json(NAMES,{}),mute=json(MUTE,{});
+  const devicePattern=/^[a-zA-Z0-9._:-]{1,64}$/;
+  const validRoom=v=>v&&typeof v.deviceId==='string'&&devicePattern.test(v.deviceId)&&
+    typeof v.secret==='string'&&v.secret.length>0&&v.secret.length<=4096&&
+    (v.recoveryCode==null||typeof v.recoveryCode==='string');
+  // Keep the participant from the original room. Never guess a replacement ID.
+  // Local-only rows must survive both the first sign-in and subsequent merges.
+  function project(linked=[]){
+    const id=read(ID),allowed=new Set([id,...linked]),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
+    const pending=json(PENDING,{}),names=json(NAMES,{}),mute=json(MUTE,{}),list=json(LIST,[]);
+    if(!Array.isArray(list)||!pending||typeof pending!=='object'||Array.isArray(pending))fail('INVALID_PROFILE');
+    const local=new Set(),candidates=[],rooms=new Map();
     for(const key of Object.keys(localStorage)){
       if(!key.startsWith(ROOM))continue;
-      const room=key.slice(ROOM.length),info=json(key,null);
-      if(!roomPattern.test(room)||!info?.secret||info.deviceId!==id)fail('MIXED_PROFILE');
-      data['room/'+room]=info;
-      if(names[room])data['name/'+room]=names[room];
-      if(mute[room])data['mute/'+room]=true;
+      let info;
+      try{info=json(key,null);}catch{info=null;}
+      rooms.set(key.slice(ROOM.length),info);
     }
-    for(const chat of json(LIST,[])){
-      if(!data['room/'+chat.roomId])fail('MIXED_PROFILE');
-      data['listed/'+chat.roomId]=true;
+    for(const room of new Set([...rooms.keys(),...Object.keys(pending),...list.map(c=>c?.roomId)])){
+      const info=rooms.get(room),waiting=Object.hasOwn(pending,room)?pending[room]:undefined;
+      if(typeof room!=='string'||!roomPattern.test(room)||(rooms.has(room)&&!validRoom(info))||
+        (waiting!==undefined&&(!validRoom(waiting)||waiting.roomId!==room))||
+        (info&&waiting&&(info.deviceId!==waiting.deviceId||info.secret!==waiting.secret))||
+        (!info&&(!waiting||list.some(c=>c?.roomId===room)))){
+        local.add(room);continue;
+      }
+      const entry=info||waiting;
+      if(!allowed.has(entry.deviceId)){
+        local.add(room);
+        const code=info?.recoveryCode||waiting?.recoveryCode;
+        candidates.push({deviceId:entry.deviceId,room,code});
+        continue;
+      }
+      if(info){
+        data['room/'+room]=info;
+        if(names[room])data['name/'+room]=names[room];
+        if(mute[room])data['mute/'+room]=true;
+      }
+      if(waiting)data['pending/'+room]=waiting;
     }
-    for(const [room,info] of Object.entries(pending)){
-      if(info.deviceId!==id||!roomPattern.test(room))fail('MIXED_PROFILE');
-      data['pending/'+room]=info;
-    }
+    for(const chat of list)if(data['room/'+chat?.roomId])data['listed/'+chat.roomId]=true;
     for(const [prefix,key] of [['favorite',FAVORITES],['contact',CONTACTS]]){
       for(const room of json(key,[]))if(data['room/'+room])data[prefix+'/'+room]=true;
     }
-    return data;
+    return {data,local,candidates};
   }
-  function validate(data,id){
+  const capture=linked=>project(linked).data;
+  async function roomProof(code,salt){
+    const digest=await crypto.subtle.digest('SHA-256',enc.encode(code+':'+salt));
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  }
+  async function prepareRegistration(guest,manualCode=''){
+    const first=project(),{id}=first.data,anchor=guest.room;
+    let proof=null;
+    if(anchor){
+      let code=manualCode;
+      if(!code){
+        let stored;
+        try{stored=json(ROOM+anchor,null);}catch{}
+        const pending=json(PENDING,{})[anchor];
+        for(const row of [stored,pending]){
+          if(row?.deviceId===id&&typeof row.recoveryCode==='string'&&row.recoveryCode){code=row.recoveryCode;break;}
+        }
+      }
+      if(!code)fail('ANCHOR_MISSING');
+      proof=await roomProof(code,guest.salt);
+    }
+    // A single guest ID is linked as a unit. Never sweep another local
+    // record without proof into the vault just because it uses that ID.
+    const incomplete=new Set(first.candidates.filter(x=>!x.code).map(x=>x.deviceId));
+    const candidates=first.candidates.filter(x=>!incomplete.has(x.deviceId));
+    const pairs=candidates.map(({deviceId,room})=>({deviceId,room}));
+    let rooms=[];
+    if(pairs.length||anchor){
+      const request={principal:id,proof};
+      const hints=await api('legacy/rooms',{...request,rooms:pairs});
+      const proofs=[];
+      for(const {deviceId,room,salt} of hints.rooms){
+        const candidate=candidates.find(x=>x.deviceId===deviceId&&x.room===room);
+        if(candidate)proofs.push({deviceId,room,proof:await roomProof(candidate.code,salt)});
+      }
+      if(proofs.length){
+        const verified=await api('legacy/verify',{...request,rooms:proofs});
+        rooms=proofs.filter(x=>verified.rooms.some(r=>r.deviceId===x.deviceId&&r.room===x.room));
+      }
+    }
+    const linked=[...new Set(rooms.map(r=>r.deviceId))];
+    const {data,local}=project(linked);
+    if(id!==data.id)fail('LEGACY_CHANGED');
+    validate(data,id,linked);
+    const names=json(NAMES,{}),unverified=new Set(first.candidates.map(x=>x.room));
+    const retained=Array.from(local,room=>{
+      const known=typeof room==='string'&&roomPattern.test(room);
+      const name=known&&typeof names[room]==='string'&&names[room].trim();
+      return {title:name||(known?'Чат '+room.slice(-6):'Запись без номера'),
+        reason:unverified.has(room)?'Доступ не подтверждён':'Неполные данные'};
+    });
+    return {data,proof,rooms,retained};
+  }
+
+  function validate(data,id,linked=[]){
+    const allowed=new Set([id,...linked]);
     if(!data||data.id!==id||typeof data.nick!=='string'||typeof data.avatar!=='string'||
       (data.avatar&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]{1,90000}$/.test(data.avatar)))fail('INVALID_PROFILE');
     for(const [k,v] of Object.entries(data)){
       if(['id','nick','avatar'].includes(k))continue;
       if(!/^(room|name|mute|pending|listed|favorite|contact)\/[A-Z0-9]{16}$/i.test(k))fail('INVALID_PROFILE');
       if(k.startsWith('room/')||k.startsWith('pending/')){
-        if(v?.deviceId!==id||typeof v.secret!=='string'||!v.secret)fail('INVALID_PROFILE');
+        if(!validRoom(v)||!allowed.has(v.deviceId)||(k.startsWith('pending/')&&v.roomId!==k.slice(8)))fail('INVALID_PROFILE');
       }else if(k.startsWith('name/')?typeof v!=='string':v!==true)fail('INVALID_PROFILE');
     }
   }
@@ -109,10 +185,12 @@
     for(const k of Object.keys(merged))if(/^(name|mute|listed|favorite|contact)\//.test(k)&&!merged['room/'+k.split('/')[1]])delete merged[k];
     return merged;
   }
-  function apply(data,{fresh=false}={}){
-    validate(data,data.id);
+  function apply(data,{fresh=false,linked=[]}={}){
+    validate(data,data.id,linked);
+    const local=fresh?new Set():project(linked).local;
+    for(const room of local)if(data['room/'+room]||data['pending/'+room])fail('ROOM_CONFLICT');
     const snapshot=C.snapshot(localStorage),entries=fresh?new Map():new Map(snapshot);
-    const existing=new Map((fresh?[]:json(LIST,[])).map(c=>[c.roomId,c]));
+    const existing=new Map((fresh?[]:json(LIST,[])).filter(Boolean).map(c=>[c.roomId,c]));
     const names={},mute={},pending={},chats=[],favorites=[],contacts=[];
     for(const k of entries.keys())if(k.startsWith(ROOM)||k==='fpchat:profile-setup:v1')entries.delete(k);
     for(const [k,v] of Object.entries(data)){
@@ -127,25 +205,31 @@
     }
     entries.set(ID,data.id);entries.set(NICK,data.nick);
     for(const [key,value] of [[LIST,chats],[NAMES,names],[MUTE,mute],[PENDING,pending]])entries.set(key,JSON.stringify(value));
-    C.replaceProfile(localStorage,{schema:C.SCHEMA,entries:[...entries]},snapshot);
+    const bundle={schema:C.SCHEMA,entries:[...entries]};
+    if(local.size){
+      C.replaceAccountPart(localStorage,bundle,snapshot,local);
+      for(const [key,arr] of [[FAVORITES,favorites],[CONTACTS,contacts]]){
+        for(const room of json(key,[]))if(local.has(room))arr.push(room);
+      }
+    }else C.replaceProfile(localStorage,bundle,snapshot);
     localStorage.setItem(AVATAR,data.avatar);
     localStorage.setItem(FAVORITES,JSON.stringify(favorites));
     localStorage.setItem(CONTACTS,JSON.stringify(contacts));
     if(typeof state!=='undefined'){
-      state.nick=data.nick;state.roomNames=names;state.roomMute=mute;state.chats=chats;
+      state.nick=data.nick;state.roomNames=json(NAMES,{});state.roomMute=json(MUTE,{});state.chats=json(LIST,[]);
       renderChats();
     }
   }
   const vaultContext=id=>'FPChat/vault/200/'+id;
   async function remember(result,raw,fresh){
     const data=await open(raw,vaultContext(result.principal),result.vault);
-    validate(data,result.principal);
+    validate(data,result.principal,result.linked);
     const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
     const wrapped=await seal(key,'device/'+result.account,raw);
     const d={key,wrapped,principal:result.principal,account:result.account,session:result.session,
       version:result.version,base:result.vault,login:result.login};
     await store('put',d);
-    if(fresh)apply(data,{fresh:result.principal!==read(ID)});
+    if(fresh)apply(data,{fresh:result.principal!==read(ID),linked:result.linked});
     localStorage.setItem(MARK,result.account);
     localStorage.setItem(NICK,data.nick);
     localStorage.setItem(AVATAR,data.avatar);
@@ -157,20 +241,24 @@
     if(head.account!==d.account||head.session!==d.session)fail('SESSION_REQUIRED');
     const ctx=vaultContext(d.principal);
     const base=await open(raw,ctx,d.base),remote=head.vault?await open(raw,ctx,head.vault):base;
-    validate(remote,d.principal);
-    const local=capture(),next=merge(base,local,remote);
-    validate(next,d.principal);
+    validate(remote,d.principal,head.linked);
+    const {data:local,local:retained}=project(head.linked);
+    for(const room of retained){
+      if(['room/','pending/'].some(k=>base[k+room]||remote[k+room]))fail('ROOM_CONFLICT');
+    }
+    const next=merge(base,local,remote);
+    validate(next,d.principal,head.linked);
     let version=head.version,packed=head.vault||d.base;
     if(!equal(next,remote)){
       packed=await seal(raw,ctx,next);
       version=(await api('vault',{version,vault:packed})).version;
     }
     if(version!==d.version){
-      if(read(MARK)!==d.account||!equal(capture(),local))fail('SYNC_CONFLICT');
-      if(!equal(local,next))apply(next);
+      if(read(MARK)!==d.account||!equal(capture(head.linked),local))fail('SYNC_CONFLICT');
+      if(!equal(local,next))apply(next,{linked:head.linked});
       await store('put',{...record,version,base:packed});
     }
-    return head;
+    return {...head,localCount:retained.size};
   }
   function sync(){
     if(!running){
@@ -256,5 +344,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    capture,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
+    capture,prepareRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
 })();
