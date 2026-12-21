@@ -32,7 +32,7 @@ const promised=Promise.resolve(sentinel);
 const asyncOwner=createEncryptedUpload179({mediaKind:'image',persist(){return promised;}});
 assert.strictEqual(asyncOwner.save(input),promised,'wrapper changed delegate promise identity');
 
-const route="app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedFile', maxCount: 1 }, { name: 'encryptedThumbnail', maxCount: 1 }]), (req, res) => {";
+const route="app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedFile', maxCount: 1 }, { name: 'encryptedThumbnail', maxCount: 1 }]), accounts200.guard, (req, res) => {";
 assert(server.includes(route),'route/multipart signature changed');
 assert(server.includes("mediaKind: 'image',\n  persist: persistEncryptedMedia179"),'image wrapper owner missing');
 assert(server.includes("const media = fpEncryptedImageUpload179.handles(persistenceInput)\n    ? fpEncryptedImageUpload179.save(persistenceInput)\n    : persistEncryptedMedia179(persistenceInput);"),'image-only delegation changed');

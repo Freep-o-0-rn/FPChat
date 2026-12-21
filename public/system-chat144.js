@@ -161,6 +161,7 @@
   }
 
   function previewFor(event) {
+    if(['account_security','account_announcement'].includes(event?.type))return event.payload?.text||'';
     if (event?.type === 'chat_request_received') {
       const sender = event.payload?.sender || {};
       const who = sender.displayName || (sender.username ? `@${sender.username}` : 'Пользователь');
@@ -237,7 +238,7 @@
     } else {
       const generic = document.createElement('div');
       generic.className = 'fp-system145-generic';
-      generic.textContent = 'Системное уведомление FPChat';
+      generic.textContent = ['account_security','account_announcement'].includes(event?.type)?event.payload?.text:'Системное уведомление FPChat';
       card.appendChild(generic);
     }
 

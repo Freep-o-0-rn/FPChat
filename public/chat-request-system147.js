@@ -70,6 +70,7 @@
     return count === 1 ? `${who} попытался войти по приглашению` : `${who}: ${count} ${russianAttempts(count)} входа`;
   }
   function eventPreview(event) {
+    if(['account_security','account_announcement'].includes(event?.type))return event.payload?.text||'';
     const blocked = blockedInvitePreview(event);
     if (blocked) return blocked;
     if (event?.type === 'chat_request_expired') return 'Срок запроса истёк';
@@ -355,7 +356,7 @@
   function generic(event) {
     if (event?.type === 'blocked_invite_attempt') return blockedInviteCard(event);
     const root = document.createElement('div'); root.className='fp-system145-event';
-    const text = document.createElement('div'); text.className='fp-system145-generic'; text.textContent='Системное уведомление FPChat'; root.appendChild(text);
+    const text = document.createElement('div'); text.className='fp-system145-generic'; text.textContent=['account_security','account_announcement'].includes(event?.type)?event.payload?.text:'Системное уведомление FPChat'; root.appendChild(text);
     const time = document.createElement('div'); time.className='fp-system145-event-time'; api().setEventTime(time,event?.createdAt); root.appendChild(time); return root;
   }
   function timeline(events, rows) {

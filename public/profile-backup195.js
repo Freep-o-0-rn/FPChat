@@ -25,7 +25,7 @@
     working=true;$('backupSave').disabled=$('backupRestore').disabled=true;
     status.textContent='Выполняем операцию…';
     try{await action();}catch(error){status.textContent=message(error);}
-    finally{password.value=confirmation.value='';working=false;$('backupSave').disabled=$('backupRestore').disabled=false;}
+    finally{password.value=confirmation.value='';working=false;$('backupSave').disabled=false;$('backupRestore').disabled=!!localStorage.getItem('fpchat:account200');}
   }
   $('backupSave').onclick=()=>void run(async()=>{
     if(password.value!==confirmation.value)throw Error('PASSWORD_MISMATCH');
@@ -36,6 +36,7 @@
     status.textContent='Копия подготовлена. Проверьте, что файл сохранился, и сохраните пароль отдельно.';
   });
   $('backupRestore').onclick=()=>void run(async()=>{
+    if(localStorage.getItem('fpchat:account200'))throw Error('DESTINATION_IDENTITY_CONFLICT');
     const file=$('backupFile').files[0];
     if(!file||file.size>B.MAX_FILE)throw Error('INVALID_BACKUP');
     const bundle=await B.open(await file.text(),password.value);
@@ -57,7 +58,12 @@
       if(!await L.acquire('exclusive'))throw Error('PROFILE_BUSY');
       if(L.freezeRecord())throw Error('OTHER_TRANSFER_ACTIVE');
       if(localStorage.getItem(C.JOURNAL)!==null)C.rollback(localStorage);
-      $('backupControls').hidden=false;status.textContent='Готово к сохранению или восстановлению.';
+      if(localStorage.getItem('fpchat:account200')){
+        $('backupRestore').disabled=true;$('backupFile').disabled=true;
+      }
+      $('backupControls').hidden=false;status.textContent=localStorage.getItem('fpchat:account200')?
+        'Можно сохранить файл профиля. Для входа на новом устройстве используйте QR-код или резервный ключ аккаунта.':
+        'Готово к сохранению или восстановлению.';
     }catch(error){status.textContent=message(error);}
   })();
 })();

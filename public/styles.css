@@ -1,3 +1,6 @@
+#fp-sync-warning200{padding:8px 12px;color:var(--danger);font-size:14px}
+#emptyChats .empty-state-actions button[hidden]{display:none}
+#emptyChats .empty-state-actions{flex-wrap:wrap}
 :root{--bg:#edf1f7;--panel:#fff;--text:#1d2733;--muted:#6f7e8f;--accent:#3390ec;--accent-strong:#2c7dcd;--accent-soft:rgba(51,144,236,.14);--danger:#d45454;--danger-soft:rgba(212,84,84,.14);--sidebar:#1d2b39;--composer-bg:#eef2f6;--composer-input-bg:#f7f9fc}
 :root[data-theme='dark']{--bg:#0b141d;--panel:#15202b;--text:#e7edf4;--muted:#90a1b5;--accent:#3390ec;--accent-strong:#2f84d8;--accent-soft:rgba(51,144,236,.22);--danger:#df6969;--danger-soft:rgba(223,105,105,.2);--sidebar:#0f1a25;--composer-bg:#101923;--composer-input-bg:#172435}
 :root[data-theme='dark'] input,:root[data-theme='dark'] textarea,:root[data-theme='dark'] select{background:#101923;color:#e7edf4;border-color:#334155}
@@ -156,3 +159,6 @@
     transition: transform .18s ease;
   }
 }
+#accountFilters200:not([hidden]){display:flex;gap:4px;align-items:center;overflow:auto;padding:0 10px 8px;flex:none}
+#accountFilters200 button{font:inherit;font-size:13px;font-weight:600;border:0;background:transparent;border-radius:14px;color:inherit;padding:6px 10px;cursor:pointer}
+#accountFilters200 button[aria-pressed=true]{background:#1169bb;color:white}

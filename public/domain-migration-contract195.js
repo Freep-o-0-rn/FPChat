@@ -192,7 +192,40 @@
     return result;
   }
   function replaceProfile(storage,bundle,previous) {
+    return replaceSnapshot(storage,validate(bundle),previous,()=>{
+      if(planImport(storage,bundle).length)fail('IMPORT_VERIFICATION_FAILED');
+    });
+  }
+  // Only sync has a local subset. Import and backup still validate the full profile.
+  // No unverified room can enter through the network or replace a local record.
+  function replaceAccountPart(storage,bundle,previous,local) {
     const source=validate(bundle);
+    if(!source.has(IDENTITY)||source.get(IDENTITY)!==previous.get(IDENTITY))fail('DESTINATION_IDENTITY_CONFLICT');
+    for(const id of local){
+      if(typeof id!=='string')continue;
+      const key='fpchat:room:'+id;
+      if(source.has(key))fail('ROOM_CONFLICT');
+      if(previous.has(key))source.set(key,previous.get(key));
+    }
+    const rows=parse(source.get(ROOMS)||'[]');
+    parse(previous.get(ROOMS)||'[]').forEach((row,i)=>{
+      if(local.has(row?.roomId))rows.splice(i,0,row);
+    });
+    source.set(ROOMS,JSON.stringify(rows));
+    for(const key of [PENDING,'fpchat:room-names','fpchat:room-mute']){
+      const incoming=new Map(Object.entries(parse(source.get(key)||'{}')));
+      for(const id of incoming.keys())if(local.has(id))fail('ROOM_CONFLICT');
+      for(const [id,value] of Object.entries(parse(previous.get(key)||'{}'))){
+        if(local.has(id))incoming.set(id,value);
+      }
+      source.set(key,JSON.stringify(Object.fromEntries(incoming)));
+    }
+    return replaceSnapshot(storage,source,previous,()=>{
+      const saved=snapshot(storage);
+      if(saved.size!==source.size||[...source].some(([k,v])=>saved.get(k)!==v))fail('IMPORT_VERIFICATION_FAILED');
+    });
+  }
+  function replaceSnapshot(storage,source,previous,verify) {
     if(storage.getItem(JOURNAL)!==null)fail('UNFINISHED_IMPORT');
     const current=snapshot(storage);
     if(current.size!==previous.size||[...current].some(([key,v])=>previous.get(key)!==v))
@@ -202,7 +235,7 @@
       const old=current.get(key)??null,value=source.get(key)??null;
       if(old!==value)changes.push({key,old,value});
     }
-    return commit(storage,changes,()=>{if(planImport(storage,bundle).length)fail('IMPORT_VERIFICATION_FAILED');});
+    return commit(storage,changes,verify);
   }
   function readJournal(storage) {
     const raw = storage.getItem(JOURNAL);
@@ -272,5 +305,5 @@
     }
     return [...pairs.values()];
   }
-  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,replaceProfile,rollback,roomPairs});
+  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,replaceProfile,replaceAccountPart,rollback,roomPairs});
 });
