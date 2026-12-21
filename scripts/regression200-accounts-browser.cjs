@@ -158,14 +158,17 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.getByText('Устройства',{exact:true}).waitFor();
   await b(sender,'Завершить все остальные сеансы');
   await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor({state:'detached'});
-  for(const p of [linked,second]){
-    // The periodic session check may already have redirected the revoked client.
+  await Promise.all([linked,second].map(async p=>{
+    // Let the live session check finish redirecting before testing a cold re-entry.
     await p.waitForFunction(()=>location.pathname==='/account'||(typeof state!=='undefined'&&(!state.ws||state.ws.readyState!==1)));
-    if(!p.url().includes('/account'))await p.goto(origin+'/');
+    await p.waitForURL(/account\?mode=locked/,{timeout:30000});
+    await p.locator('#login').waitFor();
+    assert.equal(await check(p,'me'),'SESSION_REQUIRED');
+    await p.goto(origin+'/',{waitUntil:'commit'});
     await p.waitForURL(/account\?mode=locked/);
     await p.locator('#login').waitFor();
     assert.equal(await check(p,'me'),'SESSION_REQUIRED');
-  }
+  }));
   console.log('PASS single-use QR handoff, connected device menu, revocation and locked re-entry');
   await sender.goto(origin+'/');await ready(sender);
   await sender.evaluate(()=>FPAccount200.sync().then(()=>true));
