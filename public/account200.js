@@ -25,7 +25,7 @@
     INVALID_QUESTION:'Задайте вопрос от 3 до 100 символов. Не пишите в нём пароль или ответ.',
     INVALID_ANSWER:'Придумайте отдельную секретную фразу от 12 символов. Не используйте пароль или текст вопроса.',
     ANSWER:'Ответ не подошёл. Проверьте фразу или подтвердите вход на другом устройстве.',
-    GUEST_PROOF:'Не удалось подтвердить владение гостевым профилем. Откройте исходный браузер с кодами чатов. Профиль не изменён.',
+    GUEST_PROOF:'Повторите регистрацию с начала. Гостевой профиль не изменён.',
     LEGACY_CHANGED:'Во время регистрации изменились данные чатов. Вернитесь к началу регистрации и проверьте список ещё раз.',
     CREDENTIALS:'Проверьте логин и пароль.',RECOVERY:'Проверьте логин и резервный ключ.',
     SESSION_REQUIRED:'Сеанс завершён. Войдите заново.',PAIR_EXPIRED:'Время подтверждения истекло. Начните вход заново.',
@@ -172,8 +172,10 @@
     function choice(){
       screen('Перенести данные гостевого профиля?',
         'Чатов — '+summary.chats+' · Контактов — '+summary.contacts);
-      if(guest.canEnroll)button('Перенести данные',()=>transfer(before),'primary');
-      else note('Владение профилем не подтверждено. Для переноса откройте исходное устройство.');
+      button('Перенести данные',async()=>{
+        C.checkGuest(localStorage,before);
+        registrationForm({before,plan:await A.prepareRegistration(guest)});
+      },'primary');
       button('Создать чистый аккаунт',()=>{
         screen('Удалить гостевой профиль?','После создания аккаунта гостевой профиль и его данные на этом устройстве будут удалены навсегда. Сообщения у собеседников останутся.');
         button('Удалить и продолжить',()=>registrationForm({clean:true,before}),'danger');
@@ -183,26 +185,12 @@
     }
     choice();
   }
-  async function transfer(before,manualCode=''){
-    C.checkGuest(localStorage,before);
-    let plan;
-    try{plan=await A.prepareRegistration(guest,manualCode);}
-    catch(e){
-      if(!guest.room||!['ANCHOR_MISSING','GUEST_PROOF'].includes(e.message))throw e;
-      screen('Подтвердите гостевой профиль','Введите сохранённый код восстановления чата '+guest.room+'. Он нужен для подтверждения доступа. Никому не отправляйте этот код.');
-      const code=field('Код восстановления чата','roomCode','password');
-      code.required=true;
-      primary('Продолжить',()=>transfer(before,code.value.trim().toUpperCase()));
-      if(manualCode)notice('Не удалось подтвердить доступ. Проверьте код чата.');
-      backTo(register);return;
-    }
-    return registrationForm({before,plan});
-  }
   function registrationForm({clean=false,empty=false,before,plan}){
     C.checkGuest(localStorage,before);
-    const {data,proof,rooms,retained}=plan||{data:{nick:'',avatar:''},rooms:[],retained:[]},localCount=retained.length;
+    const {data,proof,rooms,retained,detached=false}=plan||{data:{nick:'',avatar:''},rooms:[],retained:[]},localCount=retained.length;
     const count=Object.keys(data).filter(k=>k.startsWith('listed/')).length;
     screen('Создать аккаунт',clean&&!empty?'После регистрации гостевой профиль будет удалён с этого устройства.':count||localCount?'Чатов для переноса — '+count+'. Сообщения останутся на месте.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
+    if(detached)note(guest.username?'Выберите новый логин. Прежний останется у гостевого профиля.':'Аккаунт получит новый ID.');
     if(rooms.length)note('Привяжем подтверждённые старые чаты к аккаунту. Ваши права в них сохранятся.');
     if(localCount){
       const list=el('details');
@@ -217,7 +205,7 @@
     form.classList.add('registration206');
     const name=field('Имя','name','text','nickname',/^Гость-/.test(data.nick)?'':data.nick);
     const login=loginField();
-    if(!clean){login.value=guest.username;login.readOnly=!!guest.username;}
+    if(!clean&&!detached){login.value=guest.username;login.readOnly=!!guest.username;}
     name.required=true;login.required=true;
     const password=newPassword(),avatar=avatarField();
     const optional=el('details');optional.append(el('summary','Добавить аватар'),avatar.parentNode);
@@ -253,7 +241,7 @@
       async function finish(){
         C.checkGuest(localStorage,before);
         if(empty&&!await unused())fail('LEGACY_CHANGED');
-        const fresh=clean?await A.api('fresh'):null;
+        const fresh=clean||detached?await A.api('fresh'):null;
         if(fresh)data.id=fresh.principal;
         const vault=await A.seal(raw,A.vaultContext(data.id),data);
         if(vault.length>750000)fail('BIG');
@@ -263,7 +251,7 @@
           challenge,recovery,vault,wrapped,label:label()});
         try{
           C.checkGuest(localStorage,before);
-          await A.remember(result,raw,false,clean?before:null);
+          await A.remember(result,raw,false,fresh?{before,clean}:null);
         }catch(e){await A.api('logout').catch(()=>{});throw e;}
         if(clean){
           await Promise.all([clearGuestCaches(),A.api('finish-clean').catch(()=>{})]);

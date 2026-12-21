@@ -75,8 +75,8 @@
     (v.recoveryCode==null||typeof v.recoveryCode==='string');
   // Keep the participant from the original room. Never guess a replacement ID.
   // Local-only rows must survive both the first sign-in and subsequent merges.
-  function project(linked=[]){
-    const id=read(ID),allowed=new Set([id,...linked]),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
+  function project(linked=[],id=read(ID)){
+    const allowed=new Set([id,...linked]),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
     const pending=json(PENDING,{}),names=json(NAMES,{}),mute=json(MUTE,{}),list=json(LIST,[]);
     if(!Array.isArray(list)||!pending||typeof pending!=='object'||Array.isArray(pending))fail('INVALID_PROFILE');
     const local=new Set(),privateRooms=new Set(),candidates=[],rooms=new Map();
@@ -122,46 +122,55 @@
     const digest=await crypto.subtle.digest('SHA-256',enc.encode(code+':'+salt));
     return btoa(String.fromCharCode(...new Uint8Array(digest)));
   }
-  async function prepareRegistration(guest,manualCode=''){
-    const first=project(),{id}=first.data,anchor=guest.room;
+  async function prepareRegistration(guest){
+    const first=project(),guestId=first.data.id,anchor=guest.room;
     let proof=null;
     if(anchor){
-      let code=manualCode;
-      if(!code){
-        let stored;
-        try{stored=json(ROOM+anchor,null);}catch{}
-        const pending=json(PENDING,{})[anchor];
-        for(const row of [stored,pending]){
-          if(row?.deviceId===id&&typeof row.recoveryCode==='string'&&row.recoveryCode){code=row.recoveryCode;break;}
+      let stored;
+      try{stored=json(ROOM+anchor,null);}catch{}
+      for(const row of [stored,json(PENDING,{})[anchor]]){
+        if(row?.deviceId===guestId&&typeof row.recoveryCode==='string'&&row.recoveryCode){
+          proof=await roomProof(row.recoveryCode,guest.salt);break;
         }
       }
-      if(!code)fail('ANCHOR_MISSING');
-      proof=await roomProof(code,guest.salt);
     }
     // A single guest ID is linked as a unit. Never sweep another local
     // record without proof into the vault just because it uses that ID.
     const incomplete=new Set(first.candidates.filter(x=>!x.code).map(x=>x.deviceId));
     const candidates=first.candidates.filter(x=>!incomplete.has(x.deviceId));
     const pairs=candidates.map(({deviceId,room})=>({deviceId,room}));
-    let rooms=[];
-    if(pairs.length||anchor){
-      const request={principal:id,proof};
+    async function verifyRooms(request){
       const hints=await api('legacy/rooms',{...request,rooms:pairs});
       const proofs=[];
       for(const {deviceId,room,salt} of hints.rooms){
         const candidate=candidates.find(x=>x.deviceId===deviceId&&x.room===room);
         if(candidate)proofs.push({deviceId,room,proof:await roomProof(candidate.code,salt)});
       }
-      if(proofs.length){
-        const verified=await api('legacy/verify',{...request,rooms:proofs});
-        rooms=proofs.filter(x=>verified.rooms.some(r=>r.deviceId===x.deviceId&&r.room===x.room));
+      if(!proofs.length)return [];
+      const verified=await api('legacy/verify',{...request,rooms:proofs});
+      return proofs.filter(x=>verified.rooms.some(r=>r.deviceId===x.deviceId&&r.room===x.room));
+    }
+    // An unavailable anchor must never authorize the old principal. Independent
+    // guests may still prove their own rooms. A network error aborts the preview.
+    let detached=!guest.canEnroll||!!(anchor&&!proof),rooms=[];
+    if(!detached&&(pairs.length||anchor)){
+      try{rooms=await verifyRooms({principal:guestId,proof});}
+      catch(e){if(e.message!=='GUEST_PROOF')throw e;detached=true;}
+    }
+    if(detached){
+      proof=null;
+      if(pairs.length){
+        const {principal,ticket}=await api('fresh');
+        rooms=await verifyRooms({principal,ticket});
       }
     }
+    if(read(ID)!==guestId)fail('LEGACY_CHANGED');
     const linked=[...new Set(rooms.map(r=>r.deviceId))];
-    const {data,local,privateRooms}=project(linked);
-    if(id!==data.id)fail('LEGACY_CHANGED');
+    // The actual new ID is issued at submit time, after the user fills the form.
+    const id=detached?null:guestId;
+    const {data,local,privateRooms,candidates:remaining}=project(linked,id);
     validate(data,id,linked);
-    const names=json(NAMES,{}),unverified=new Set(first.candidates.map(x=>x.room));
+    const names=json(NAMES,{}),unverified=new Set(remaining.map(x=>x.room));
     const retained=Array.from(local,room=>{
       const known=typeof room==='string'&&roomPattern.test(room);
       const name=known&&typeof names[room]==='string'&&names[room].trim();
@@ -169,7 +178,7 @@
         reason:privateRooms.has(room)
           ?'Приватная комната без синхронизации':unverified.has(room)?'Доступ не подтверждён':'Неполные данные'};
     });
-    return {data,proof,rooms,retained};
+    return {data,proof,rooms,retained,detached};
   }
 
   function validate(data,id,linked=[]){
@@ -234,7 +243,7 @@
     }
   }
   const vaultContext=id=>'FPChat/vault/200/'+id;
-  async function remember(result,raw,fresh,cleanSnapshot=null){
+  async function remember(result,raw,fresh,registration=null){
     const data=await open(raw,vaultContext(result.principal),result.vault);
     validate(data,result.principal,result.linked);
     const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
@@ -242,8 +251,9 @@
     const d={key,wrapped,principal:result.principal,account:result.account,session:result.session,
       version:result.version,base:result.vault,login:result.login};
     await store('put',d);
-    if(cleanSnapshot){
-      try{C.installCleanAccount(localStorage,cleanSnapshot,result.account,result.principal,data.nick,data.avatar);}
+    if(registration){
+      const install=registration.clean?C.installCleanAccount:C.installAccountKeepingRooms;
+      try{install(localStorage,registration.before,result.account,result.principal,data.nick,data.avatar);}
       catch(e){await store('clear').catch(()=>{});throw e;}
       return;
     }

@@ -222,7 +222,7 @@ function installAccounts({app,db,origin,sockets}){
   const guests=require('./account-legacy200').legacyRooms(db,principal,legacy,same,check);
   for(const step of ['rooms','verify'])post('legacy/'+step,(req,res,b)=>{
     noSession(req);limit('legacy:'+req.ip,20);
-    check(isId(b.principal)&&!principal.get(b.principal)&&owns(req,b.principal,b.proof),'GUEST_PROOF',403);
+    check(isId(b.principal)&&!principal.get(b.principal)&&registrationOwner(req,b),'GUEST_PROOF',403);
     return {rooms:guests.examine(b.principal,b.rooms,step==='verify')};
   });
   // Allocate a new principal without overwriting the existing guest cookie. An
@@ -237,9 +237,11 @@ function installAccounts({app,db,origin,sockets}){
   });
   function registrationOwner(req,b){
     if(!b.ticket)return owns(req,b.principal,b.proof);
+    // The ticket proves only the new principal. Every additional legacy ID
+    // still requires full, independent evidence in guests.examine at commit.
     const row=freshProfiles.get(b.principal);
     return isToken(b.ticket)&&row?.until>now()&&same(row.proof,hash(b.ticket))&&
-      !b.proof&&Array.isArray(b.rooms)&&!b.rooms.length&&!principal.get(b.principal)&&
+      !b.proof&&Array.isArray(b.rooms)&&!principal.get(b.principal)&&
       !legacy.get(b.principal)&&!sql('SELECT 1 FROM participants WHERE device_id=? UNION SELECT 1 FROM user_profiles WHERE device_id=?').get(b.principal,b.principal);
   }
   post('register',async(req,res,b)=>{

@@ -207,6 +207,14 @@
     if(current.size!==previous.size||[...previous].some(([k,v])=>current.get(k)!==v))fail('LEGACY_CHANGED');
     if(storage.getItem(JOURNAL)!==null||current.has('fpchat:account200'))fail('UNFINISHED_IMPORT');
   }
+  // Change only the active profile. Each existing room keeps its participant,
+  // secret and local state, including those excluded from account sync.
+  function installAccountKeepingRooms(storage,previous,account,id,nick,avatar){
+    checkGuest(storage,previous);
+    if(!deviceId(id)||!deviceId(account)||previous.get(IDENTITY)===id)fail('INVALID_DEVICE_ID');
+    const values=[[IDENTITY,id],['fpchat:nick',nick],['fpchat:avatar200',avatar],['fpchat:account200',account]];
+    return commit(storage,values.map(([key,value])=>({key,old:previous.get(key)??null,value})));
+  }
   function installCleanAccount(storage,previous,account,id,nick,avatar){
     checkGuest(storage,previous);
     if(!deviceId(id)||!deviceId(account)||previous.get(IDENTITY)===id)fail('INVALID_DEVICE_ID');
@@ -335,5 +343,5 @@
     }
     return [...pairs.values()];
   }
-  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,guestSnapshot,checkGuest,installCleanAccount,replaceProfile,replaceAccountPart,rollback,roomPairs});
+  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,guestSnapshot,checkGuest,installCleanAccount,installAccountKeepingRooms,replaceProfile,replaceAccountPart,rollback,roomPairs});
 });

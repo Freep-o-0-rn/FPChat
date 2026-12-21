@@ -23,7 +23,10 @@ class Storage {
   store.setItem=(k,v)=>{if(k==='fpchat:account200')throw Error('quota');original(k,v);};
   assert.throws(()=>C.installCleanAccount(store,initial,'account','new-identity','Тест',''),/quota/);
   assert.deepEqual(store.data,new Map(before));
+  assert.throws(()=>C.installAccountKeepingRooms(store,initial,'account','new-identity','Тест',''),/quota/);
+  assert.deepEqual(store.data,new Map(before));
   original('fpchat:contacts200','["new contact"]');
+  assert.throws(()=>C.installAccountKeepingRooms(store,initial,'account','new-identity','Тест',''),/LEGACY_CHANGED/);
   assert.throws(()=>C.installCleanAccount(store,initial,'account','new-identity','Тест',''),/LEGACY_CHANGED/);
   assert.equal(store.getItem('fpchat:room:'+room),'old key');
   console.log('PASS clean account rolls back on storage failure and refuses changed guest data');

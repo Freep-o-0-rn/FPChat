@@ -99,6 +99,16 @@ async function test(){
     assert.deepEqual(await preview(rooms.slice(1)),[]);
     const wrong=[{...rooms[0],proof:token()},rooms[1]];
     assert.deepEqual(await preview(wrong),[]);
+    const {principal:newId,ticket:freshTicket}=(await request('fresh',{})).body;
+    const fresh={principal:newId,ticket:freshTicket};
+    assert.equal((await request('legacy/rooms',{...fresh,principal,rooms})).status,403);
+    assert.equal((await request('legacy/rooms',{...fresh,ticket:token(),rooms})).status,403);
+    assert.equal((await request('register',{...account,...fresh,principal,rooms:[]})).body.code,'GUEST_PROOF');
+    assert.equal((await request('register',{...account,...fresh,proof,rooms})).body.code,'GUEST_PROOF');
+    assert.deepEqual((await request('legacy/verify',{...fresh,rooms:wrong})).body.rooms,[]);
+    assert.equal((await request('register',{...account,...fresh,rooms:wrong})).body.code,'LEGACY_CHANGED');
+    assert.equal(db.prepare('SELECT count(*) n FROM account_guests200').get().n,0);
+    console.log('PASS new principal ticket cannot claim another identity or replace room evidence');
     assert.equal((await request('register',{...account,proof,rooms:wrong})).body.code,'LEGACY_CHANGED');
     assert.equal(db.prepare('SELECT count(*) n FROM accounts200').get().n,0);
     assert.equal((await preview(rooms)).length,2);
