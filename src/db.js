@@ -170,6 +170,10 @@ function createDb(databasePath) {
 
   const roomColumns = db.prepare('PRAGMA table_info(rooms)').all();
   if (!roomColumns.some((column) => column.name === 'status')) db.exec("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'open'");
+  // Existing rows deliberately keep their previous behaviour and history.
+  if (!roomColumns.some(c => c.name === 'mode206')) db.exec("ALTER TABLE rooms ADD COLUMN mode206 TEXT");
+  if (!roomColumns.some(c => c.name === 'expires206')) db.exec("ALTER TABLE rooms ADD COLUMN expires206 INTEGER");
+  db.exec("CREATE INDEX IF NOT EXISTS room_expiry206 ON rooms(expires206) WHERE expires206 IS NOT NULL");
   if (!roomColumns.some((column) => column.name === 'closed_at')) db.exec('ALTER TABLE rooms ADD COLUMN closed_at TEXT');
   db.exec("UPDATE rooms SET status = 'open' WHERE status IS NULL OR status = ''");
 

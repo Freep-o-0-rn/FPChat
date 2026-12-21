@@ -80,9 +80,10 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.locator(main+' [data-open=profile]').click();
   await sender.locator('#fpNick131').waitFor();
   await b(sender,'Создать аккаунт');await fit(sender);
+  await b(sender,'Перенести данные');
   await sender.fill('#login','private_test200');await sender.fill('#name','Тестовый профиль');
   await sender.fill('#newPassword',pw);await sender.fill('#repeat',pw);
-  await b(sender,'Продолжить');
+  await b(sender,'Использовать резервный ключ');await b(sender,'Продолжить');
   const backup=await sender.locator('textarea').inputValue();
   await sender.locator('input[type=checkbox]').check();
   await b(sender,'Создать аккаунт');

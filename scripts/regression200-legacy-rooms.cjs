@@ -54,7 +54,7 @@ run(async({newClient,origin,errors,temp})=>{
     });
     await p.goto(origin+'/account?mode=devices');
     await click(p,'Создать аккаунт');
-    await p.locator('#keepLocal').waitFor();
+    await click(p,'Перенести данные');await p.locator('#keepLocal').waitFor();
     assert(await p.evaluate(()=>!localStorage.getItem(FPDomainMigrationContract195.JOURNAL)&&localStorage.getItem('fpchat:nick')!=='Interrupted'));
     assert.match(await p.innerText('#summary'),/переноса — 2/);
     assert.match(await p.innerText('#content'),/Только на этом устройстве — 2/);
@@ -62,7 +62,7 @@ run(async({newClient,origin,errors,temp})=>{
     assert.match(await p.innerText('details'),/Чат 2 · Доступ не подтверждён/);
     assert.match(await p.innerText('details'),/Неполные данные/);
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await click(p,'Назад');assert.deepEqual(await keep(p),before);
+    await click(p,'Назад');await click(p,'Отмена');assert.deepEqual(await keep(p),before);
     assert.equal(db.prepare('SELECT count(*) n FROM account_guests200').get().n,0);
     // Even with missing local proof the main identity cannot be claimed by ID.
     const code=await p.evaluate(r=>{
@@ -70,16 +70,15 @@ run(async({newClient,origin,errors,temp})=>{
       const code=info.recoveryCode;delete info.recoveryCode;localStorage.setItem(key,JSON.stringify(info));return code;
     },main);
     await click(p,'Создать аккаунт');
-    await p.fill('#roomCode','wrong');await click(p,'Продолжить');
+    await click(p,'Перенести данные');await p.fill('#roomCode','wrong');await click(p,'Продолжить');
     await p.locator('#status').filter({hasText:'Проверьте код'}).waitFor();
     await p.fill('#roomCode',code);await click(p,'Продолжить');
     await p.locator('#keepLocal').waitFor();
     console.log('PASS mixed guests preview, cancellation, missing recovery proof and wrong code');
     await p.fill('#login','mixed_200');await p.fill('#name','Профиль');
     await p.fill('#newPassword',pw);await p.fill('#repeat',pw);
-    await click(p,'Продолжить');
     assert(await p.locator('#keepLocal').isVisible());
-    await p.check('#keepLocal');await click(p,'Продолжить');
+    await click(p,'Использовать резервный ключ');await click(p,'Продолжить');
     const backup=await p.locator('textarea').inputValue();
     await p.check('input[type=checkbox]');await click(p,'Создать аккаунт');
     await p.waitForURL(origin+'/');await ready(p);

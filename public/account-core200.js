@@ -21,6 +21,12 @@
     if(!/^[a-zA-Z0-9_-]{43}$/.test(secret)||format(decode(secret))!==secret)fail('RECOVERY');
     return format(await crypto.subtle.digest('SHA-256',enc.encode('FPChat recovery 200/'+secret)));
   }
+  async function answerKey(answer,salt){
+    const text=answer.normalize('NFKC').trim().replace(/\s+/gu,' ');
+    const key=await crypto.subtle.importKey('raw',enc.encode(text),'PBKDF2',false,['deriveBits']);
+    return format(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode('FPChat/answer/206/'+salt),
+      iterations:600000,hash:'SHA-256'},key,256));
+  }
   const aes=raw=>crypto.subtle.importKey('raw',decode(raw),'AES-GCM',false,['encrypt','decrypt']);
   async function seal(raw,context,plain){
     const key=typeof raw==='string'?await aes(raw):raw,iv=random(12);
@@ -73,7 +79,7 @@
     const id=read(ID),allowed=new Set([id,...linked]),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
     const pending=json(PENDING,{}),names=json(NAMES,{}),mute=json(MUTE,{}),list=json(LIST,[]);
     if(!Array.isArray(list)||!pending||typeof pending!=='object'||Array.isArray(pending))fail('INVALID_PROFILE');
-    const local=new Set(),candidates=[],rooms=new Map();
+    const local=new Set(),privateRooms=new Set(),candidates=[],rooms=new Map();
     for(const key of Object.keys(localStorage)){
       if(!key.startsWith(ROOM))continue;
       let info;
@@ -89,6 +95,9 @@
         local.add(room);continue;
       }
       const entry=info||waiting;
+      if(info?.mode206==='private'||waiting?.mode206==='private'){
+        privateRooms.add(room);local.add(room);continue;
+      }
       if(!allowed.has(entry.deviceId)){
         local.add(room);
         const code=info?.recoveryCode||waiting?.recoveryCode;
@@ -106,7 +115,7 @@
     for(const [prefix,key] of [['favorite',FAVORITES],['contact',CONTACTS]]){
       for(const room of json(key,[]))if(data['room/'+room])data[prefix+'/'+room]=true;
     }
-    return {data,local,candidates};
+    return {data,local,candidates,privateRooms};
   }
   const capture=linked=>project(linked).data;
   async function roomProof(code,salt){
@@ -149,7 +158,7 @@
       }
     }
     const linked=[...new Set(rooms.map(r=>r.deviceId))];
-    const {data,local}=project(linked);
+    const {data,local,privateRooms}=project(linked);
     if(id!==data.id)fail('LEGACY_CHANGED');
     validate(data,id,linked);
     const names=json(NAMES,{}),unverified=new Set(first.candidates.map(x=>x.room));
@@ -157,7 +166,8 @@
       const known=typeof room==='string'&&roomPattern.test(room);
       const name=known&&typeof names[room]==='string'&&names[room].trim();
       return {title:name||(known?'Чат '+room.slice(-6):'Запись без номера'),
-        reason:unverified.has(room)?'Доступ не подтверждён':'Неполные данные'};
+        reason:privateRooms.has(room)
+          ?'Приватная комната без синхронизации':unverified.has(room)?'Доступ не подтверждён':'Неполные данные'};
     });
     return {data,proof,rooms,retained};
   }
@@ -170,7 +180,7 @@
       if(['id','nick','avatar'].includes(k))continue;
       if(!/^(room|name|mute|pending|listed|favorite|contact)\/[A-Z0-9]{16}$/i.test(k))fail('INVALID_PROFILE');
       if(k.startsWith('room/')||k.startsWith('pending/')){
-        if(!validRoom(v)||!allowed.has(v.deviceId)||(k.startsWith('pending/')&&v.roomId!==k.slice(8)))fail('INVALID_PROFILE');
+        if(!validRoom(v)||v.mode206==='private'||!allowed.has(v.deviceId)||(k.startsWith('pending/')&&v.roomId!==k.slice(8)))fail('INVALID_PROFILE');
       }else if(k.startsWith('name/')?typeof v!=='string':v!==true)fail('INVALID_PROFILE');
     }
   }
@@ -196,7 +206,10 @@
     for(const [k,v] of Object.entries(data)){
       const [type,room]=k.split('/');
       if(type==='room')entries.set(ROOM+room,JSON.stringify(v));
-      if(type==='listed')chats.push(existing.get(room)||{roomId:room,unread:0,lastActivity:0});
+      if(type==='listed'){
+        const info=data['room/'+room];
+        chats.push({unread:0,lastActivity:0,...existing.get(room),roomId:room,mode206:info?.mode206,expires206:info?.expires206});
+      }
       if(type==='name')names[room]=v;
       if(type==='mute')mute[room]=true;
       if(type==='pending')pending[room]=v;
@@ -221,7 +234,7 @@
     }
   }
   const vaultContext=id=>'FPChat/vault/200/'+id;
-  async function remember(result,raw,fresh){
+  async function remember(result,raw,fresh,cleanSnapshot=null){
     const data=await open(raw,vaultContext(result.principal),result.vault);
     validate(data,result.principal,result.linked);
     const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
@@ -229,6 +242,11 @@
     const d={key,wrapped,principal:result.principal,account:result.account,session:result.session,
       version:result.version,base:result.vault,login:result.login};
     await store('put',d);
+    if(cleanSnapshot){
+      try{C.installCleanAccount(localStorage,cleanSnapshot,result.account,result.principal,data.nick,data.avatar);}
+      catch(e){await store('clear').catch(()=>{});throw e;}
+      return;
+    }
     if(fresh)apply(data,{fresh:result.principal!==read(ID),linked:result.linked});
     localStorage.setItem(MARK,result.account);
     localStorage.setItem(NICK,data.nick);
@@ -311,20 +329,26 @@
   }
   let selected='all';
   function filterChats(){
-    if(!read(MARK))return null;
-    const groups={all:null,favorites:json(FAVORITES,[]),contacts:json(CONTACTS,[])};
+    const groups={all:null,direct:[],private:[],favorites:[],contacts:[]};
+    if(read(MARK)){groups.favorites=json(FAVORITES,[]);groups.contacts=json(CONTACTS,[]);}
+    for(const chat of state.chats){
+      const mode=chat.mode206;
+      if(mode==='private'||mode==='private-sync')groups.private.push(chat.roomId);
+      else groups.direct.push(chat.roomId);
+    }
+    if(!groups.private.length)groups.direct=[];
     if(selected!=='all'&&!groups[selected].length)selected='all';
     let bar=document.getElementById('accountFilters200');
-    if(!bar&&(groups.favorites.length||groups.contacts.length)){
+    if(!bar&&(groups.private.length||groups.favorites.length||groups.contacts.length)){
       bar=document.createElement('div');bar.id='accountFilters200';
-      for(const [id,label] of [['all','Все'],['favorites','Избранное'],['contacts','Контакты']]){
+      for(const [id,label] of [['all','Все'],['direct','Чаты'],['private','Комнаты'],['favorites','Избранное'],['contacts','Контакты']]){
         const b=document.createElement('button');b.type='button';b.dataset.group=id;b.textContent=label;
         b.onclick=()=>{selected=id;renderChats();};bar.append(b);
       }
       document.getElementById('emptyChats')?.before(bar);
     }
     if(bar){
-      bar.hidden=!groups.favorites.length&&!groups.contacts.length;
+      bar.hidden=!groups.private.length&&!groups.favorites.length&&!groups.contacts.length;
       for(const b of bar.children){
         const id=b.dataset.group;b.hidden=id!=='all'&&!groups[id].length;
         b.setAttribute('aria-pressed',String(id===selected));
@@ -344,5 +368,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    capture,prepareRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
+    answerKey,capture,prepareRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
 })();

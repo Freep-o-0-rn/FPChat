@@ -93,6 +93,23 @@ const MESSAGE_SELECT = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, 
 
 const q = {
   createRoom: db.prepare('INSERT INTO rooms (public_id, status) VALUES (?, \'open\')'),
+  setMode206: db.prepare('UPDATE rooms SET mode206=?, expires206=? WHERE id=?'),
+  expired206: db.prepare('SELECT id FROM rooms WHERE expires206<=?'),
+  // Resolve only the two principals and their legacy aliases, even on large databases.
+  direct206: db.prepare(`WITH endpoints(id) AS (VALUES(@a),(@b)), owners AS (
+      SELECT id,COALESCE((SELECT id FROM accounts200 WHERE principal=e.id),
+        (SELECT account FROM account_guests200 WHERE principal=e.id)) AS account FROM endpoints e
+    ), people AS (
+      SELECT id,id AS device FROM endpoints
+      UNION ALL SELECT o.id,a.principal FROM owners o JOIN accounts200 a ON a.id=o.account
+      UNION ALL SELECT o.id,g.principal FROM owners o JOIN account_guests200 g ON g.account=o.account
+    )
+    SELECT r.public_id FROM participants x JOIN participants y ON x.room_id=y.room_id
+    JOIN rooms r ON x.room_id=r.id
+    WHERE x.device_id IN (SELECT device FROM people WHERE id=@a)
+    AND y.device_id IN (SELECT device FROM people WHERE id=@b)
+    AND x.id<>y.id AND x.access_revoked=0 AND y.access_revoked=0 AND r.status='open'
+    AND r.mode206='direct' LIMIT 1`),
   findRoomByPublicId: db.prepare('SELECT * FROM rooms WHERE public_id = ?'),
   findRoomById: db.prepare('SELECT * FROM rooms WHERE id = ?'),
   closeRoom: db.prepare("UPDATE rooms SET status='closed', closed_at=COALESCE(closed_at, datetime('now')) WHERE id=?"),
@@ -113,7 +130,7 @@ const q = {
   findParticipant: db.prepare('SELECT * FROM participants WHERE room_id=? AND device_id=? AND access_revoked=0'),
   findParticipantAny: db.prepare('SELECT * FROM participants WHERE room_id=? AND device_id=?'),
   revokeParticipant: db.prepare(`UPDATE participants SET access_revoked=1, permanent_left_at=COALESCE(permanent_left_at, datetime('now')), online=0, updated_at=datetime('now') WHERE room_id=? AND device_id=? AND access_revoked=0`),
-  listParticipantRoomsByDevice: db.prepare(`SELECT p.room_id, p.device_id, p.display_name, p.online, p.last_seen_at, r.public_id AS room_public_id, r.status AS room_status, r.closed_at FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.device_id=? AND p.access_revoked=0`),
+  listParticipantRoomsByDevice: db.prepare(`SELECT p.room_id, p.device_id, p.display_name, p.online, p.last_seen_at, r.public_id AS room_public_id, r.status AS room_status, r.mode206, r.closed_at FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.device_id=? AND p.access_revoked=0`),
 
   listMessagesLatest: db.prepare(`${MESSAGE_SELECT} WHERE m.room_id=? ORDER BY m.id DESC LIMIT ?`),
   listMessagesBefore: db.prepare(`${MESSAGE_SELECT} WHERE m.room_id=? AND m.id<? ORDER BY m.id DESC LIMIT ?`),
@@ -176,6 +193,7 @@ const q = {
   deleteRoomById: db.prepare('DELETE FROM rooms WHERE id=?')
 };
 
+const localRooms206 = new Set(db.prepare("SELECT public_id FROM rooms WHERE mode206='private'").pluck().all());
 const fpHistoryRead179 = createHistoryRead179({
   db,
   listMessagesLatest: q.listMessagesLatest,
@@ -210,9 +228,10 @@ function getBaseUrl(req) {
 }
 function pushOff(res) { return res.status(503).json({ ok: false, error: 'push disabled on server' }); }
 function getRoomByInput(roomId) { return q.findRoomByPublicId.get(roomId) || q.findRoomById.get(Number(roomId)); }
-function isRoomOpen(room) { return Boolean(room && String(room.status || ROOM_OPEN).toLowerCase() === ROOM_OPEN); }
+function isRoomOpen(room) { return Boolean(room && (!room.expires206 || room.expires206>Date.now()) && String(room.status || ROOM_OPEN).toLowerCase() === ROOM_OPEN); }
 function roomStatePayload(room) {
   return {
+    ...(room?.mode206 ? {mode206:room.mode206,expires206:room.expires206} : {}),
     roomStatus: String(room?.status || ROOM_OPEN).toLowerCase(),
     closedAt: toIsoUtc(room?.closed_at)
   };
@@ -415,6 +434,10 @@ function safeUnlink(file) {
   try { fs.unlinkSync(path.join(UPLOAD_DIR, file)); } catch {}
 }
 function removeRoomRows(roomId) {
+  const deleted=q.findRoomById.get(roomId);
+  if(deleted?.mode206==='private')setImmediate(()=>{
+    if(!q.findRoomByPublicId.get(deleted.public_id))localRooms206.delete(deleted.public_id);
+  });
   const files = q.listMediaFilesByRoomId.all(roomId);
   fpMessageReactions188.deleteRoom(roomId);
   q.deleteMediaByRoomId.run(roomId);
@@ -468,7 +491,23 @@ function cleanupExpiredSoloRooms() {
 cleanupStalePendingMedia();
 setInterval(cleanupStalePendingMedia, 45 * 60 * 1000);
 
+// Same cascade as a permanent deletion, including files and pending jobs.
+function expirePrivateRooms206() {
+  for (const {id} of q.expired206.all(Date.now())) {
+    try { removeRoomCascade(id); }
+    catch (error) { console.error('Private room cleanup failed', error.code); }
+  }
+}
+expirePrivateRooms206();
+setInterval(expirePrivateRooms206, 10000).unref();
+
 app.post('/api/rooms', (req, res) => {
+  const {mode206=null, hours206=0}=req.body||{};
+  if (![null,'direct','private','private-sync'].includes(mode206) ||
+      ![0,1,24,168].includes(hours206) || (hours206 && !mode206?.startsWith('private'))) {
+    return res.status(400).json({ok:false,code:'INVALID_ROOM_MODE'});
+  }
+  const expires206=hours206 ? Date.now()+hours206*3600000 : null;
   const publicId = randomToken(16);
   const inviteCode = randomToken(24);
   const { displayName, deviceId, roomSecret, recoverySalt, recoveryVerifier, recoverySecretIv, recoverySecretCiphertext } = req.body || {};
@@ -480,17 +519,20 @@ app.post('/api/rooms', (req, res) => {
   db.transaction(() => {
     const roomResult = q.createRoom.run(publicId);
     roomId = Number(roomResult.lastInsertRowid);
+    if (mode206) q.setMode206.run(mode206,expires206,roomId);
     q.createRecovery.run(roomId, safeDeviceId, recoverySalt, recoveryVerifier, recoverySecretIv, recoverySecretCiphertext);
     q.upsertParticipant.run(roomId, safeName, safeDeviceId);
     q.createInvite.run(inviteCode, roomId, String(roomSecret));
   })();
+  if (mode206==='private') localRooms206.add(publicId);
   const invite = q.findInviteByCode.get(inviteCode);
   const participant = q.findParticipant.get(roomId, safeDeviceId);
   return res.json({
     ok: true,
     publicId,
+    ...(mode206 ? {mode206,expires206} : {}),
     inviteLink: `${domainMigration195?.config.to || getBaseUrl(req)}/i/${inviteCode}`,
-    inviteExpiresAt: toIsoUtc(invite.expires_at),
+    inviteExpiresAt: expires206 ? new Date(Math.min(expires206,Date.parse(toIsoUtc(invite.expires_at)))).toISOString() : toIsoUtc(invite.expires_at),
     participant: { id: participant.id, displayName: participant.display_name, deviceId: participant.device_id },
     roomStatus: ROOM_OPEN,
     closedAt: null
@@ -601,6 +643,10 @@ app.post('/api/invites/:inviteCode/join', async (req, res) => {
   const tx = db.transaction(() => {
     const latestRoom = q.findRoomById.get(room.id);
     if (!isRoomOpen(latestRoom)) return { ok: false, reason: 'closed' };
+    if (latestRoom.mode206==='direct') {
+      const creator=q.listParticipantsByRoom.all(room.id)[0]?.device_id;
+      if (!creator || q.direct206.get({a:creator,b:safeDeviceId})) return {ok:false,reason:'duplicate'};
+    }
     const consume = q.consumeInvite.run(safeDeviceId, invite.id);
     if (!consume.changes) return { ok: false, reason: 'used' };
     q.upsertParticipant.run(room.id, safeName, safeDeviceId);
@@ -614,6 +660,7 @@ app.post('/api/invites/:inviteCode/join', async (req, res) => {
   });
   const result = tx();
   if (!result.ok) {
+    if (result.reason === 'duplicate') return res.status(409).json({code:'DIRECT_EXISTS'});
     if (result.reason === 'closed') return res.status(410).json({ error: 'room closed', code: 'ROOM_CLOSED' });
     return res.status(410).json({ error: 'invite expired or used' });
   }
@@ -781,7 +828,13 @@ app.delete('/api/rooms/:publicId/draft', (req, res) => {
   return res.json({ ok: true });
 });
 
+// Account devices share a participant ID. Only the browser listing a local
+// room receives its live events. This filter does not grant membership.
+function receivesRoom206(ws,roomId) {
+  return !localRooms206.has(roomId) || ws.local206?.has(roomId);
+}
 function sendWsJson(ws, payload) {
+  if (payload?.roomId && !receivesRoom206(ws,payload.roomId)) return false;
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   try { ws.send(JSON.stringify(payload)); return true; } catch { return false; }
 }
@@ -878,9 +931,11 @@ function countOnlineRoomParticipants188(roomId) {
 }
 function syncDevicePresence(deviceId) {
   if (!deviceId) return;
-  const online = hasVisibleSocketForDevice(deviceId);
+  const visible = hasVisibleSocketForDevice(deviceId);
   const participantRooms = q.listParticipantRoomsByDevice.all(deviceId);
   for (const participant of participantRooms) {
+    const online=participant.mode206==='private'?
+      [...(socketsByDevice.get(deviceId)||[])].some(ws=>ws.visible&&ws.readyState===WebSocket.OPEN&&receivesRoom206(ws,participant.room_public_id)):visible;
     if (Boolean(participant.online) === online) continue;
     if (online) q.setParticipantOnline.run(participant.room_id, deviceId);
     else q.setParticipantOffline.run(participant.room_id, deviceId);
@@ -1148,7 +1203,7 @@ function broadcastRoomMessage(room, message, sourceDeviceId) {
     const sockets = socketsByDevice.get(participant.device_id);
     if (!sockets) continue;
     for (const client of sockets) {
-      if (client.readyState !== WebSocket.OPEN) continue;
+      if (client.readyState !== WebSocket.OPEN || !receivesRoom206(client,room.public_id)) continue;
       try {
         client.send(eventJson);
         if (participant.device_id !== sourceDeviceId) deliveredToRecipient = true;
@@ -1230,6 +1285,7 @@ wss.on('connection', (ws, req) => {
   ws.visible = false;
   ws.activeRoomId = null;
   ws.subscribedRooms = new Set();
+  ws.local206 = new Set();
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});
@@ -1252,6 +1308,11 @@ wss.on('connection', (ws, req) => {
     if (!payload || typeof payload !== 'object') return;
 
     if (payload.type === 'client:state') {
+      if (Array.isArray(payload.local206)) {
+        const previous=ws.local206;
+        ws.local206=new Set(payload.local206.filter(id=>localRooms206.has(id)));
+        for(const id of ws.local206)if(!previous.has(id))sendUnreadStateToDevice(id,ws.deviceId);
+      }
       ws.activeRoomId = typeof payload.activeRoomId === 'string' ? payload.activeRoomId.slice(0, 64) : null;
       ws.visible = payload.visible === true;
       syncDevicePresence(ws.deviceId);

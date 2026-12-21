@@ -35,6 +35,9 @@ function installAccounts({app,db,origin,sockets}){
     CREATE TABLE IF NOT EXISTS account_guests200(
       principal TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS account_guests_owner200 ON account_guests200(account);
+    CREATE TABLE IF NOT EXISTS account_questions206(
+      account TEXT PRIMARY KEY REFERENCES accounts200(id) ON DELETE CASCADE,
+      question TEXT NOT NULL, salt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS account_meta200(key TEXT PRIMARY KEY);
   `);
   // Freeze the legacy ownership evidence once. A later room/recovery update must
@@ -118,6 +121,8 @@ function installAccounts({app,db,origin,sockets}){
     if(req.path!==base+'register')notify(a,'Новый вход в FPChat · '+label+'. Проверьте список устройств в настройках аккаунта.');
     return {session:id,account:a.id,linked:linked(a.id),principal:a.principal,login:a.login,vault:a.vault,version:a.version};
   }
+  const question=sql('SELECT question,salt FROM account_questions206 WHERE account=?');
+  const freshProfiles=new Map();
   const limits=new Map(),pending=new Map(),challenges=new Map(),elevated=new Map();
   const privileged=new Set(['roles/read','roles/write','support/read','moderation/block','moderation/revoke','announcement','audit/check']);
   const unlocked=s=>elevated.get(s.id)?.until>now();
@@ -134,7 +139,7 @@ function installAccounts({app,db,origin,sockets}){
     check(++row.n<=max,'RATE_LIMIT',429);
   }
   function cleanup(){
-    for(const table of [limits,pending,challenges,elevated])for(const [key,row] of table)if(row.until<=now())table.delete(key);
+    for(const table of [limits,pending,challenges,elevated,freshProfiles])for(const [key,row] of table)if(row.until<=now())table.delete(key);
     for(const s of sql('SELECT id,account FROM sessions200 WHERE expires<=?').all(now()))revoke(s.account,s.id);
   }
   setInterval(cleanup,30000).unref();
@@ -220,24 +225,47 @@ function installAccounts({app,db,origin,sockets}){
     check(isId(b.principal)&&!principal.get(b.principal)&&owns(req,b.principal,b.proof),'GUEST_PROOF',403);
     return {rooms:guests.examine(b.principal,b.rooms,step==='verify')};
   });
+  // Allocate a new principal without overwriting the existing guest cookie. An
+  // unsuccessful registration must leave the old guest eligible to transfer.
+  post('fresh',req=>{
+    noSession(req);
+    limit('fresh:'+req.ip,15);
+    check(freshProfiles.size<10000,'RATE_LIMIT',429);
+    const principal=crypto.randomUUID(),ticket=token();
+    freshProfiles.set(principal,{proof:hash(ticket),until:now()+180000});
+    return {principal,ticket};
+  });
+  function registrationOwner(req,b){
+    if(!b.ticket)return owns(req,b.principal,b.proof);
+    const row=freshProfiles.get(b.principal);
+    return isToken(b.ticket)&&row?.until>now()&&same(row.proof,hash(b.ticket))&&
+      !b.proof&&Array.isArray(b.rooms)&&!b.rooms.length&&!principal.get(b.principal)&&
+      !legacy.get(b.principal)&&!sql('SELECT 1 FROM participants WHERE device_id=? UNION SELECT 1 FROM user_profiles WHERE device_id=?').get(b.principal,b.principal);
+  }
   post('register',async(req,res,b)=>{
     noSession(req);
     const id=b.principal,login=loginOf(b.login),name=nameOf(b.name);
     check(isId(id)&&name&&isToken(b.recovery)&&encrypted(b.wrapped,250)&&encrypted(b.vault));
     check(validatePublicUsername(login).ok,'USERNAME_INVALID');
-    check(owns(req,id,b.proof),'GUEST_PROOF',403);
+    check(registrationOwner(req,b),'GUEST_PROOF',403);
+    if(b.challenge!==undefined){
+      const c=b.challenge;
+      check(c&&typeof c.question==='string'&&c.question.trim().length>=3&&c.question.length<=100&&
+            !/[\x00-\x1f]/.test(c.question)&&isToken(c.salt)&&c.question!==b.password,'INVALID_QUESTION');
+    }
     const salt=token(),verifier=await derive(b.password,salt);
     noSession(req);
     const a=db.transaction(()=>{
       const prior=sql('SELECT role,username_normalized FROM user_profiles WHERE device_id=?').get(id);
       check(!prior||prior.role==='user'&&prior.username_normalized===login,'PROFILE_MISMATCH',409);
       check(!principal.get(id)&&!byLogin.get(login)&&!sql('SELECT 1 FROM user_profiles WHERE username_normalized=? AND device_id<>?').get(login,id),'USERNAME_TAKEN',409);
-      check(owns(req,id,b.proof),'GUEST_PROOF',403);
+      check(registrationOwner(req,b),'GUEST_PROOF',403);
       const extra=b.rooms===undefined?[]:b.rooms;
       const checked=guests.examine(id,extra,true);
       check(checked.length===extra.length,'LEGACY_CHANGED',409);
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
+      if(b.challenge)sql('INSERT INTO account_questions206 VALUES (?,?,?)').run(aid,b.challenge.question.trim(),b.challenge.salt);
       sql(`INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,login,login,name);
       sql(`INSERT INTO user_identities(device_id,display_name) VALUES(?,?)
@@ -250,13 +278,20 @@ function installAccounts({app,db,origin,sockets}){
       }
       return byId.get(aid);
     }).immediate();
+    freshProfiles.delete(id);
     for(const deviceId of [id,...linked(a.id)])closeSockets(deviceId);
-    setCookie(req,res,'guest','');
+    // A clean registration uses an unrelated new identity. Leave the old
+    // cookie intact until the browser has installed the replacement profile.
+    if(!b.ticket)setCookie(req,res,'guest','');
     return issue(req,res,a);
+  });
+  post('finish-clean',(req,res)=>{
+    authorized(req);
+    setCookie(req,res,'guest','');
   });
   post('me',req=>{
     const s=authorized(req),a=byId.get(s.account);
-    return {access:roles.get(s.account),linked:linked(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
+    return {hasQuestion:!!question.get(s.account),access:roles.get(s.account),linked:linked(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
       vault:req.body.version===a.version?undefined:a.vault,
       devices:sql('SELECT id,label,created,seen,expires FROM sessions200 WHERE account=? AND expires>? ORDER BY seen DESC').all(a.id,now()),
       passkeys:sql('SELECT id,created FROM credentials200 WHERE account=?').all(a.id)};
@@ -356,7 +391,7 @@ function installAccounts({app,db,origin,sockets}){
     check(pending.size<10000,'RATE_LIMIT',429);
     const id=token(),poll=token();
     pending.set(id,{method,poll:hash(poll),account:a?.id,verifier:a?.verifier,until:now()+180000});
-    return {id,poll};
+    return {id,poll,...(a?{challenge:question.get(a.id)}:{})};
   }
   function pair(b){
     const p=pending.get(b.id);
@@ -382,14 +417,25 @@ function installAccounts({app,db,origin,sockets}){
     const a=p.account&&byId.get(p.account);
     check(a&&a.verifier===p.verifier,'PAIR_EXPIRED',410);
     if(p.sealed)check(sql('SELECT 1 FROM sessions200 WHERE id=? AND account=? AND expires>?').get(p.issuer,a.id,now()),'PAIR_EXPIRED',410);
-    else check(isToken(b.recovery)&&same(hash(b.recovery),a.recovery),'RECOVERY',403);
+    else {
+      const counter='answer:'+a.id;
+      const attempts=limits.get(counter);
+      if(attempts?.until>now()&&attempts.n>=6)fail(429,'RATE_LIMIT');
+      if(!isToken(b.recovery)||!same(hash(b.recovery),a.recovery)){
+        if(question.get(a.id))limit(counter,6,180000);
+        fail(403,'RECOVERY');
+      }
+      limits.delete(counter);
+    }
     pending.delete(b.id);
     return {...issue(req,res,a),sealed:p.sealed,wrapped:p.sealed?undefined:a.wrapped};
   });
   post('reset',async(req,res,b)=>{
     noSession(req);
     const a=byLogin.get(loginOf(b.login));
-    check(a&&isToken(b.recovery)&&same(hash(b.recovery),a.recovery),'RECOVERY',403);
+    // A secret answer can only unlock a short-lived, authenticated login.
+    // Never use it as a password reset or an administrative override.
+    check(a&&!question.get(a.id)&&isToken(b.recovery)&&same(hash(b.recovery),a.recovery),'RECOVERY',403);
     check(!roles.until(a.id),'ACCOUNT_BLOCKED',403);
     const salt=token(),v=await derive(b.password,salt);
     check(byId.get(a.id).verifier===a.verifier,'RETRY',409);

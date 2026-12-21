@@ -162,3 +162,34 @@
 #accountFilters200:not([hidden]){display:flex;gap:4px;align-items:center;overflow:auto;padding:0 10px 8px;flex:none}
 #accountFilters200 button{font:inherit;font-size:13px;font-weight:600;border:0;background:transparent;border-radius:14px;color:inherit;padding:6px 10px;cursor:pointer}
 #accountFilters200 button[aria-pressed=true]{background:#1169bb;color:white}
+
+/* Build 200.6 — the existing Create view, shared by guests and accounts. */
+.panel.hybrid206{width:min(100%,460px);box-sizing:border-box;padding:20px;border-radius:21px;gap:14px;flex:none}
+.hybrid206 [hidden]{display:none!important}
+.hybrid206 header{display:flex;align-items:center;gap:10px}
+.hybrid206 header button{border:0;border-radius:50%;height:36px;width:36px;background:var(--accent-soft);color:var(--accent);font:29px/1 system-ui;cursor:pointer;padding:0 0 5px}
+.hybrid206 h2{font-size:21px;margin:0}
+.hybrid206 p,.hybrid206 small{color:var(--muted);line-height:1.45;margin:0}
+.hybrid206 p{font-size:14px}
+.hybrid206 small{display:block;font-size:13px}
+.hybrid206 label,.hybrid206 summary{font-size:14px;font-weight:600}
+.hybrid206 summary{color:var(--accent);cursor:pointer}
+.hybrid206 input,.hybrid206 select,.hybrid206 textarea{width:100%;box-sizing:border-box;min-width:0;font-size:16px;line-height:1.4}
+.hybrid206 select{border:1px solid #8391a94d;background:var(--composer-input-bg);color:var(--text);border-radius:12px;padding:11px;font-size:16px}
+.hybrid206 textarea{resize:vertical;font:14px/1.5 monospace;min-height:66px}
+.hybrid206 .btn{min-height:44px;white-space:normal;height:auto;font-size:15px}
+.modes206{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.modes206 button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:15px;background:var(--composer-input-bg);border:1.5px solid transparent;color:var(--text);padding:12px 6px;font:600 14px/1.25 system-ui;cursor:pointer}
+.modes206 button[aria-pressed=true]{border-color:var(--accent);color:var(--accent-strong);background:var(--accent-soft)}
+:root[data-theme=dark] .modes206 button[aria-pressed=true]{color:#78c6ff}
+.modes206 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#chatOptions206,#privateOptions206,#createOut{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.hybrid206 .sync206{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0}
+.hybrid206 .sync206 input{appearance:none;flex:0 0 42px;height:25px;min-height:0;width:42px;margin:0;padding:3px;border-radius:14px;background:#7d91a4;border:0;cursor:pointer}
+.hybrid206 .sync206 input::before{content:'';display:block;width:19px;height:19px;border-radius:50%;background:#fff}
+.hybrid206 .sync206 input:checked{background:var(--accent)}
+.hybrid206 .sync206 input:checked::before{transform:translateX(17px)}
+#accountFilters200 button{white-space:nowrap}
+.lock206{position:relative;display:inline-block;width:11px;height:9px;background:var(--accent);border-radius:2px;margin:6px 7px 0 1px}
+.lock206::before{content:'';position:absolute;left:1px;top:-6px;box-sizing:border-box;width:9px;height:8px;border:2px solid var(--accent);border-radius:5px 5px 0 0}
+@media(max-width:400px){.panel.hybrid206{padding:14px;gap:11px}.modes206 button{font-size:13px}}

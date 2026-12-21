@@ -191,6 +191,36 @@
     }
     return result;
   }
+  // Wider snapshot only for an explicitly new account. It must never become
+  // part of the portable backup format or be accepted through importProfile.
+  const accountKey=k=>typeof k==='string'&&k!==JOURNAL&&(k==='lastSelectedRoomId'||k.startsWith('fpchat:'));
+  function guestSnapshot(storage){
+    const result=new Map();
+    for(let i=0;i<storage.length;i++){
+      const k=storage.key(i);
+      if(accountKey(k))result.set(k,storage.getItem(k));
+    }
+    return result;
+  }
+  function checkGuest(storage,previous){
+    const current=guestSnapshot(storage);
+    if(current.size!==previous.size||[...previous].some(([k,v])=>current.get(k)!==v))fail('LEGACY_CHANGED');
+    if(storage.getItem(JOURNAL)!==null||current.has('fpchat:account200'))fail('UNFINISHED_IMPORT');
+  }
+  function installCleanAccount(storage,previous,account,id,nick,avatar){
+    checkGuest(storage,previous);
+    if(!deviceId(id)||!deviceId(account)||previous.get(IDENTITY)===id)fail('INVALID_DEVICE_ID');
+    const next=new Map([[IDENTITY,id],['fpchat:nick',nick],[ROOMS,'[]'],['fpchat:avatar200',avatar],['fpchat:account200',account]]);
+    for(const k of ['fpchat:theme','fpchat:map-theme','fpchat:pwa-installed','fpchat:app-build','fpchat:notification-prompted','fpchat:notif']){
+      if(previous.has(k))next.set(k,previous.get(k));
+    }
+    const changes=[];
+    for(const key of new Set([...previous.keys(),...next.keys()])){
+      const old=previous.get(key)??null,value=next.get(key)??null;
+      if(old!==value)changes.push({key,old,value});
+    }
+    return commit(storage,changes,()=>{for(const {key,value} of changes)if(storage.getItem(key)!==value)fail('IMPORT_WRITE_FAILED');});
+  }
   function replaceProfile(storage,bundle,previous) {
     return replaceSnapshot(storage,validate(bundle),previous,()=>{
       if(planImport(storage,bundle).length)fail('IMPORT_VERIFICATION_FAILED');
@@ -243,7 +273,7 @@
     const value = parse(raw);
     if (!record(value) || value.schema !== SCHEMA || !Array.isArray(value.changes) ||
       value.changes.length > MAX_ENTRIES*2+1 || value.changes.some(item => !record(item) ||
-      !(allowed(item.key)||item.key==='fpchat:profile-setup:v1') ||
+      !accountKey(item.key) ||
       !(item.old === null || typeof item.old === 'string') || !(item.value === null || typeof item.value === 'string'))) fail('INVALID_IMPORT_JOURNAL');
     return value;
   }
@@ -305,5 +335,5 @@
     }
     return [...pairs.values()];
   }
-  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,replaceProfile,replaceAccountPart,rollback,roomPairs});
+  return Object.freeze({SCHEMA,MAX_BYTES,MAX_ENTRIES,JOURNAL,allowed,validate,capture,planImport:(storage,bundle)=>planImport(storage,bundle),applyImport:(storage,bundle)=>applyImport(storage,bundle),importProfile,snapshot,guestSnapshot,checkGuest,installCleanAccount,replaceProfile,replaceAccountPart,rollback,roomPairs});
 });

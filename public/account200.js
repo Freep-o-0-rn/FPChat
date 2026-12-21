@@ -22,6 +22,9 @@
     PASSWORD_LENGTH:'Пароль должен содержать от 12 до 256 символов.',PASSWORD_MATCH:'Пароли не совпадают.',
     USERNAME_INVALID:'Используйте от 5 до 32 латинских букв, цифр или знак подчёркивания. Некоторые имена зарезервированы.',
     USERNAME_TAKEN:'Этот логин занят.',PROFILE_MISMATCH:'Для переноса используйте текущий @username.',
+    INVALID_QUESTION:'Задайте вопрос от 3 до 100 символов. Не пишите в нём пароль или ответ.',
+    INVALID_ANSWER:'Придумайте отдельную секретную фразу от 12 символов. Не используйте пароль или текст вопроса.',
+    ANSWER:'Ответ не подошёл. Проверьте фразу или подтвердите вход на другом устройстве.',
     GUEST_PROOF:'Не удалось подтвердить владение гостевым профилем. Откройте исходный браузер с кодами чатов. Профиль не изменён.',
     LEGACY_CHANGED:'Во время регистрации изменились данные чатов. Вернитесь к началу регистрации и проверьте список ещё раз.',
     CREDENTIALS:'Проверьте логин и пароль.',RECOVERY:'Проверьте логин и резервный ключ.',
@@ -54,7 +57,7 @@
   function screen(title,summary){
     stop();stop=()=>{};submit=null;
     $('title').textContent=title;$('summary').textContent=summary;
-    form.replaceChildren();foot.replaceChildren();notice('');
+    form.replaceChildren();form.classList.remove('registration206');foot.replaceChildren();notice('');
     const img=$('hero').querySelector('img');
     img.src=A.read(A.MARK)&&A.read(A.AVATAR)||'/icons/icon-192x192.png';
     window.scrollTo(0,0);
@@ -119,7 +122,7 @@
   }
   function guestDevices(){
     screen('Устройства','Сейчас вы используете гостевой профиль. Для синхронизации чатов на нескольких устройствах нужен аккаунт.');
-    if(guest.canEnroll)button('Создать аккаунт',register,'primary');
+    button('Создать аккаунт',register,'primary');
     button('Войти в аккаунт',login,guest.canEnroll?'':'primary');
     button('Войти по QR-коду',()=>pair());
     form.append(el('h2','Текущее устройство'));
@@ -132,17 +135,56 @@
   }
   function guestHome(){
     screen('Ваш FPChat','Создайте аккаунт для синхронизации чатов на разных устройствах.');
-    if(!guest.registered&&guest.canEnroll)button('Создать аккаунт',register,'primary');
-    else if(!guest.registered)note(messages.GUEST_PROOF);
+    if(!guest.registered)button('Создать аккаунт',register,'primary');
     button('Войти в аккаунт',login);
     button('Войти по QR-коду',()=>pair());
     button('Восстановить доступ',reset);
     link('Резервная копия профиля','/profile-transfer');
     if(!guest.registered)link('Продолжить как гость','/');
   }
-  async function register(manualCode=''){
-    if(!guest.canEnroll){guestHome();fail('GUEST_PROOF');}
-    const initial=C.snapshot(localStorage);
+  function guestSummary(){
+    const prefix='fpchat:room:';
+    const ids=new Set(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length)));
+    let contacts=0,other=!!(guest.room||guest.username||A.read(A.AVATAR)||!/^Гость-\d{5}$/.test(A.read(A.NICK)||''));
+    try{
+      for(const c of A.json('fpchat:active-chats',[]))ids.add(c.roomId);
+      contacts=new Set(A.json(A.CONTACTS,[])).size;
+      for(const k of [A.FAVORITES,'fpchat:chat-request-pending-rooms:v1','fpchat:room-names','fpchat:room-mute']){
+        if(Object.keys(A.json(k,{})).length)other=true;
+      }
+      if(Object.keys(localStorage).some(k=>/^fpchat:(draft|hidden-messages:|deleted-messages:|scroll190:)/.test(k)))other=true;
+    }catch{other=true;}
+    return {chats:ids.size,contacts,present:!!(ids.size||contacts||other)};
+  }
+  async function unused(){
+    try{
+      const res=await fetch('/api/profile/unused-guest',{method:'POST',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:A.read(A.ID),guest:A.read(A.NICK),registration:true})});
+      return res.ok&&(await res.json()).unused===true;
+    }catch{return false;}
+  }
+  async function register(){
+    const before=C.guestSnapshot(localStorage),summary=guestSummary();
+    if(!summary.present&&await unused()){
+      C.checkGuest(localStorage,before);
+      return registrationForm({clean:true,empty:true,before});
+    }
+    function choice(){
+      screen('Перенести данные гостевого профиля?',
+        'Чатов — '+summary.chats+' · Контактов — '+summary.contacts);
+      if(guest.canEnroll)button('Перенести данные',()=>transfer(before),'primary');
+      else note('Владение профилем не подтверждено. Для переноса откройте исходное устройство.');
+      button('Создать чистый аккаунт',()=>{
+        screen('Удалить гостевой профиль?','После создания аккаунта гостевой профиль и его данные на этом устройстве будут удалены навсегда. Сообщения у собеседников останутся.');
+        button('Удалить и продолжить',()=>registrationForm({clean:true,before}),'danger');
+        button('Отмена',choice);
+      });
+      backTo(backFromGuest,'Отмена');
+    }
+    choice();
+  }
+  async function transfer(before,manualCode=''){
+    C.checkGuest(localStorage,before);
     let plan;
     try{plan=await A.prepareRegistration(guest,manualCode);}
     catch(e){
@@ -150,13 +192,17 @@
       screen('Подтвердите гостевой профиль','Введите сохранённый код восстановления чата '+guest.room+'. Он нужен для подтверждения доступа. Никому не отправляйте этот код.');
       const code=field('Код восстановления чата','roomCode','password');
       code.required=true;
-      primary('Продолжить',()=>register(code.value.trim().toUpperCase()));
+      primary('Продолжить',()=>transfer(before,code.value.trim().toUpperCase()));
       if(manualCode)notice('Не удалось подтвердить доступ. Проверьте код чата.');
-      backTo(backFromGuest);return;
+      backTo(register);return;
     }
-    const {data,proof,rooms,retained}=plan,localCount=retained.length;
+    return registrationForm({before,plan});
+  }
+  function registrationForm({clean=false,empty=false,before,plan}){
+    C.checkGuest(localStorage,before);
+    const {data,proof,rooms,retained}=plan||{data:{nick:'',avatar:''},rooms:[],retained:[]},localCount=retained.length;
     const count=Object.keys(data).filter(k=>k.startsWith('listed/')).length;
-    screen('Создать аккаунт',count||localCount?'Чатов для переноса — '+count+'. Сообщения останутся на месте.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
+    screen('Создать аккаунт',clean&&!empty?'После регистрации гостевой профиль будет удалён с этого устройства.':count||localCount?'Чатов для переноса — '+count+'. Сообщения останутся на месте.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
     if(rooms.length)note('Привяжем подтверждённые старые чаты к аккаунту. Ваши права в них сохранятся.');
     if(localCount){
       const list=el('details');
@@ -164,48 +210,82 @@
       for(const item of retained)list.append(el('small',item.title+' · '+item.reason));
       form.append(list);
       note('Эти записи не попадут в аккаунт и будут удалены при выходе.');
-      const keep=el('input'),l=el('label','','check');
-      keep.type='checkbox';keep.id='keepLocal';keep.required=true;
-      l.append(keep,'Понимаю, что эти записи останутся только здесь');form.append(l);
+      list.id='keepLocal';
       try{C.capture(localStorage);link('Резервная копия профиля','/profile-transfer');}
       catch{note('Полную копию профиля сейчас сохранить нельзя. Не очищайте данные приложения.');}
     }
-    const login=loginField();login.value=guest.username;login.readOnly=!!guest.username;
-    const name=field('Отображаемое имя','name','text','nickname',/^Гость-/.test(data.nick)?'':data.nick);
+    form.classList.add('registration206');
+    const name=field('Имя','name','text','nickname',/^Гость-/.test(data.nick)?'':data.nick);
+    const login=loginField();
+    if(!clean){login.value=guest.username;login.readOnly=!!guest.username;}
     name.required=true;login.required=true;
-    const avatar=avatarField(),password=newPassword();
-    primary('Продолжить',async()=>{
+    const password=newPassword(),avatar=avatarField();
+    const optional=el('details');optional.append(el('summary','Добавить аватар'),avatar.parentNode);
+    form.append(optional);
+    const question=field('Контрольный вопрос','question');
+    question.maxLength=100;question.required=true;
+    const answer=field('Секретный ответ','answer','password','off');
+    answer.required=true;
+    const help=el('small','Запомните отдельную фразу от 12 символов. На новом устройстве понадобятся пароль и ответ. Ответ сам по себе не сбрасывает пароль.');
+    form.append(help);
+    const alternate=button('Использовать резервный ключ',()=>{
+      for(const input of [question,answer]){
+        input.disabled=!input.disabled;input.required=!input.disabled;input.parentNode.hidden=input.disabled;
+      }
+      help.hidden=answer.disabled;
+      alternate.textContent=answer.disabled?'Использовать контрольный вопрос':'Использовать резервный ключ';
+      action.textContent=answer.disabled?'Продолжить':'Создать аккаунт';
+    });
+    primary('Создать аккаунт',async()=>{
       const pass=password(),user=login.value.trim().replace(/^@/,'').toLowerCase();
       if(!/^[a-z0-9_]{5,32}$/.test(user))fail('USERNAME_INVALID');
       if(!name.value.trim())return name.focus();
+      const phrase=answer.value.normalize('NFKC').trim().replace(/\s+/gu,' ');
+      const prompt=question.value.trim();
+      const challenge=answer.disabled?undefined:{question:prompt,salt:A.secret()};
+      if(challenge){
+        if(phrase.length<12||phrase===pass.normalize('NFKC').trim())fail('INVALID_ANSWER');
+        if(prompt.length<3||prompt.includes(pass)||prompt.toLowerCase().includes(phrase.toLowerCase()))fail('INVALID_QUESTION');
+      }
       data.nick=name.value.trim();data.avatar=await photo(avatar.files[0]);
-      const raw=A.secret(),backup=A.secret();
-      const vault=await A.seal(raw,A.vaultContext(data.id),data);
-      if(vault.length>750000)fail('BIG');
+      const raw=A.secret(),backup=challenge?await A.answerKey(phrase,challenge.salt):A.secret();
       const wrapped=await A.seal(backup,'recovery/'+user,raw);
+      async function finish(){
+        C.checkGuest(localStorage,before);
+        if(empty&&!await unused())fail('LEGACY_CHANGED');
+        const fresh=clean?await A.api('fresh'):null;
+        if(fresh)data.id=fresh.principal;
+        const vault=await A.seal(raw,A.vaultContext(data.id),data);
+        if(vault.length>750000)fail('BIG');
+        const recovery=await A.proof(backup);
+        C.checkGuest(localStorage,before);
+        const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,proof,rooms,login:user,name:data.nick,password:pass,
+          challenge,recovery,vault,wrapped,label:label()});
+        try{
+          C.checkGuest(localStorage,before);
+          await A.remember(result,raw,false,clean?before:null);
+        }catch(e){await A.api('logout').catch(()=>{});throw e;}
+        if(clean){
+          await Promise.all([clearGuestCaches(),A.api('finish-clean').catch(()=>{})]);
+        }
+        location.replace('/');
+      }
+      if(challenge)return finish();
       screen('Сохраните резервный ключ','Он нужен при потере всех устройств. Сохраните его отдельно от пароля. Никому не отправляйте этот ключ.');
       const area=readOnly(backup);area.setAttribute('aria-label','Резервный ключ');
       button('Скопировать ключ',async()=>{await navigator.clipboard.writeText(backup);notice('Ключ скопирован',true);});
       const l=el('label','','check'),saved=el('input');saved.type='checkbox';saved.required=true;
       l.append(saved,'Я сохранил ключ в безопасном месте');form.append(l);
-      primary('Создать аккаунт',async()=>{
-        const recovery=await A.proof(backup),latest=C.snapshot(localStorage);
-        if(latest.size!==initial.size||[...latest].some(([key,v])=>initial.get(key)!==v))fail('LEGACY_CHANGED');
-        const result=await A.api('register',{principal:data.id,proof,rooms,login:user,name:data.nick,password:pass,
-          recovery,vault,wrapped,label:label()});
-        try{await A.remember(result,raw,false);}
-        catch(e){await A.api('logout').catch(()=>{});throw e;}
-        location.replace('/');
-      });
+      primary('Создать аккаунт',finish);
       backTo(register,'Изменить данные');
-    });backTo(backFromGuest);
+    });
+    const action=form.querySelector('[type=submit]');
+    alternate.classList.add('alternate206');
+    backTo(empty?backFromGuest:register);
   }
   function ensureEmpty(){
-    const id=A.read(A.ID),d=A.json('fpchat:active-chats',[]);
     if(A.read(A.MARK)||guest?.registered)return;
-    if(d.length||Object.keys(localStorage).some(k=>k.startsWith('fpchat:room:'))||
-       Object.keys(A.json('fpchat:chat-request-pending-rooms:v1',{})).length||
-       guest?.username||id&&!/^Гость-\d{5}$/.test(A.read(A.NICK)||''))fail('CONFLICT');
+    if(guestSummary().present)fail('CONFLICT');
   }
   async function accept(result,raw){
     try{
@@ -222,7 +302,7 @@
     return A.api('passkey/verify',{id:opts.id,response});
   }
   function login(){
-    screen('Войти в FPChat','На новом устройстве понадобится подтверждение с другого устройства или резервный ключ.');
+    screen('Войти в FPChat','Подтвердите вход с другого устройства или используйте способ, выбранный при регистрации.');
     const name=loginField(),pass=passwordField();
     if(!window.PublicKeyCredential)note('Ключи доступа требуют поддержки WebAuthn. Можно войти по паролю или QR-коду.');
     name.required=true;pass.required=true;
@@ -241,7 +321,7 @@
     },'danger',foot);
   }
   function reset(){
-    screen('Восстановить доступ','Понадобится резервный ключ аккаунта. Все сеансы завершатся. Ключи доступа сохранятся только у сотрудников.');
+    screen('Восстановить доступ','Только для аккаунтов с резервным ключом. Ответ на контрольный вопрос не сбрасывает пароль. Все сеансы завершатся. Ключи доступа сохранятся только у сотрудников.');
     const name=loginField(),backup=field('Резервный ключ','recovery','password'),password=newPassword();
     primary('Восстановить аккаунт',async()=>{
       ensureEmpty();
@@ -261,10 +341,11 @@
     form.append(image);
     const details=el('details');details.append(el('summary','Показать код для ручного ввода'));
     const area=readOnly(code);details.append(area);form.append(details);
-    let active=true,timer,checking=false;
+    let active=true,timer,checking=false,queuedKey;
     stop=()=>{active=false;clearTimeout(timer);};
     async function claim(key){
-      if(!active||checking)return;
+      if(!active)return;
+      if(checking){if(key)queuedKey=key;return;}
       checking=true;clearTimeout(timer);
       try{
         const reply=await A.api('claim',{id,poll,label:label(),recovery:key?await A.proof(key):undefined});
@@ -274,10 +355,26 @@
         const raw=reply.sealed?await A.open(transport,'pair/'+id,reply.sealed):
           await A.open(key,'recovery/'+reply.login,reply.wrapped);
         await accept(reply,raw);
-      }catch(e){if(e.message==='PAIR_EXPIRED')active=false;error(e);}
-      finally{checking=false;if(active)timer=setTimeout(()=>claim(),2000);}
+      }catch(e){
+        if(e.message==='PAIR_EXPIRED')active=false;
+        if(ticket?.challenge&&e.message==='RECOVERY')notice(messages.ANSWER);
+        else error(e);
+      }finally{
+        checking=false;
+        if(active&&queuedKey){
+          const next=queuedKey;queuedKey=null;await claim(next);
+        }else if(active)timer=setTimeout(()=>claim(),2000);
+      }
     }
-    if(ticket){
+    if(ticket?.challenge){
+      const {question,salt}=ticket.challenge;
+      const answer=field(question,'answer','password','off');
+      answer.required=true;
+      primary('Открыть чаты',async()=>{
+        await claim(await A.answerKey(answer.value,salt));
+      });
+      form.prepend(answer.parentNode,form.querySelector('[type=submit]'));
+    }else if(ticket){
       const backup=field('Или введите резервный ключ','recovery','password');backup.required=true;
       primary('Открыть чаты',()=>claim(backup.value.trim()));
     }
@@ -430,7 +527,7 @@
   }
   async function security(){
     const info=await A.sync();
-    screen('Безопасность','Ключ доступа позволяет подтвердить вход через устройство. Для переноса истории нужен резервный ключ или доверенное устройство.');
+    screen('Безопасность',info.hasQuestion?'Для входа без подключённого устройства нужен секретный ответ. Ответ не заменяет пароль.':'Для переноса истории нужен резервный ключ или доверенное устройство.');
     const pass=passwordField();
     for(const key of info.passkeys){
       const r=row('Ключ доступа',stamp(key.created));
@@ -452,7 +549,7 @@
     });backTo(fromProfile?returnToProfile:home);
   }
   async function logout(){
-    if(!confirm('Выйти из аккаунта и удалить локальную копию профиля? Для нового входа понадобится резервный ключ или другое подключённое устройство.'))return;
+    if(!confirm('Выйти из аккаунта и удалить локальную копию профиля? Убедитесь, что сможете подтвердить новый вход.'))return;
     const info=await A.sync();
     if(info.localCount&&!confirm('Только здесь сохранено записей — '+info.localCount+'. После выхода они будут удалены. Резервный ключ аккаунта их не восстановит. Удалить и выйти?'))return;
     await A.api('logout');
@@ -461,13 +558,16 @@
   async function clearLocal(){
     await A.store('clear');
     for(const k of Object.keys(localStorage))if(k.startsWith('fpchat:')||k==='lastSelectedRoomId')localStorage.removeItem(k);
+    await clearGuestCaches();
+    location.replace('/account?mode=login');
+  }
+  async function clearGuestCaches(){
     try{
       const reg=await navigator.serviceWorker?.getRegistration('/');
       await (await reg?.pushManager?.getSubscription())?.unsubscribe();
       for(const n of await reg?.getNotifications()||[])n.close();
       for(const k of await caches.keys())if(k.startsWith('fpchat-media-'))await caches.delete(k);
     }catch{}
-    location.replace('/account?mode=login');
   }
   function avatarSettings(){
     const done=fromProfile?returnToProfile:home;
@@ -507,7 +607,7 @@
     button('Выйти на этом устройстве',logout,'danger',foot);
   }
   function detach(){
-    screen('Подтвердите вход заново','На этом устройстве остался сеанс без доступного локального ключа. Для входа потребуется резервный ключ или другое доверенное устройство.');
+    screen('Подтвердите вход заново','На этом устройстве остался сеанс без локального ключа. Завершите его и подтвердите новый вход.');
     button('Завершить этот сеанс',async()=>{
       await A.api('logout');location.reload();
     });
@@ -539,7 +639,7 @@
     catch(e){if(e.message==='ALREADY_SIGNED_IN')return detach();throw e;}
     if(guest.registered||mode==='login')login();
     else if(mode==='devices')guestDevices();
-    else if(mode==='register'&&guest.canEnroll)await register();
+    else if(mode==='register')await register();
     else guestHome();
   }
   window.addEventListener('pagehide',()=>stop());

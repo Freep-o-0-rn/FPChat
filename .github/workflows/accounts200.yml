@@ -1,7 +1,7 @@
 name: FPChat 200 accounts
 on:
   push:
-    branches: ['feature/accounts-200']
+    branches: ['feature/accounts-200', 'feature/hybrid-200.6']
   workflow_dispatch:
 permissions:
   contents: read

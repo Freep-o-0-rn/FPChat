@@ -66,12 +66,12 @@
     const recovery = await buildRecoveryPayload(recoveryCode, secret);
     const response = await baseFetch('/api/rooms', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: nick(), deviceId: senderDeviceId, roomSecret: secret, recoverySalt: recovery.recoverySalt, recoveryVerifier: recovery.recoveryVerifier, recoverySecretIv: recovery.recoverySecretIv, recoverySecretCiphertext: recovery.recoverySecretCiphertext })
+      body: JSON.stringify({ mode206:'direct', displayName: nick(), deviceId: senderDeviceId, roomSecret: secret, recoverySalt: recovery.recoverySalt, recoveryVerifier: recovery.recoveryVerifier, recoverySecretIv: recovery.recoverySecretIv, recoverySecretCiphertext: recovery.recoverySecretCiphertext })
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok || !data.publicId || !data.inviteLink) throw new Error('hidden room create failed');
     const code = inviteCode(data.inviteLink);
-    const room = { roomId: data.publicId, deviceId: senderDeviceId, secret, recoveryCode, inviteCode: code, inviteLink: data.inviteLink, inviteExpiresAt: data.inviteExpiresAt || null, createdAt: new Date().toISOString() };
+    const room = { mode206:'direct', roomId: data.publicId, deviceId: senderDeviceId, secret, recoveryCode, inviteCode: code, inviteLink: data.inviteLink, inviteExpiresAt: data.inviteExpiresAt || null, createdAt: new Date().toISOString() };
     if (!code || !put(room.roomId, room)) {
       await deleteRoom(room);
       throw new Error('pending room storage failed');
@@ -125,12 +125,12 @@
     const pending = get(roomId);
     if (!pending?.secret || !pending?.deviceId || !pending?.recoveryCode || typeof upsertChat !== 'function') return false;
     try {
-      STORAGE.set(STORAGE.roomState(roomId), { secret: pending.secret, deviceId: pending.deviceId, recoveryCode: pending.recoveryCode, inviteLink: pending.inviteLink || null, inviteExpiresAt: pending.inviteExpiresAt || request.expiresAt || null });
+      STORAGE.set(STORAGE.roomState(roomId), { mode206:pending.mode206, secret: pending.secret, deviceId: pending.deviceId, recoveryCode: pending.recoveryCode, inviteLink: pending.inviteLink || null, inviteExpiresAt: pending.inviteExpiresAt || request.expiresAt || null });
       upsertChat(roomId, {});
       if (state?.notif?.enabled && typeof syncRoomPushSubscription === 'function') syncRoomPushSubscription(roomId).catch(() => {});
       const code = pending.recoveryCode;
       remove(roomId);
-      if (code && typeof showRecoveryCodeModal === 'function') setTimeout(() => { try { showRecoveryCodeModal(code); } catch {} }, 0);
+      if (code && !pending.mode206 && typeof showRecoveryCodeModal === 'function') setTimeout(() => { try { showRecoveryCodeModal(code); } catch {} }, 0);
       return true;
     } catch { return false; }
   }

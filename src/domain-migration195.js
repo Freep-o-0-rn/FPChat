@@ -228,15 +228,15 @@ function installGuestCheck(app,db){
       query??=db.prepare(`SELECT
         EXISTS(SELECT 1 FROM user_profiles WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM user_identities WHERE device_id=@id
-          AND (display_name<>@guest OR created_at<>updated_at)) OR
+          AND (display_name<>@guest OR (@registration=0 AND created_at<>updated_at))) OR
         EXISTS(SELECT 1 FROM user_privacy_settings WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM participants WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM recovery WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM drafts WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM chat_view_state WHERE device_id=@id) OR
         EXISTS(SELECT 1 FROM push_subscriptions WHERE device_id=@id) OR
-        EXISTS(SELECT 1 FROM device_push_subscriptions WHERE device_id=@id) OR
-        EXISTS(SELECT 1 FROM push_retired_origins195 WHERE device_id=@id) OR
+        (@registration=0 AND (EXISTS(SELECT 1 FROM device_push_subscriptions WHERE device_id=@id) OR
+          EXISTS(SELECT 1 FROM push_retired_origins195 WHERE device_id=@id))) OR
         EXISTS(SELECT 1 FROM chat_requests WHERE sender_device_id=@id OR target_device_id=@id) OR
         EXISTS(SELECT 1 FROM chat_request_blocks WHERE blocker_device_id=@id OR blocked_device_id=@id) OR
         EXISTS(SELECT 1 FROM chat_request_pair_resets WHERE sender_device_id=@id OR target_device_id=@id) OR
@@ -245,7 +245,7 @@ function installGuestCheck(app,db){
       // An initial visit to Profile in 195.5 synced even the generated name.
       const guest=typeof req.body.guest==='string' && /^Гость-[0-9]{5}$/.test(req.body.guest)
         ?req.body.guest:'';
-      return res.json({unused:query.get({id,guest}).used===0});
+      return res.json({unused:query.get({id,guest,registration:req.body.registration===true?1:0}).used===0});
     }catch{return res.status(503).json({error:'GUEST_CHECK_FAILED'});}
   });
 }

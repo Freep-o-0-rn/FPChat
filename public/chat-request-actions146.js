@@ -210,7 +210,7 @@
       body: JSON.stringify({
         displayName,
         deviceId,
-        roomSecret: secret,
+        mode206:'direct', roomSecret: secret,
         recoverySalt: recoveryPayload.recoverySalt,
         recoveryVerifier: recoveryPayload.recoveryVerifier,
         recoverySecretIv: recoveryPayload.recoverySecretIv,
@@ -255,7 +255,7 @@
         STORAGE.set(STORAGE.roomState(room.publicId), {
           secret,
           deviceId,
-          recoveryCode,
+          mode206:'direct', recoveryCode,
           inviteLink: room.inviteLink,
           inviteExpiresAt: room.inviteExpiresAt
         });

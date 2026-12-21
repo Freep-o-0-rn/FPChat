@@ -54,9 +54,11 @@ function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCa
   });
 
   function findExistingListedChat(senderId, targetId, listedRoomIds) {
+    const direct = roomQ.direct206?.get({a:senderId,b:targetId});
+    if (direct) return direct.public_id;
     for (const publicId of cleanRoomList(listedRoomIds)) {
       const room = roomQ.findRoomByPublicId.get(publicId);
-      if (!room || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) continue;
+      if (!room || room.mode206?.startsWith('private') || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) continue;
       if (!roomQ.findParticipant.get(room.id, senderId)) continue;
       if (!roomQ.findParticipant.get(room.id, targetId)) continue;
       return room.public_id;
@@ -106,7 +108,7 @@ function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCa
 
   function validateSenderRoom(senderId, publicId, inviteCode) {
     const room = roomQ.findRoomByPublicId.get(publicId);
-    if (!room || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) return { ok: false, code: 'CHAT_REQUEST_ROOM_INVALID' };
+    if (!room || room.mode206?.startsWith('private') || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) return { ok: false, code: 'CHAT_REQUEST_ROOM_INVALID' };
     if (!roomQ.findParticipant.get(room.id, senderId)) return { ok: false, code: 'CHAT_REQUEST_ROOM_OWNER_MISMATCH' };
     const participants = roomQ.listParticipantsByRoom.all(room.id);
     if (participants.length !== 1 || participants[0].device_id !== senderId) return { ok: false, code: 'CHAT_REQUEST_ROOM_NOT_FRESH' };

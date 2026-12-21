@@ -58,6 +58,12 @@ function open(room){
  close();const view=captureRoomView170(),root=el('section','fp-room-media191');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Информация о чате');
  const head=el('header','fp-media191-head'),back=button('‹ Назад',close),title=el('strong','',state.roomNames[room]||'Комната '+shortId(room));head.append(back,title);
  const info=el('div','fp-media191-summary');info.append(el('div','fp-media191-avatar',title.textContent.slice(0,1)),el('h2','',title.textContent),el('small','',document.getElementById('presenceLine')?.textContent||''));
+ const policy=state.chats.find(c=>c.roomId===room);
+ if(policy?.mode206?.startsWith('private')){
+   const sync=policy.mode206==='private'?'Без синхронизации':'С синхронизацией';
+   const until=policy.expires206?' · Удаление '+new Date(policy.expires206).toLocaleString('ru-RU'):'';
+   info.append(el('small','','Приватная комната · '+sync+until));
+ }
  const tabs=el('nav','fp-media191-tabs'),content=el('div','fp-media191-content'),footer=el('footer','fp-media191-footer'),label=el('span','','Страница 1');
  const a={room,view,root,content,kind:'media',cursor:null,next:null,stack:[],urls:new Set(),controller:new AbortController(),trigger:document.getElementById('roomInfo191'),pageLabel:label,release:null};
  a.prev=button('‹ Новее',()=>{if(a.stack.length)void load(a,a.stack.pop());});
