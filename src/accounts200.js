@@ -60,16 +60,7 @@ function installAccounts({app,db,origin,sockets}){
   const session=sql(`SELECT s.id,s.account,s.seen,s.expires,a.principal,a.login FROM sessions200 s
     JOIN accounts200 a ON a.id=s.account WHERE s.token_hash=? AND s.expires>?`);
   const now=()=>Date.now();
-  function site(req){
-    const host=req.headers.host||'';
-    if(/^((localhost|127\.0\.0\.1|\[::1\])(:\d+)?)$/.test(host))return 'http://'+host;
-    try{const u=new URL(origin);if(u.protocol==='https:'&&host===u.host)return u.origin;}catch{}
-    return '';
-  }
-  function sameSite(req){
-    const base=site(req);
-    return Boolean(base&&req.headers.origin===base&&(!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin'));
-  }
+  const {site,problem,sameSite}=require('./account-origin200').accountSites(origin);
   function cookieName(req,kind){return (site(req).startsWith('https:')?'__Host-':'')+'fp200_'+kind;}
   function cookie(req,kind){
     const prefix=cookieName(req,kind)+'=';
@@ -150,7 +141,8 @@ function installAccounts({app,db,origin,sockets}){
     app.post(base+path,async(req,res)=>{
       res.set('Cache-Control','private, no-store');
       try{
-        check(sameSite(req),'ACCOUNT_ORIGIN',403);
+        const reason=problem(req);
+        if(reason)return res.status(403).json({ok:false,code:'ACCOUNT_ORIGIN',reason});
         check(req.is('application/json')&&req.body&&typeof req.body==='object','JSON_REQUIRED');
         if(!['me','vault','claim','guest'].includes(path))limit('ip:'+req.ip,100);
         req.auditActor=current(req)?.account;

@@ -2,6 +2,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const express=require('express');
+const http=require('node:http');
+const {accountOrigin,accountSites}=require('../src/account-origin200');
 const {createDb}=require('../src/db');
 const {installAccounts}=require('../src/accounts200');
 const {installAudit}=require('../src/account-audit200');
@@ -11,6 +13,54 @@ process.env.FPCHAT_AUDIT_KEY_FILE=path.join(temp,'private','audit.key');
 const file=path.join(temp,'account.sqlite');
 const token=()=>crypto.randomBytes(32).toString('base64url');
 const encrypted=()=>token().slice(0,16)+'.'+token();
+const primary='https://fpchat.ru',old='https://chat.freep0rndeveloper.website';
+const config={PUBLIC_BASE_URL:old+'/'};
+async function verifyOrigin(port){
+  assert.equal(accountOrigin(config),primary);
+  assert.equal(accountOrigin({PUBLIC_BASE_URL:'https://example.org/'}),'https://example.org');
+  const move={from:'https://old.example.org',to:'https://next.example.org'};
+  assert.equal(accountOrigin({PUBLIC_BASE_URL:move.from},move),move.to);
+  assert.equal(accountOrigin({...config,FPCHAT_ACCOUNT_ORIGIN:'https://other.example.org'},move),'https://other.example.org');
+  const proxy={host:'127.0.0.1:3010','x-forwarded-host':'fpchat.ru','x-forwarded-proto':'https'};
+  const req={headers:{...proxy,origin:primary},socket:{remoteAddress:'192.0.2.45'}};
+  assert.equal(accountSites(primary).sameSite(req),false);
+  assert.equal(accountSites('http://fpchat.ru').problem({headers:{host:'fpchat.ru',origin:primary}}),'CONFIG');
+  const custom=accountSites('https://accounts.example.org:7443/');
+  assert(custom.sameSite({headers:{host:'accounts.example.org:7443',origin:'https://accounts.example.org:7443'}}));
+  assert(!custom.sameSite({headers:{host:'accounts.example.org',origin:'https://accounts.example.org:7443'}}));
+  // Only connect to our temporary local listener. Host simulates the HTTPS proxy.
+  async function send(headers,route='guest'){
+    return new Promise((resolve,reject)=>{
+      const r=http.request({hostname:'127.0.0.1',port,path:'/api/accounts200/'+route,method:'POST',
+        headers:{host:'fpchat.ru',origin:primary,'content-type':'application/json','sec-fetch-site':'same-origin',...headers}},
+      res=>{
+        let data='';res.on('data',c=>data+=c);
+        res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(data),cookie:res.headers['set-cookie']?.[0]}));
+      });
+      r.on('error',reject);
+      r.end(JSON.stringify({principal:crypto.randomUUID(),action:'login',login:'fixture200'}));
+    });
+  }
+  for(const headers of [{},{host:'FPCHAT.RU:443'},proxy]){
+    const response=await send(headers);
+    assert.equal(response.status,200);
+    assert.match(response.cookie,/^__Host-fp200_guest=/);
+    assert.match(response.cookie,/; Secure/);assert.match(response.cookie,/; HttpOnly/);
+  }
+  const challenge=await send(proxy,'passkey/options');
+  assert.equal(challenge.body.options.rpId,'fpchat.ru');
+  for(const [headers,reason] of [
+    [{host:new URL(old).host,origin:old},'HOST'],[{origin:old},'MISMATCH'],[{origin:'null'},'MISSING'],
+    [{'sec-fetch-site':'cross-site'},'FETCH_SITE'],[{...proxy,host:'other.example.org'},'HOST'],
+    [{...proxy,'x-forwarded-host':'wrong.example.org'},'PROXY'],[{...proxy,'x-forwarded-proto':'http'},'PROXY'],
+    [{...proxy,'x-forwarded-host':'fpchat.ru, other.example.org'},'PROXY']
+  ]){
+    const denied=await send(headers);
+    assert.equal(denied.status,403);assert(!denied.cookie);
+    assert.deepEqual(denied.body,{ok:false,code:'ACCOUNT_ORIGIN',reason});
+  }
+  console.log('PASS migrated HTTPS host, local proxy, secure cookie, WebAuthn RP ID and rejection diagnostics');
+}
 async function test(){
   const db=createDb(file);
   require('../src/notification-service181').ensureNotificationSchema181(db);
@@ -21,7 +71,7 @@ async function test(){
   db.prepare("INSERT INTO recovery(room_id,device_id,recovery_salt,recovery_verifier) VALUES(1,?,'salt',?)").run(principal,proof);
   const app=express();
   app.use(express.json());
-  installAccounts({app,db,origin:'https://fpchat.ru',sockets:new Map()});
+  installAccounts({app,db,origin:accountOrigin(config),sockets:new Map()});
   const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
   const origin='http://127.0.0.1:'+server.address().port;
   async function request(route,body,cookie='',site=origin){
@@ -30,6 +80,7 @@ async function test(){
     return {status:r.status,body:await r.json(),cookie:r.headers.getSetCookie().find(c=>c.startsWith('fp200_session='))};
   }
   try{
+    await verifyOrigin(server.address().port);
     assert.equal((await request('guest',{principal},'','https://example.org')).status,403);
     const guest=await request('guest',{principal});
     assert.equal(guest.body.room,room);

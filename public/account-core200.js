@@ -35,9 +35,10 @@
     }catch{fail('DECRYPT');}
   }
   async function api(path,body={}){
-    const res=await fetch('/api/accounts200/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',
+    const res=await fetch('/api/accounts200/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',referrerPolicy:'strict-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
     const data=await res.json().catch(()=>null);
+    if(data?.code==='ACCOUNT_ORIGIN'&&data.reason)fail('ACCOUNT_ORIGIN_'+data.reason);
     if(!res.ok||!data?.ok)fail(data?.code||'NETWORK');
     return data;
   }

@@ -157,7 +157,7 @@
     }
     if(!badge){
       if(!document.querySelector('link[data-fp-migration195]')){
-        const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=200.0';css.dataset.fpMigration195='1';document.head.append(css);
+        const css=document.createElement('link');css.rel='stylesheet';css.href='/domain-migration195.css?v=200.1';css.dataset.fpMigration195='1';document.head.append(css);
       }
       badge=document.createElement('button');badge.type='button';badge.className='fp-migrate-banner195';
       badge.textContent='FPChat переезжает — перейти';badge.addEventListener('click',open);
