@@ -152,7 +152,10 @@
 
     function updateHero() {
       const nick = currentNick() || 'Профиль';
-      avatar.textContent = initials(nick);
+      const photo=localStorage.getItem('fpchat:avatar200');
+      if(photo&&photo.startsWith('data:image/jpeg;base64,')){
+        const img=document.createElement('img');img.src=photo;img.alt='';img.width=img.height=52;img.style.borderRadius='50%';avatar.replaceChildren(img);
+      }else avatar.textContent = initials(nick);
       heroName.textContent = nick;
       heroHandle.textContent = currentUsername ? `@${currentUsername}` : 'Username не установлен';
       hero.dataset.role = currentRole;
@@ -166,6 +169,9 @@
 
     function renderActions() {
       const service = currentRole === 'service';
+      if(localStorage.getItem('fpchat:account200')){
+        input.readOnly=true;save.hidden=remove.hidden=true;setStatus('Логин закреплён за аккаунтом.');updateHero();return;
+      }
       input.readOnly = service;
       save.hidden = true;
       remove.hidden = service || !currentUsername;

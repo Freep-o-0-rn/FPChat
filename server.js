@@ -53,7 +53,18 @@ const app = express();
 const { configuration: domainMigrationConfig195, installDomainMigration195, installGuestCheck } = require('./src/domain-migration195');
 const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
 const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
+const socketsByDevice = new Map();
+app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
+const accounts200 = require('./src/accounts200').installAccounts({
+  app,db,sockets:socketsByDevice,origin:process.env.FPCHAT_ACCOUNT_ORIGIN||PUBLIC_BASE_URL||'https://fpchat.ru'
+});
+app.use('/api',accounts200.guard);
+for (const [name,file] of Object.entries({
+  'webauthn.js':'@simplewebauthn/browser/dist/bundle/index.umd.min.js',
+  'qrcode.js':'qrcode-generator/dist/qrcode.js',
+  'jsqr.js':'jsqr/dist/jsQR.js'
+}))app.get('/account-assets/'+name,(req,res)=>res.sendFile(path.join(__dirname,'node_modules',file)));
 app.use('/api/push',pushOrigin195.middleware);
 // Empty guest verification is shared with encrypted file recovery when no
 // migration campaign is active. No guest storage, access grants or server writes.
@@ -64,9 +75,13 @@ app.get(['/profile-transfer','/profile-backup195.html'],(req,res)=>{
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
   res.sendFile(path.join(__dirname,'public','profile-backup195.html'),{cacheControl:false});
 });
+app.get(['/account','/account200.html'], (req,res)=>{
+  res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"});
+  res.sendFile(path.join(__dirname,'public','account200.html'),{cacheControl:false});
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
-const socketsByDevice = new Map();
 const HISTORY_PAGE_SIZE = 100;
 const WS_MAX_PAYLOAD = 256 * 1024;
 const WS_HEARTBEAT_INTERVAL_MS = 30 * 1000;
@@ -934,7 +949,7 @@ const fpEncryptedImageUpload179 = createEncryptedUpload179({
   persist: persistEncryptedMedia179,
   cleanup: cleanupPendingMediaFiles179
 });
-app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedFile', maxCount: 1 }, { name: 'encryptedThumbnail', maxCount: 1 }]), (req, res) => {
+app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedFile', maxCount: 1 }, { name: 'encryptedThumbnail', maxCount: 1 }]), accounts200.guard, (req, res) => {
   const room = q.findRoomByPublicId.get(req.params.publicId);
   if (!room) return res.status(404).json({ ok: false, error: 'room not found' });
   const deviceId = String(req.body?.deviceId || '').slice(0, 64);
@@ -1209,6 +1224,7 @@ wss.on('connection', (ws, req) => {
     ws.close(1008, 'device required');
     return;
   }
+  if (!accounts200.socket(req,deviceId,ws)) { ws.close(1008,'session required');return; }
   ws.deviceId = deviceId;
   ws.deviceIds = new Set([deviceId]);
   ws.visible = false;
@@ -1230,6 +1246,7 @@ wss.on('connection', (ws, req) => {
   syncDevicePresence(ws.deviceId);
 
   ws.on('message', async (raw) => {
+    if(ws.expires200 && ws.expires200<=Date.now()){ws.terminate();return;}
     let payload;
     try { payload = JSON.parse(raw.toString()); } catch { return; }
     if (!payload || typeof payload !== 'object') return;
@@ -1419,6 +1436,7 @@ installChatRequestsServer({
   removeRoomCascade
 });
 installVoiceServer({
+  accountGuard:accounts200.guard,
   app,
   db,
   q,

@@ -128,7 +128,14 @@
       cleanup=()=>{window.removeEventListener(EVENT,refresh);window.removeEventListener('appinstalled',installed);};
       refresh();card.append(install,info);
     }
-    if(!hasProfile){restore.className='fp-pwa-first-primary195';card.append(restore);}
+    if(!hasProfile){
+      for(const [text,mode] of [['Создать аккаунт','register'],['Войти в аккаунт','login']]){
+        const account=document.createElement('button');account.type='button';account.textContent=text;
+        account.className=mode==='register'?'fp-pwa-first-primary195':'fp-pwa-first-secondary195';
+        account.onclick=()=>location.assign('/account?mode='+mode);card.append(account);
+      }
+      card.append(restore);fresh.textContent='Начать с нового профиля · гость';
+    }
     card.append(fresh);splash.replaceChildren(card);
     return new Promise(resolve=>{fresh.onclick=()=>{
       fresh.disabled=restore.disabled=true;cleanup();

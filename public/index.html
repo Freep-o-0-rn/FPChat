@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180x180.png">
   <link rel="manifest" href="/manifest.webmanifest" />
-  <script src="/pwa-install195.js?v=195.9"></script>
+  <script src="/pwa-install195.js?v=200.0"></script>
     <style>
     html, body {
       margin: 0;
@@ -147,6 +147,8 @@
           <h3>У вас пока нет чатов</h3>
           <p>Создайте новый чат, подключитесь по invite-ссылке или восстановите доступ по recovery-коду.</p>
           <div class="empty-state-actions">
+            <button id="emptyAccount200" class="btn btn-primary" hidden>Создать аккаунт</button>
+            <button id="emptyLogin200" class="btn btn-secondary" hidden>Войти в аккаунт</button>
             <button id="emptyCreateBtn" class="btn btn-primary">Создать чат</button>
             <button id="emptyJoinBtn" class="btn btn-secondary">Присоединиться по ссылке</button>
             <button id="emptyRestoreBtn" class="btn btn-secondary">Восстановить по коду</button>
@@ -162,17 +164,19 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=195.9">
-  <script src="/checklist189.js?v=195.9"></script>
-  <link rel="stylesheet" href="/location194.css?v=195.9&amp;r=themes">
-  <script src="/location-contract194.js?v=195.9"></script>
-  <script src="/location194.js?v=195.9&amp;r=themes"></script>
-  <script src="/scroll-state190.js?v=195.9"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=195.9">
-  <script src="/room-media191.js?v=195.9"></script>
-  <script src="/profile-lock195.js?v=195.9"></script>
-  <script defer src="/domain-migration-notice195.js?v=195.9"></script>
-  <script defer src="/domain-migration-setup195.js?v=195.9"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=200.0">
+  <script src="/checklist189.js?v=200.0"></script>
+  <link rel="stylesheet" href="/location194.css?v=200.0&amp;r=themes">
+  <script src="/location-contract194.js?v=200.0"></script>
+  <script src="/location194.js?v=200.0&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=200.0"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=200.0">
+  <script src="/room-media191.js?v=200.0"></script>
+  <script src="/profile-lock195.js?v=200.0"></script>
+  <script src="/domain-migration-contract195.js?v=200.0"></script>
+  <script src="/account-core200.js?v=200.0"></script>
+  <script defer src="/domain-migration-notice195.js?v=200.0"></script>
+  <script defer src="/domain-migration-setup195.js?v=200.0"></script>
   <script>
     (async () => {
       try {
@@ -216,6 +220,7 @@
         const card=document.createElement('div');card.className='boot-card';card.append(note,retry,resume);target.append(card);
         return;
       }
+      if(localStorage.getItem('fpchat:account200')&&(!window.FPAccount200||!await FPAccount200.boot()))return;
       // Build 153: keep the Build 152 readiness gate, and mirror the original
       // boot status into it so the existing app update screen stays visible.
       const sourceSplash = document.getElementById('bootSplash');
@@ -638,6 +643,7 @@
         script.src = `/app.js${buildSuffix}`;
         script.defer = true;
         script.onload = () => {
+          window.FPAccount200?.start();
           const typing = document.createElement('script');
           typing.src = `/typing.js${buildSuffix}`;
           typing.onload = () => {

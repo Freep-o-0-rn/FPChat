@@ -1,0 +1,160 @@
+'use strict';
+const {run}=require('./browser-harness174.cjs');
+const assert=require('node:assert/strict');
+const Database=require('better-sqlite3');
+const path=require('node:path');
+const engine=process.env.FPCHAT_ACCOUNT_ENGINE||'chromium';
+const pw='test '+require('node:crypto').randomUUID();
+const b=(p,name)=>p.getByRole('button',{name,exact:true}).first().click();
+const ready=p=>p.waitForFunction(()=>window.FPLocation194&&window.FPAccount200&&window.FPMediaSend170&&!document.getElementById('bootHold152'));
+const account=async(p,origin)=>{await p.goto(origin+'/account');await p.locator('#title').filter({hasText:'@'}).waitFor();};
+const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+run(async({newClient,origin,errors,temp})=>{
+  const client=async(width=360)=>newClient(async p=>{
+    p.setDefaultTimeout(14000);
+    p.removeAllListeners('dialog');
+    p.on('dialog',d=>d.accept());
+    await p.setViewportSize({width,height:760});
+  });
+  const sender=await client(320),peer=await client(390);
+  const room=await sender.evaluate(async()=>{
+    const id=getOrCreateDeviceId(),secret=crypto.randomUUID(),code=generateRecoveryCode();
+    const recovery=await buildRecoveryPayload(code,secret);
+    const r=await fetch('/api/rooms',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({deviceId:id,roomSecret:secret,displayName:'Тест',...recovery})});
+    const data=await r.json();
+    STORAGE.set(STORAGE.roomState(data.publicId),{secret,deviceId:id,recoveryCode:code});
+    state.roomNames[data.publicId]='Контроль 200';saveRoomNames();
+    upsertChat(data.publicId,{});return {id,room:data.publicId,invite:data.inviteLink};
+  });
+  await peer.evaluate(async({invite,room})=>{
+    const deviceId=getOrCreateDeviceId(),code=invite.split('/i/')[1];
+    const res=await fetch('/api/invites/'+code+'/join',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({deviceId,displayName:'Друг'})});
+    const d=await res.json();
+    STORAGE.set(STORAGE.roomState(room),{secret:d.roomSecret,deviceId});upsertChat(room,{});
+    await openChat(room);
+  },room);
+  async function open(p){
+    await p.evaluate(async id=>{showChatsList();await openChat(id);},room.room);
+    await p.waitForFunction(id=>state.roomId===id&&state.ws?.readyState===1&&document.querySelector('#sendForm'),room.room);
+  }
+  await open(sender);
+  await sender.fill('#msgInput','До регистрации');await sender.click('#sendBtn');
+  await peer.locator('#messages .msg').filter({hasText:'До регистрации'}).waitFor();
+  await sender.evaluate(()=>setView('settings'));
+  await sender.locator('[data-open=account200]').click();
+  await b(sender,'Создать аккаунт');await fit(sender);
+  await sender.fill('#login','private_test200');await sender.fill('#name','Тестовый профиль');
+  await sender.fill('#newPassword',pw);await sender.fill('#repeat',pw);
+  await b(sender,'Продолжить');
+  const backup=await sender.locator('textarea').inputValue();
+  await sender.locator('input[type=checkbox]').check();
+  await b(sender,'Создать аккаунт');
+  await sender.waitForURL(origin+'/');await ready(sender);
+  assert.equal(await sender.evaluate(()=>localStorage.getItem('fpchat:device-id')),room.id);
+  await open(sender);
+  await sender.locator('#messages .msg').filter({hasText:'До регистрации'}).waitFor();
+  console.log('PASS guest conversion preserves encrypted history and participant identity');
+  for(const route of ['media/upload','voice/upload','join']){
+    const form=new FormData();
+    form.append('deviceId',room.id);form.append('encryptedFile',new Blob(['fixture']),'sample.bin');
+    const res=await fetch(origin+'/api/rooms/'+room.room+'/'+route,{method:'POST',headers:route==='join'?
+      {Origin:origin,'Content-Type':'application/json'}:{Origin:origin},body:route==='join'?JSON.stringify({deviceId:room.id}):form});
+    assert.equal(res.status,401,route);assert.equal((await res.json()).code,'SESSION_REQUIRED');
+  }
+  const check=async(p,url,data={})=>p.evaluate(async([url,data])=>{
+    try{return await FPAccount200.api(url,data);}catch(e){return e.message;}
+  },[url,data]);
+  assert.equal(await check(sender,'roles/read',{login:'nobody'}),'FORBIDDEN');
+  console.log('PASS registered participant requires authentication for room joins and both multipart uploads');
+  const second=await client(1040);
+  await second.goto(origin+'/account?mode=login');
+  await second.fill('#login','private_test200');await second.fill('#password',pw);await b(second,'Войти');
+  await second.locator('.qr').waitFor();
+  assert(await second.evaluate(()=>document.querySelector('.qr').naturalWidth>0));
+  await second.fill('#recovery',backup);await b(second,'Открыть чаты');
+  await second.waitForURL(origin+'/');await ready(second);await open(second);
+  await second.locator('#messages .msg').filter({hasText:'До регистрации'}).waitFor();
+  await second.fill('#msgInput','Проверка двух устройств');await second.click('#sendBtn');
+  for(const page of [sender,peer,second])await page.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
+  await sender.evaluate(async id=>{
+    state.roomNames[id]='Семья 200';saveRoomNames();
+    FPAccount200.roomActions(id)[0][1]();FPAccount200.roomActions(id)[1][1]();
+    await FPAccount200.sync();
+  },room.room);
+  await second.evaluate(()=>FPAccount200.sync().then(()=>true));
+  assert.deepEqual(await second.evaluate(id=>[state.roomNames[id],...['favorites','contacts'].map(k=>JSON.parse(localStorage.getItem('fpchat:'+k+'200')).includes(id))],room.room),['Семья 200',true,true]);
+  await second.evaluate(()=>{showChatsList();renderChats();});
+  await second.locator('#accountFilters200 [data-group=contacts]').click();
+  await second.locator('#accountFilters200 [data-group=contacts][aria-pressed=true]').waitFor();
+  await second.locator('#accountFilters200 [data-group=all]').click();
+  await open(second);
+  const db=new Database(path.join(temp,'test.sqlite'),{readonly:true});
+  assert.equal(db.prepare('SELECT count(*) n FROM participants').get().n,2);
+  assert.equal(db.prepare('SELECT count(*) n FROM accounts200').get().n,1);
+  const a=db.prepare('SELECT * FROM accounts200').get();
+  for(const value of [pw,backup,'Семья 200','До регистрации'])assert(!JSON.stringify(a).includes(value));
+  db.close();
+  console.log('PASS password, independent recovery key, simultaneous guest and account chats, encrypted sync');
+  await account(sender,origin);await fit(sender);
+  await sender.getByRole('button',{name:/Устройства ·/}).click();
+  await sender.getByRole('button',{name:'Подключить новое устройство'}).waitFor();
+  assert.equal(await sender.locator('#content button').first().textContent(),'Подключить новое устройство');
+  await b(sender,'Подключить новое устройство');
+  const linked=await client(390);await linked.goto(origin+'/account?mode=login');
+  await b(linked,'Войти по QR-коду');
+  const code=await linked.locator('details textarea').inputValue();
+  await sender.fill('#pairCode',code);await sender.fill('#password',pw);await b(sender,'Разрешить доступ');
+  await linked.waitForURL(origin+'/');await ready(linked);await open(linked);
+  await linked.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
+  await sender.getByRole('button',{name:/Устройства ·/}).click();
+  await b(sender,'Завершить все остальные сеансы');
+  await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor({state:'detached'});
+  for(const p of [linked,second]){
+    // The periodic session check may already have redirected the revoked client.
+    await p.waitForFunction(()=>location.pathname==='/account'||(typeof state!=='undefined'&&(!state.ws||state.ws.readyState!==1)));
+    if(!p.url().includes('/account'))await p.goto(origin+'/');
+    await p.waitForURL(/account\?mode=locked/);
+    await p.locator('#login').waitFor();
+    assert.equal(await check(p,'me'),'SESSION_REQUIRED');
+  }
+  console.log('PASS single-use QR handoff, connected device menu, revocation and locked re-entry');
+  await sender.goto(origin+'/');await ready(sender);
+  await sender.evaluate(()=>FPAccount200.sync().then(()=>true));
+  const reset=await client();
+  await reset.goto(origin+'/account?mode=login');await b(reset,'Забыли пароль?');
+  const newPw=pw+' updated';
+  await reset.fill('#login','private_test200');await reset.fill('#recovery',backup);
+  await reset.fill('#newPassword',newPw);await reset.fill('#repeat',newPw);await b(reset,'Восстановить аккаунт');
+  await reset.waitForURL(origin+'/');await ready(reset);await open(reset);
+  await reset.locator('#messages .msg').filter({hasText:'До регистрации'}).waitFor();
+  assert.equal(await check(sender,'me'),'SESSION_REQUIRED');
+  assert.equal(await check(linked,'login',{login:'private_test200',password:pw}),'CREDENTIALS');
+  console.log('PASS recovery preserves history and revokes old password and sessions');
+  if(engine==='chromium'){
+    const cdp=await reset.context().newCDPSession(reset);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,
+      hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+    require('node:child_process').execFileSync(process.execPath,['scripts/account-role200.cjs','private_test200','owner'],{
+      env:{...process.env,DATABASE_PATH:path.join(temp,'test.sqlite'),FPCHAT_AUDIT_KEY_FILE:path.join(temp,'audit.key')}});
+    await account(reset,origin);await b(reset,'Безопасность');await reset.fill('#password',newPw);
+    await b(reset,'Добавить ключ доступа');
+    await reset.waitForFunction(()=>document.getElementById('status').textContent.length>0);
+    assert.equal(await reset.innerText('#status'),'Ключ добавлен');
+    assert.equal(await check(reset,'roles/read',{login:'private_test200'}),'STEP_UP');
+    await b(reset,'Назад');await b(reset,'Открыть управление');await reset.fill('#password',newPw);
+    await b(reset,'Подтвердить ключом доступа');await reset.getByRole('button',{name:'Роли аккаунтов'}).waitFor();
+    assert.equal(await check(reset,'roles/read',{login:'private_test200'}),'SELF_ROLE');
+    assert.equal((await check(reset,'me')).staffUnlocked,true);
+    await b(reset,'Выйти на этом устройстве');
+    await reset.waitForURL(/account\?mode=login/);
+    await reset.fill('#login','private_test200');await b(reset,'Войти с ключом доступа');
+    await reset.fill('#recovery',backup);await b(reset,'Открыть чаты');
+    await reset.waitForURL(origin+'/');await ready(reset);
+    assert.equal((await check(reset,'me')).staffUnlocked,false);
+    console.log('PASS passkey enrollment, password + passkey staff check, passkey sign-in with recovery proof');
+  }
+  assert.deepEqual(errors,[]);
+},{engine,hostname:'localhost'}).catch(e=>{console.error(e);process.exitCode=1;});

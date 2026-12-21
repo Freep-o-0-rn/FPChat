@@ -3,7 +3,7 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '195.9';
+  const BUILD = '200.0';
   let attempts = 0;
 
   const boot = () => {
@@ -23,6 +23,7 @@
     let currentPage = 'main';
 
     const icons = {
+      devices200: '<svg viewBox="0 0 24 24"><path d="M12 17H3V4h18v5M7 20h5"/><rect x="15" y="11" width="7" height="10" rx="1.5"/></svg>',
       profile: '<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg>',
       notifications: '<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>',
       privacy: '<svg viewBox="0 0 24 24"><path d="M12 3 5.5 5.8v5.1c0 4.3 2.6 8.2 6.5 10.1 3.9-1.9 6.5-5.8 6.5-10.1V5.8L12 3Z"/><rect x="9" y="10.5" width="6" height="4.8" rx="1.2"/><path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5"/></svg>',
@@ -76,6 +77,8 @@
     function renderMain() {
       currentPage = 'main';
       const root = mount('Настройки', `<div class="fp-settings131-group">
+        ${row('account200', 'profile', 'Аккаунт', localStorage.getItem('fpchat:account200')?'Устройства и безопасность':'Создать или войти')}
+        ${localStorage.getItem('fpchat:account200')?row('devices200','devices200','Устройства'):''}
         ${row('profile', 'profile', 'Профиль', state.nick || '')}
         ${row('notifications', 'notifications', 'Уведомления', '', notifLabel())}
         ${row('privacy', 'privacy', 'Конфиденциальность')}
@@ -84,7 +87,7 @@
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
         ${row('about', 'about', 'О приложении', 'FPChat', `Build ${BUILD}`)}
       </div>`, () => setView('chats'));
-      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => { if(el.dataset.open==='profile-backup')location.assign('/profile-transfer'); else openPage(el.dataset.open); });
+      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => { if(el.dataset.open==='account200')location.assign('/account'); else if(el.dataset.open==='devices200')location.assign('/account?mode=devices'); else if(el.dataset.open==='profile-backup')location.assign('/profile-transfer'); else openPage(el.dataset.open); });
     }
 
     function renderProfile() {

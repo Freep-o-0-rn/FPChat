@@ -18,7 +18,7 @@
   };
   function css(){
     if(document.querySelector('link[data-fp-setup195]'))return;
-    const link=document.createElement('link');link.rel='stylesheet';link.href='/domain-migration195.css?v=195.9';link.dataset.fpSetup195='1';document.head.append(link);
+    const link=document.createElement('link');link.rel='stylesheet';link.href='/domain-migration195.css?v=200.0';link.dataset.fpSetup195='1';document.head.append(link);
   }
   function create(tag,text,cls){const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el;}
   function button(label,cls,handler){

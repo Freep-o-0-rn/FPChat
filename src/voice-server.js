@@ -1,5 +1,5 @@
 /* Build 165: encrypted voice upload plus opaque metadata with user-block guards. */
-function installVoiceServer({ app, db, q, upload, UPLOAD_DIR, fs, path, randomToken, safeUnlink, isRoomOpen, userBlocks }) {
+function installVoiceServer({accountGuard=(req,res,next)=>next(), app, db, q, upload, UPLOAD_DIR, fs, path, randomToken, safeUnlink, isRoomOpen, userBlocks }) {
   if (!app || !db || !q || !upload || !UPLOAD_DIR || !fs || !path || !randomToken) {
     throw new Error('voice server dependencies are missing');
   }
@@ -79,7 +79,7 @@ function installVoiceServer({ app, db, q, upload, UPLOAD_DIR, fs, path, randomTo
     });
   });
 
-  app.post('/api/rooms/:publicId/voice/upload', upload.single('encryptedFile'), (req, res) => {
+  app.post('/api/rooms/:publicId/voice/upload', upload.single('encryptedFile'), accountGuard, (req, res) => {
     const room = q.findRoomByPublicId.get(String(req.params.publicId || ''));
     if (!room) return res.status(404).json({ ok: false, error: 'room not found' });
 
