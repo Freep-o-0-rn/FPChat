@@ -187,11 +187,29 @@
   }
   function registrationForm({clean=false,empty=false,before,plan}){
     C.checkGuest(localStorage,before);
-    const {data,proof,rooms,retained,detached=false}=plan||{data:{nick:'',avatar:''},rooms:[],retained:[]},localCount=retained.length;
-    const count=Object.keys(data).filter(k=>k.startsWith('listed/')).length;
+    const {data:preview,proof,rooms:verified,retained,detached=false}=plan||{data:{nick:'',avatar:''},rooms:[],retained:[]},localCount=retained.length;
+    const available=[...new Set(Object.keys(preview).filter(k=>/^(room|pending)\//.test(k)).map(k=>k.split('/')[1]))];
+    const count=available.length;
+    const choices=new Map();
     screen('Создать аккаунт',clean&&!empty?'После регистрации гостевой профиль будет удалён с этого устройства.':count||localCount?'Чатов для переноса — '+count+'. Сообщения останутся на месте.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
     if(detached)note(guest.username?'Выберите новый логин. Прежний останется у гостевого профиля.':'Аккаунт получит новый ID.');
-    if(rooms.length)note('Привяжем подтверждённые старые чаты к аккаунту. Ваши права в них сохранятся.');
+    if(count){
+      const selection=el('fieldset','','transfer-choices206');
+      selection.append(el('legend','Что перенести в аккаунт'));
+      const counter=el('small');
+      const refresh=()=>{const selected=[...choices.values()].filter(x=>x.checked).length;
+        counter.textContent='Перенесётся: '+selected+' из '+count;};
+      const names=A.json('fpchat:room-names',{});
+      for(const room of available){
+        const title=preview['name/'+room]||names[room]||'Чат '+room.slice(-6);
+        const label=el('label','','check'),input=el('input');
+        input.type='checkbox';input.setAttribute('role','switch');input.checked=true;input.dataset.transferRoom=room;
+        input.addEventListener('change',refresh);choices.set(room,input);
+        label.append(input,title);selection.append(label);
+      }
+      refresh();selection.append(counter);form.append(selection);
+      note('Выключенные чаты, их контакты и избранное останутся на этом устройстве без синхронизации. При выходе с удалением локальной копии они будут удалены.');
+    }
     if(localCount){
       const list=el('details');
       list.append(el('summary','Только на этом устройстве — '+localCount));
@@ -199,11 +217,9 @@
       form.append(list);
       note('Эти записи не попадут в аккаунт и будут удалены при выходе.');
       list.id='keepLocal';
-      try{C.capture(localStorage);link('Резервная копия профиля','/profile-transfer');}
-      catch{note('Полную копию профиля сейчас сохранить нельзя. Не очищайте данные приложения.');}
     }
     form.classList.add('registration206');
-    const name=field('Имя','name','text','nickname',/^Гость-/.test(data.nick)?'':data.nick);
+    const name=field('Имя','name','text','nickname',/^Гость-/.test(preview.nick)?'':preview.nick);
     const login=loginField();
     if(!clean&&!detached){login.value=guest.username;login.readOnly=!!guest.username;}
     name.required=true;login.required=true;
@@ -235,6 +251,8 @@
         if(phrase.length<12||phrase===pass.normalize('NFKC').trim())fail('INVALID_ANSWER');
         if(prompt.length<3||prompt.includes(pass)||prompt.toLowerCase().includes(phrase.toLowerCase()))fail('INVALID_QUESTION');
       }
+      const excluded=[...choices].filter(([,input])=>!input.checked).map(([room])=>room);
+      const {data,rooms,localOnly}=A.selectRegistration({data:preview,rooms:verified},excluded);
       data.nick=name.value.trim();data.avatar=await photo(avatar.files[0]);
       const raw=A.secret(),backup=challenge?await A.answerKey(phrase,challenge.salt):A.secret();
       const wrapped=await A.seal(backup,'recovery/'+user,raw);
@@ -251,7 +269,7 @@
           challenge,recovery,vault,wrapped,label:label()});
         try{
           C.checkGuest(localStorage,before);
-          await A.remember(result,raw,false,fresh?{before,clean}:null);
+          await A.remember(result,raw,false,{before,clean,localOnly});
         }catch(e){await A.api('logout').catch(()=>{});throw e;}
         if(clean){
           await Promise.all([clearGuestCaches(),A.api('finish-clean').catch(()=>{})]);

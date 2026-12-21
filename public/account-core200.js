@@ -5,6 +5,7 @@
   const C=window.FPDomainMigrationContract195;
   const ID='fpchat:device-id',MARK='fpchat:account200',ROOM='fpchat:room:',LIST='fpchat:active-chats';
   const NICK='fpchat:nick',NAMES='fpchat:room-names',MUTE='fpchat:room-mute',PENDING='fpchat:chat-request-pending-rooms:v1';
+  const LOCAL_ONLY='fpchat:account-local-rooms200';
   const AVATAR='fpchat:avatar200',FAVORITES='fpchat:favorites200',CONTACTS='fpchat:contacts200';
   const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
   const random=n=>crypto.getRandomValues(new Uint8Array(n));
@@ -79,6 +80,8 @@
     const allowed=new Set([id,...linked]),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
     const pending=json(PENDING,{}),names=json(NAMES,{}),mute=json(MUTE,{}),list=json(LIST,[]);
     if(!Array.isArray(list)||!pending||typeof pending!=='object'||Array.isArray(pending))fail('INVALID_PROFILE');
+    const preference=read(MARK)?json(LOCAL_ONLY,null):null;
+    const excluded=new Set(preference?.account===read(MARK)?preference?.rooms:[]);
     const local=new Set(),privateRooms=new Set(),candidates=[],rooms=new Map();
     for(const key of Object.keys(localStorage)){
       if(!key.startsWith(ROOM))continue;
@@ -98,6 +101,7 @@
       if(info?.mode206==='private'||waiting?.mode206==='private'){
         privateRooms.add(room);local.add(room);continue;
       }
+      if(excluded.has(room)){local.add(room);continue;}
       if(!allowed.has(entry.deviceId)){
         local.add(room);
         const code=info?.recoveryCode||waiting?.recoveryCode;
@@ -181,6 +185,18 @@
     return {data,proof,rooms,retained,detached};
   }
 
+  function selectRegistration(plan,excluded){
+    const data={...plan.data};
+    const available=new Set(Object.keys(data).filter(k=>/^(room|pending)\//.test(k)).map(k=>k.split('/')[1]));
+    const localOnly=[...excluded].filter(room=>available.has(room));
+    const skipped=new Set(localOnly);
+    for(const k of Object.keys(data))if(skipped.has(k.split('/')[1]))delete data[k];
+    const participants=new Set(Object.entries(data).filter(([k])=>/^(room|pending)\//.test(k)).map(([,row])=>row.deviceId));
+    const rooms=plan.rooms.filter(row=>participants.has(row.deviceId));
+    validate(data,data.id,[...new Set(rooms.map(row=>row.deviceId))]);
+    return {data,rooms,localOnly};
+  }
+
   function validate(data,id,linked=[]){
     const allowed=new Set([id,...linked]);
     if(!data||data.id!==id||typeof data.nick!=='string'||typeof data.avatar!=='string'||
@@ -253,7 +269,7 @@
     await store('put',d);
     if(registration){
       const install=registration.clean?C.installCleanAccount:C.installAccountKeepingRooms;
-      try{install(localStorage,registration.before,result.account,result.principal,data.nick,data.avatar);}
+      try{install(localStorage,registration.before,result.account,result.principal,data.nick,data.avatar,registration.localOnly);}
       catch(e){await store('clear').catch(()=>{});throw e;}
       return;
     }
@@ -378,5 +394,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    answerKey,capture,prepareRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
+    answerKey,capture,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
 })();

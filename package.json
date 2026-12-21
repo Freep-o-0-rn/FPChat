@@ -171,7 +171,7 @@
     "test:195:core": "node scripts/regression195-domain-migration.cjs",
     "test:195:browser": "node scripts/regression195-domain-migration-browser.cjs",
     "test:195": "npm run test:195:core && npm run test:195:browser",
-    "test:200": "node scripts/regression200-accounts-server.cjs && node scripts/regression200-accounts-browser.cjs && node scripts/regression200-legacy-rooms.cjs && node scripts/regression200-hybrid206.cjs"
+    "test:200": "node scripts/regression200-transfer-choice.cjs && node scripts/regression200-accounts-server.cjs && node scripts/regression200-accounts-browser.cjs && node scripts/regression200-legacy-rooms.cjs && node scripts/regression200-hybrid206.cjs"
   },
   "license": "MIT",
   "dependencies": {

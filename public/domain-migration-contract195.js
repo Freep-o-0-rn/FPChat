@@ -209,10 +209,11 @@
   }
   // Change only the active profile. Each existing room keeps its participant,
   // secret and local state, including those excluded from account sync.
-  function installAccountKeepingRooms(storage,previous,account,id,nick,avatar){
+  function installAccountKeepingRooms(storage,previous,account,id,nick,avatar,localOnly=[]){
     checkGuest(storage,previous);
-    if(!deviceId(id)||!deviceId(account)||previous.get(IDENTITY)===id)fail('INVALID_DEVICE_ID');
+    if(!deviceId(id)||!deviceId(account))fail('INVALID_DEVICE_ID');
     const values=[[IDENTITY,id],['fpchat:nick',nick],['fpchat:avatar200',avatar],['fpchat:account200',account]];
+    if(localOnly.length)values.push(['fpchat:account-local-rooms200',JSON.stringify({account,rooms:localOnly})]);
     return commit(storage,values.map(([key,value])=>({key,old:previous.get(key)??null,value})));
   }
   function installCleanAccount(storage,previous,account,id,nick,avatar){
