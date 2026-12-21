@@ -3,7 +3,15 @@
   const A=window.FPAccount200,C=window.FPDomainMigrationContract195;
   const $=id=>document.getElementById(id),form=$('content'),foot=$('footer'),status=$('status');
   const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
-  const mode=new URLSearchParams(location.search).get('mode');
+  const params=new URLSearchParams(location.search),mode=params.get('mode');
+  const fromProfile=params.get('from')==='profile';
+  const returnToProfile=()=>location.replace('/?settings=profile');
+  if(mode==='devices'||fromProfile){
+    const back=$('back'),title=mode==='devices'?'Настройки':'Профиль';
+    back.href=mode==='devices'?'/?settings=main':'/?settings=profile';
+    back.setAttribute('aria-label','Назад · '+title);
+    back.querySelector('span').textContent=title;
+  }
   let stop=()=>{},busy=false,guest,meta,submit;
   const messages={
     LAST_KEY:'Сначала добавьте второй ключ доступа для служебного аккаунта.',
@@ -109,6 +117,19 @@
     const a=field('Аватар · по желанию','avatar','file');
     a.accept='image/png,image/jpeg,image/webp';return a;
   }
+  function guestDevices(){
+    screen('Устройства','Сейчас вы используете гостевой профиль. Для синхронизации чатов на нескольких устройствах нужен аккаунт.');
+    if(guest.canEnroll)button('Создать аккаунт',register,'primary');
+    button('Войти в аккаунт',login,guest.canEnroll?'':'primary');
+    button('Войти по QR-коду',()=>pair());
+    form.append(el('h2','Текущее устройство'));
+    row(label(),'Гостевой профиль');
+  }
+  function backFromGuest(){
+    if(mode==='devices')return guestDevices();
+    if(fromProfile)return returnToProfile();
+    guestHome();
+  }
   function guestHome(){
     screen('Ваш FPChat','Создайте аккаунт для синхронизации чатов на разных устройствах.');
     if(!guest.registered&&guest.canEnroll)button('Создать аккаунт',register,'primary');
@@ -156,7 +177,7 @@
         location.replace('/');
       });
       backTo(register,'Изменить данные');
-    });backTo(guestHome);
+    });backTo(backFromGuest);
   }
   function ensureEmpty(){
     const id=A.read(A.ID),d=A.json('fpchat:active-chats',[]);
@@ -193,7 +214,7 @@
       ensureEmpty();await pair(await passkey('login',{login:name.value}),name.value);
     });
     button('Войти по QR-коду',()=>pair());button('Забыли пароль?',reset,'',foot);
-    if(!A.read(A.MARK))backTo(guestHome);
+    if(!A.read(A.MARK))backTo(backFromGuest);
     else button('Удалить локальную копию',async()=>{
       if(confirm('Удалить сохранённые на этом устройстве чаты и ключи? Несинхронизированные изменения будут потеряны.'))await clearLocal();
     },'danger',foot);
@@ -212,7 +233,7 @@
   async function pair(ticket,user){
     ensureEmpty();
     const {id,poll}=ticket||await A.api('pair'),transport=A.secret(),code='FPCHAT200.'+id+'.'+transport;
-    screen('Подтвердите вход','На доверенном устройстве откройте Настройки → Аккаунт → Устройства → Подключить новое устройство. Код действует 3 минуты.');
+    screen('Подтвердите вход','На доверенном устройстве откройте Настройки → Устройства → Подключить новое устройство. Код действует 3 минуты.');
     await library('qrcode');
     const qr=window.qrcode(0,'M');qr.addData(code);qr.make();
     const image=el('img','','qr');image.src=qr.createDataURL(5,4);image.alt='Код подключения устройства';
@@ -277,9 +298,14 @@
       await A.sync();
       const id=parts[1],device=await A.device();
       await A.api('authorize',{id,password:pass.value,sealed:await A.seal(parts[2],'pair/'+id,device.raw)});
-      await home();notice('Подключение подтверждено',true);
+      await devices();
+      notice('Подключение подтверждено',true);
+      // The other device exchanges its one-time ticket on a two-second poll.
+      // Refresh this screen once after that exchange, unless the user moved on.
+      const timer=setTimeout(()=>{if(!busy)run(devices);},3000);
+      stop=()=>clearTimeout(timer);
     });
-    backTo(home);
+    backTo(devices);
   }
   function roles(){
     screen('Роли аккаунтов','Введите точный логин. Роль не предоставляет доступа к переписке.');
@@ -379,7 +405,6 @@
       if(!confirm('Отключить все устройства, кроме текущего?'))return;
       await A.api('revoke-others');await devices();
     },'danger');
-    backTo(home);
   }
   async function security(){
     const info=await A.sync();
@@ -400,8 +425,9 @@
     primary('Сменить пароль',async()=>{
       if(!confirm('Сменить пароль и завершить другие сеансы?'))return;
       await A.api('password',{password:pass.value,next:password()});
-      await home();notice('Пароль изменён',true);
-    });backTo(home);
+      if(fromProfile)await security();else await home();
+      notice('Пароль изменён',true);
+    });backTo(fromProfile?returnToProfile:home);
   }
   async function logout(){
     if(!confirm('Выйти из аккаунта и удалить локальную копию профиля? Для нового входа понадобится резервный ключ или другое подключённое устройство.'))return;
@@ -419,11 +445,24 @@
     }catch{}
     location.replace('/account?mode=login');
   }
+  function avatarSettings(){
+    const done=fromProfile?returnToProfile:home;
+    screen('Аватар','Изображение будет видно в вашем профиле на ваших устройствах.');
+    const file=avatarField();
+    primary('Сохранить',async()=>{
+      if(!file.files[0])return;
+      localStorage.setItem(A.AVATAR,await photo(file.files[0]));
+      await A.sync();await done();
+    });
+    if(A.read(A.AVATAR))button('Удалить аватар',async()=>{
+      localStorage.removeItem(A.AVATAR);await A.sync();await done();
+    },'danger');
+    backTo(done);
+  }
   async function home(){
     meta=await A.sync();
     screen('@'+meta.login,A.read(A.NICK)+' · '+meta.access.label);
     const id=el('details');id.append(el('summary','ID аккаунта'),el('small',meta.account));form.append(id);
-    button('Устройства · '+meta.devices.length,devices,'primary');
     if(meta.access.level&&!meta.staffUnlocked){
       if(meta.passkeys.length)button('Открыть управление',()=>{
         screen('Подтвердите доступ','Для служебных действий нужны пароль и ключ доступа. Подтверждение действует 5 минут в этом сеансе.');
@@ -436,18 +475,9 @@
     }
     if(meta.staffUnlocked&&meta.access.permissions.includes('accounts.read'))button('Управление аккаунтами',staff);
     if(meta.staffUnlocked&&meta.access.permissions.includes('announcements.send'))button('Системное объявление',announcement);
-    button('Безопасность',security);
+    if(!fromProfile)button('Безопасность',security);
     if(meta.staffUnlocked&&meta.access.permissions.includes('accounts.roles.read'))button('Роли аккаунтов',roles);
-    button('Изменить аватар',()=>{
-      screen('Аватар','Изображение будет видно в вашем профиле на ваших устройствах.');
-      const file=avatarField();
-      primary('Сохранить',async()=>{
-        if(!file.files[0])return;
-        localStorage.setItem(A.AVATAR,await photo(file.files[0]));await home();
-      });
-      if(A.read(A.AVATAR))button('Удалить аватар',async()=>{localStorage.removeItem(A.AVATAR);await home();},'danger');
-      backTo(home);
-    });
+    if(!fromProfile)button('Изменить аватар',avatarSettings);
     note('Чаты синхронизированы · '+new Date().toLocaleTimeString('ru-RU'));
     button('Выйти на этом устройстве',logout,'danger',foot);
   }
@@ -465,7 +495,13 @@
       button('Повторить',()=>location.reload());return;
     }
     if(A.read(A.MARK)){
-      try{await home();if(mode==='devices')await devices();return;}catch(e){
+      try{
+        if(mode==='devices')await devices();
+        else if(mode==='security')await security();
+        else if(mode==='avatar'){await A.sync();avatarSettings();}
+        else await home();
+        return;
+      }catch(e){
         if(!['SESSION_REQUIRED','LOCKED','DECRYPT'].includes(e.message))throw e;
         if(e.message!=='SESSION_REQUIRED'&&await A.api('me').catch(()=>null))return detach();
         $('back').hidden=true;login();notice('Для доступа к профилю подтвердите вход заново.');return;
@@ -476,6 +512,7 @@
     try{guest=await A.api('guest',{principal:A.read(A.ID)});}
     catch(e){if(e.message==='ALREADY_SIGNED_IN')return detach();throw e;}
     if(guest.registered||mode==='login')login();
+    else if(mode==='devices')guestDevices();
     else if(mode==='register'&&guest.canEnroll)await register();
     else guestHome();
   }

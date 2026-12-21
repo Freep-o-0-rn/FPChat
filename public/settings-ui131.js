@@ -3,7 +3,7 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '200.1';
+  const BUILD = '200.2';
   let attempts = 0;
 
   const boot = () => {
@@ -23,7 +23,10 @@
     let currentPage = 'main';
 
     const icons = {
-      devices200: '<svg viewBox="0 0 24 24"><path d="M12 17H3V4h18v5M7 20h5"/><rect x="15" y="11" width="7" height="10" rx="1.5"/></svg>',
+      devices200: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3.5" width="20" height="14" rx="2.2"/><path d="M12 17.5V21M8 21h8M2 14h20"/></svg>',
+      register: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0m3-12v6m-3-3h6"/></svg>',
+      login: '<svg viewBox="0 0 24 24"><path d="M13 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M3 12h12m-5-5 5 5-5 5"/></svg>',
+      avatar: '<svg viewBox="0 0 24 24"><path d="M9 4h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3Z"/><circle cx="12" cy="13" r="4"/></svg>',
       profile: '<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg>',
       notifications: '<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>',
       privacy: '<svg viewBox="0 0 24 24"><path d="M12 3 5.5 5.8v5.1c0 4.3 2.6 8.2 6.5 10.1 3.9-1.9 6.5-5.8 6.5-10.1V5.8L12 3Z"/><rect x="9" y="10.5" width="6" height="4.8" rx="1.2"/><path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5"/></svg>',
@@ -77,22 +80,49 @@
     function renderMain() {
       currentPage = 'main';
       const root = mount('Настройки', `<div class="fp-settings131-group">
-        ${row('account200', 'profile', 'Аккаунт', localStorage.getItem('fpchat:account200')?'Устройства и безопасность':'Создать или войти')}
-        ${localStorage.getItem('fpchat:account200')?row('devices200','devices200','Устройства'):''}
         ${row('profile', 'profile', 'Профиль', state.nick || '')}
         ${row('notifications', 'notifications', 'Уведомления', '', notifLabel())}
         ${row('privacy', 'privacy', 'Конфиденциальность')}
         ${row('appearance', 'appearance', 'Оформление', '', themeLabel())}
+        ${row('devices200', 'devices200', 'Устройства')}
         ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
         ${row('about', 'about', 'О приложении', 'FPChat', `Build ${BUILD}`)}
       </div>`, () => setView('chats'));
-      root.querySelectorAll('[data-open]').forEach((el) => el.onclick = () => { if(el.dataset.open==='account200')location.assign('/account'); else if(el.dataset.open==='devices200')location.assign('/account?mode=devices'); else if(el.dataset.open==='profile-backup')location.assign('/profile-transfer'); else openPage(el.dataset.open); });
+      root.querySelectorAll('[data-open]').forEach((el) => {
+        el.onclick = () => {
+          const page = el.dataset.open;
+          if (page === 'devices200') return location.assign('/account?mode=devices');
+          if (page === 'profile-backup') return location.assign('/profile-transfer');
+          openPage(page);
+        };
+      });
     }
 
     function renderProfile() {
       currentPage = 'profile';
-      const root = mount('Профиль', `<div class="fp-settings131-card"><label for="fpNick131">Ваш ник</label><input id="fpNick131" value="${safeText(state.nick)}" autocomplete="nickname"><p>Изменения сохраняются автоматически.</p></div>`, renderMain);
+      const signedIn = Boolean(localStorage.getItem('fpchat:account200'));
+      const actions = signedIn
+        ? row('avatar', 'avatar', 'Изменить аватар') +
+          row('security', 'privacy', 'Безопасность', 'Пароль и ключи доступа') +
+          row('manage', 'profile', 'Управление аккаунтом', 'ID, роль и выход')
+        : row('register', 'register', 'Создать аккаунт') +
+          row('login', 'login', 'Войти в аккаунт', 'По паролю, ключу или QR-коду');
+      const root = mount('Профиль', `
+        <div class="fp-settings131-card"><label for="fpNick131">Ваш ник</label>
+          <input id="fpNick131" value="${safeText(state.nick)}" autocomplete="nickname">
+          <p>Изменения сохраняются автоматически.</p>
+        </div>
+        <div class="fp-settings131-group fp-profile-actions200">${actions}</div>`, renderMain);
+      root.querySelectorAll('.fp-profile-actions200 [data-open]').forEach((el) => {
+        el.setAttribute('aria-label', el.querySelector('b').textContent);
+        const detail = el.querySelector('small');
+        if (detail) {
+          detail.id = 'fp-profile-detail-' + el.dataset.open;
+          el.setAttribute('aria-describedby', detail.id);
+        }
+        el.onclick = () => location.assign('/account?mode=' + el.dataset.open + '&from=profile');
+      });
       const input = root.querySelector('#fpNick131');
       input.oninput = () => {
         const value = input.value.trim();
@@ -472,6 +502,22 @@
     }
 
     renderSettings = function renderSettings131() { renderMain(); };
+
+    // Account pages use an exclusive profile lock and run in a separate document.
+    // Reopen only the requested settings screen after the chat shell is ready.
+    const target = new URLSearchParams(location.search).get('settings');
+    if (location.pathname === '/' && (target === 'main' || target === 'profile')) {
+      const restore = () => {
+        const url = new URL(location.href);
+        url.searchParams.delete('settings');
+        history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+        if (state.roomId) return;
+        setView('settings');
+        if (target === 'profile') renderProfile();
+      };
+      if (window.__fpBootReady169At) restore();
+      else window.addEventListener('fpchat:boot-ready', restore, {once:true});
+    }
   };
 
   boot();

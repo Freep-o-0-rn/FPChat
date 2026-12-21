@@ -17,6 +17,40 @@ run(async({newClient,origin,errors,temp})=>{
     await p.setViewportSize({width,height:760});
   });
   const sender=await client(320),peer=await client(390);
+  const main='.fp-settings131[data-page=main]';
+  const profile='.fp-settings131[data-page=profile]';
+  async function settings(p){
+    await p.evaluate(()=>setView('settings'));
+    await p.locator(main).waitFor();
+    assert.deepEqual(await p.locator(main+' .fp-settings131-row .fp-settings131-copy b').allTextContents(),
+      ['Профиль','Уведомления','Конфиденциальность','Оформление','Устройства','Данные и хранилище','Резервная копия профиля','О приложении']);
+    const icon=p.locator(main+' [data-open=devices200] .fp-settings131-icon');
+    assert(await icon.locator('svg rect').isVisible());
+    assert.notEqual(await icon.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+    const overlap=await p.locator(main+' .fp-settings131-row').evaluateAll(rows=>rows.some(row=>{
+      const title=row.querySelector('b'),value=row.querySelector('.fp-settings131-value');
+      const bounds=title.getBoundingClientRect(),arrow=row.querySelector('.fp-settings131-next').getBoundingClientRect();
+      const label=value.getBoundingClientRect();
+      return title.scrollWidth>title.clientWidth+1||bounds.right>arrow.left+1||
+        (value.textContent&&bounds.bottom>label.top+1&&bounds.right>label.left+1);
+    }));
+    assert(!overlap,'Settings text must not overlap the status or arrow');
+    await fit(p);
+  }
+  await settings(sender);
+  await sender.locator(main+' [data-open=devices200]').click();
+  await sender.getByText('Текущее устройство',{exact:true}).waitFor();
+  await sender.getByText('Гостевой профиль',{exact:true}).waitFor();
+  assert.equal(await sender.getByRole('button',{name:'Подключить новое устройство'}).count(),0);
+  await fit(sender);await sender.click('#back');await sender.locator(main).waitFor();
+  await sender.locator('[data-open=profile]').click();
+  await sender.locator('#fpUsername140').waitFor();
+  assert(!await sender.locator('#fpUsernameDelete140').isVisible());
+  await b(sender,'Войти в аккаунт');await sender.locator('#login').waitFor();
+  await sender.click('#back');await sender.locator(profile).waitFor();
+  await sender.locator(profile+' .fp-settings131-back').click();
+  await sender.locator(main+' .fp-settings131-back').click();
+  console.log('PASS guest profile and devices menu, computer icon, entry and return navigation');
   const room=await sender.evaluate(async()=>{
     const id=getOrCreateDeviceId(),secret=crypto.randomUUID(),code=generateRecoveryCode();
     const recovery=await buildRecoveryPayload(code,secret);
@@ -42,8 +76,9 @@ run(async({newClient,origin,errors,temp})=>{
   await open(sender);
   await sender.fill('#msgInput','До регистрации');await sender.click('#sendBtn');
   await peer.locator('#messages .msg').filter({hasText:'До регистрации'}).waitFor();
-  await sender.evaluate(()=>setView('settings'));
-  await sender.locator('[data-open=account200]').click();
+  await settings(sender);
+  await sender.locator(main+' [data-open=profile]').click();
+  await sender.locator('#fpNick131').waitFor();
   await b(sender,'Создать аккаунт');await fit(sender);
   await sender.fill('#login','private_test200');await sender.fill('#name','Тестовый профиль');
   await sender.fill('#newPassword',pw);await sender.fill('#repeat',pw);
@@ -97,8 +132,20 @@ run(async({newClient,origin,errors,temp})=>{
   for(const value of [pw,backup,'Семья 200','До регистрации'])assert(!JSON.stringify(a).includes(value));
   db.close();
   console.log('PASS password, independent recovery key, simultaneous guest and account chats, encrypted sync');
-  await account(sender,origin);await fit(sender);
-  await sender.getByRole('button',{name:/Устройства ·/}).click();
+  await settings(sender);
+  await sender.locator(main+' [data-open=profile]').click();
+  await sender.locator('#fpUsername140[readonly]').waitFor();await fit(sender);
+  assert.equal(await sender.getByRole('button',{name:'Создать аккаунт'}).count(),0);
+  await b(sender,'Изменить аватар');await sender.locator('#avatar').waitFor();
+  await b(sender,'Назад');await sender.locator(profile).waitFor();
+  await b(sender,'Безопасность');await sender.locator('#password').waitFor();
+  await sender.click('#back');await sender.locator(profile).waitFor();
+  await b(sender,'Управление аккаунтом');
+  await sender.getByText('ID аккаунта',{exact:true}).waitFor();
+  assert.equal(await sender.getByRole('button',{name:/Устройства/}).count(),0);
+  await sender.click('#back');await sender.locator(profile).waitFor();
+  await sender.locator(profile+' .fp-settings131-back').click();
+  await sender.locator(main+' [data-open=devices200]').click();await fit(sender);
   await sender.getByRole('button',{name:'Подключить новое устройство'}).waitFor();
   assert.equal(await sender.locator('#content button').first().textContent(),'Подключить новое устройство');
   await b(sender,'Подключить новое устройство');
@@ -108,7 +155,7 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.fill('#pairCode',code);await sender.fill('#password',pw);await b(sender,'Разрешить доступ');
   await linked.waitForURL(origin+'/');await ready(linked);await open(linked);
   await linked.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
-  await sender.getByRole('button',{name:/Устройства ·/}).click();
+  await sender.getByText('Устройства',{exact:true}).waitFor();
   await b(sender,'Завершить все остальные сеансы');
   await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor({state:'detached'});
   for(const p of [linked,second]){
