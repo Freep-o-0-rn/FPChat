@@ -55,3 +55,17 @@ assert.equal(localStorage.getItem('fpchat:room:'+skip),original.get('fpchat:room
 assert.equal(localStorage.getItem('fpchat:active-chats'),original.get('fpchat:active-chats'));
 assert.equal(localStorage.getItem(A.CONTACTS),original.get(A.CONTACTS));
 console.log('PASS opt-outs leave guest storage untouched and stay out of later account sync');
+
+// A page being replaced must not begin a new background sync.
+const listeners=new Map(),document={hidden:false,addEventListener:(name,cb)=>listeners.set(name,cb)};
+const lifecycle={FPDomainMigrationContract195:C,addEventListener:document.addEventListener};
+let syncs=0;
+const navigator={locks:{request(){syncs++;return new Promise(()=>{});}}};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/account-core200.js'),'utf8'),
+  {window:lifecycle,localStorage,document,navigator,TextEncoder,TextDecoder,clearTimeout,setInterval:()=>{}});
+lifecycle.FPAccount200.start();
+document.hidden=true;listeners.get('visibilitychange')();listeners.get('pagehide')();
+document.hidden=false;listeners.get('online')();
+assert.equal(syncs,0);
+listeners.get('pageshow')({persisted:true});assert.equal(syncs,1);
+console.log('PASS no sync starts on page teardown, restored pages resume sync');

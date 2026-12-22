@@ -370,8 +370,9 @@
       }).catch(e=>{if(e.message==='ALREADY_SIGNED_IN'&&!read(MARK))location.replace('/account');});
       return;
     }
-    let timer;
+    let timer,leaving=false;
     function update(){
+      if(leaving||document.hidden)return;
       sync().then(()=>{document.getElementById('fp-sync-warning200')?.remove();}).catch(e=>{
         if(['SESSION_REQUIRED','LOCKED'].includes(e.message)){location.replace('/account?mode=locked');return;}
         if(document.getElementById('fp-sync-warning200'))return;
@@ -382,7 +383,17 @@
     }
     window.addEventListener('fpchat:account-change',()=>{clearTimeout(timer);timer=setTimeout(update,500);});
     window.addEventListener('online',update);
-    document.addEventListener('visibilitychange',update);
+    // Leaving a page fires visibilitychange too. Starting /me on that edge
+    // races WebKit's teardown. Local changes remain in storage for resume.
+    document.addEventListener('visibilitychange',()=>{
+      clearTimeout(timer);
+      if(!document.hidden)update();
+    });
+    window.addEventListener('pagehide',()=>{leaving=true;clearTimeout(timer);});
+    window.addEventListener('pageshow',e=>{
+      leaving=false;
+      if(e.persisted)update();
+    });
     window.addEventListener('storage',e=>{if(e.key===MARK||e.key===ID||e.key===null)location.reload();});
     setInterval(()=>{if(!document.hidden)update();},12000);
   }
