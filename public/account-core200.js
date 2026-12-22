@@ -242,19 +242,65 @@
     }
   }
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-  function merge(base,local,remote){
-    const merged={...remote};
+  // Protect each conversation independently. The pending invitation and the
+  // active room are two stages of the same credential, never two new keys.
+  const roomFields=['room','pending','listed','name','mute','favorite','contact'];
+  function compatible(left,right){
+    return left.deviceId===right.deviceId && left.secret===right.secret &&
+      (!left.recoveryCode||!right.recoveryCode||left.recoveryCode===right.recoveryCode) &&
+      (!left.mode206||!right.mode206||left.mode206===right.mode206);
+  }
+  function merge(base,local,remote,protectedRooms=null){
+    const conflicts=protectedRooms||new Set(),merged={...remote};
+    const ids=new Set();
+    for(const data of [base,local,remote])for(const key of Object.keys(data)){
+      if(/^(room|pending)\//.test(key))ids.add(key.split('/')[1]);
+    }
+    for(const id of ids){
+      const room='room/'+id,pending='pending/'+id;
+      const records=[local[room],remote[room],local[pending],remote[pending]].filter(Boolean);
+      const before=base[room]||base[pending],here=local[room]||local[pending],there=remote[room]||remote[pending];
+      const concurrentDelete=before&&((!here&&there&&!equal(there,before))||(!there&&here&&!equal(here,before)));
+      if(concurrentDelete||records.some((a,i)=>records.slice(i+1).some(b=>!compatible(a,b))))conflicts.add(id);
+    }
+    if(!protectedRooms&&conflicts.size)fail('ROOM_CONFLICT');
     for(const k of new Set([...Object.keys(local),...Object.keys(base)])){
-      if(equal(local[k],base[k]))continue;
-      if(k.startsWith('room/')&&!equal(remote[k],base[k])&&!equal(remote[k],local[k]))fail('ROOM_CONFLICT');
-      if(Object.hasOwn(local,k))merged[k]=local[k];else delete merged[k];
+      if(conflicts.has(k.split('/')[1])||equal(local[k],base[k]))continue;
+      if(k.startsWith('room/')&&local[k]&&remote[k]&&!equal(local[k],remote[k])){
+        const here=local[k],there=remote[k];
+        const entry={...there};
+        for(const field of Object.keys(here)){
+          if(!equal(here[field],base[k]?.[field])||!Object.hasOwn(there,field))entry[field]=here[field];
+        }
+        if(here.recoveryCode||there.recoveryCode)entry.recoveryCode=here.recoveryCode||there.recoveryCode;
+        if(here.mode206||there.mode206)entry.mode206=here.mode206||there.mode206;
+        merged[k]=entry;
+      }else if(Object.hasOwn(local,k))merged[k]=local[k];else delete merged[k];
+    }
+    for(const id of ids)if(!conflicts.has(id)){
+      const room='room/'+id,pending='pending/'+id;
+      if(merged[room]){
+        // Promotion may already have removed the pending row on either device.
+        const code=local[pending]?.recoveryCode||remote[pending]?.recoveryCode;
+        if(!merged[room].recoveryCode&&code)merged[room]={...merged[room],recoveryCode:code};
+        delete merged[pending];
+      }
     }
     for(const k of Object.keys(merged))if(/^(name|mute|listed|favorite|contact)\//.test(k)&&!merged['room/'+k.split('/')[1]])delete merged[k];
     return merged;
   }
-  function apply(data,{fresh=false,linked=[],imports=[]}={}){
+  function apply(data,{fresh=false,linked=[],imports=[],conflicts=new Set()}={}){
     validate(data,data.id,linked,imports);
     const local=fresh?new Set():project(linked,data.id,imports).local;
+    if(conflicts.size){
+      // The full encrypted vault keeps the server copy. Leave each conflicting
+      // local row, preference and pending invitation untouched on this device.
+      data={...data};
+      for(const id of conflicts){
+        local.add(id);
+        for(const field of roomFields)delete data[field+'/'+id];
+      }
+    }
     for(const room of local)if(data['room/'+room]||data['pending/'+room])fail('ROOM_CONFLICT');
     const snapshot=C.snapshot(localStorage),entries=fresh?new Map():new Map(snapshot);
     const existing=new Map((fresh?[]:json(LIST,[])).filter(Boolean).map(c=>[c.roomId,c]));
@@ -311,7 +357,7 @@
     localStorage.setItem(NICK,data.nick);
     localStorage.setItem(AVATAR,data.avatar);
   }
-  let running=null;
+  let running=null,lastConflicts=[];
   async function syncOnce(){
     const d=await device(),{raw,...record}=d;
     const head=await api('me',{version:d.version});
@@ -320,22 +366,32 @@
     const base=await open(raw,ctx,d.base),remote=head.vault?await open(raw,ctx,head.vault):base;
     validate(remote,d.principal,head.linked,head.imports);
     const {data:local,local:retained}=project(head.linked,read(ID),head.imports);
-    for(const room of retained){
-      if(['room/','pending/'].some(k=>base[k+room]||remote[k+room]))fail('ROOM_CONFLICT');
+    const conflicts=new Set();
+    // Advancing the vault version for an unrelated change must not turn a
+    // simultaneous delete/edit into an upload on the next device sync.
+    for(const id of d.conflicts||[]){
+      const present=data=>!!(data['room/'+id]||data['pending/'+id]);
+      if(present(local)!==present(remote))conflicts.add(id);
     }
-    const next=merge(base,local,remote);
+    for(const room of retained){
+      if(['room/','pending/'].some(k=>base[k+room]||remote[k+room]))conflicts.add(room);
+    }
+    const next=merge(base,local,remote,conflicts);
     validate(next,d.principal,head.linked,head.imports);
     let version=head.version,packed=head.vault||d.base;
     if(!equal(next,remote)){
       packed=await seal(raw,ctx,next);
       version=(await api('vault',{version,vault:packed})).version;
     }
-    if(version!==d.version){
+    const isolated=[...conflicts].sort();
+    if(version!==d.version||!equal(isolated,d.conflicts||[])){
       if(read(MARK)!==d.account||!equal(capture(head.linked,head.imports),local))fail('SYNC_CONFLICT');
-      if(!equal(local,next))apply(next,{linked:head.linked,imports:head.imports});
-      await store('put',{...record,version,base:packed});
+      if(version!==d.version&&!equal(local,next))apply(next,{linked:head.linked,imports:head.imports,conflicts});
+      await store('put',{...record,version,base:packed,conflicts:isolated});
     }
-    return {...head,localCount:retained.size};
+    for(const room of conflicts)retained.add(room);
+    lastConflicts=[...conflicts];
+    return {...head,localCount:retained.size,conflicts:lastConflicts};
   }
   function sync(){
     if(!running){
@@ -371,9 +427,19 @@
       return;
     }
     let timer,leaving=false;
+    function showStatus(){
+      let a=document.getElementById?.('fp-sync-warning200');
+      if(!lastConflicts.length){a?.remove();return;}
+      if(!a){
+        a=document.createElement('a');a.href='/account';a.id='fp-sync-warning200';
+        document.querySelector('.chat-list-top')?.after(a);
+      }
+      a.textContent='Чатов с разными данными — '+lastConflicts.length+' · Подробнее';
+    }
+    showStatus();
     function update(){
       if(leaving||document.hidden)return;
-      sync().then(()=>{document.getElementById('fp-sync-warning200')?.remove();}).catch(e=>{
+      sync().then(showStatus).catch(e=>{
         if(['SESSION_REQUIRED','LOCKED'].includes(e.message)){location.replace('/account?mode=locked');return;}
         if(document.getElementById('fp-sync-warning200'))return;
         const a=document.createElement('a');a.href='/account';a.id='fp-sync-warning200';

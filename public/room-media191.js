@@ -74,6 +74,7 @@ function open(room){
  }
  tabs.setAttribute('role','tablist');active=a;document.body.append(root);a.release=window.FPLayer173?.claim('modal','room-media191');
  view.context?.signal?.addEventListener('abort',()=>{if(active===a)close();},{once:true,signal:a.controller.signal});
+ window.FPProfiles206?.room({room,info,title,policy,close,signal:a.controller.signal});
  back.focus({preventScroll:true});void load(a);
 }
 function invalidate(room,id){

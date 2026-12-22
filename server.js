@@ -110,6 +110,27 @@ const q = {
     AND y.device_id IN (SELECT device FROM people WHERE id=@b)
     AND x.id<>y.id AND x.access_revoked=0 AND y.access_revoked=0 AND r.status='open'
     AND r.mode206='direct' LIMIT 1`),
+  // An import identifies one previously selected conversation only. It never
+  // authorizes a session, a different room or any account/profile operations.
+  listed206: db.prepare(`WITH endpoints(id) AS (VALUES(@a),(@b)), owners AS (
+      SELECT id,COALESCE((SELECT id FROM accounts200 WHERE principal=e.id),
+        (SELECT account FROM account_guests200 WHERE principal=e.id)) AS account FROM endpoints e
+    ), people AS (
+      SELECT id,id AS device,NULL AS scope FROM endpoints
+      UNION ALL SELECT o.id,a.principal,NULL FROM owners o JOIN accounts200 a ON a.id=o.account
+      UNION ALL SELECT o.id,g.principal,NULL FROM owners o JOIN account_guests200 g ON g.account=o.account
+      UNION ALL SELECT o.id,i.device,i.room FROM owners o JOIN account_room_imports206 i ON i.account=o.account
+        WHERE NOT EXISTS(SELECT 1 FROM accounts200 WHERE principal=i.device)
+          AND NOT EXISTS(SELECT 1 FROM account_guests200 WHERE principal=i.device)
+    )
+    SELECT r.public_id FROM json_each(@listed) l JOIN rooms r ON r.public_id=l.value
+    JOIN participants x ON x.room_id=r.id JOIN participants y ON y.room_id=r.id AND x.id<>y.id
+    WHERE (r.mode206 IS NULL OR r.mode206='direct') AND r.status='open'
+      AND (r.expires206 IS NULL OR r.expires206>@now)
+      AND x.access_revoked=0 AND y.access_revoked=0
+      AND EXISTS(SELECT 1 FROM people WHERE id=@a AND device=x.device_id AND (scope IS NULL OR scope=r.public_id))
+      AND EXISTS(SELECT 1 FROM people WHERE id=@b AND device=y.device_id AND (scope IS NULL OR scope=r.public_id))
+    ORDER BY l.key LIMIT 1`),
   findRoomByPublicId: db.prepare('SELECT * FROM rooms WHERE public_id = ?'),
   findRoomById: db.prepare('SELECT * FROM rooms WHERE id = ?'),
   closeRoom: db.prepare("UPDATE rooms SET status='closed', closed_at=COALESCE(closed_at, datetime('now')) WHERE id=?"),
@@ -645,7 +666,11 @@ app.post('/api/invites/:inviteCode/join', async (req, res) => {
     if (!isRoomOpen(latestRoom)) return { ok: false, reason: 'closed' };
     if (latestRoom.mode206==='direct') {
       const creator=q.listParticipantsByRoom.all(room.id)[0]?.device_id;
-      if (!creator || q.direct206.get({a:creator,b:safeDeviceId})) return {ok:false,reason:'duplicate'};
+      const listed=Array.isArray(req.body.listedRoomIds)?req.body.listedRoomIds.slice(0,1024).filter(x=>typeof x==='string'&&/^[A-Z0-9]{16}$/i.test(x)):[];
+      if (!creator || q.direct206.get({a:creator,b:safeDeviceId}) ||
+        (listed.length && q.listed206.get({a:creator,b:safeDeviceId,listed:JSON.stringify(listed),now:Date.now()}))) {
+        return {ok:false,reason:'duplicate'};
+      }
     }
     const consume = q.consumeInvite.run(safeDeviceId, invite.id);
     if (!consume.changes) return { ok: false, reason: 'used' };
@@ -1476,6 +1501,7 @@ installTypingServer({
 installUsernameServer({
   app,
   db,
+  blocked: (viewer,subject)=>Boolean(viewer&&fpUserBlocks165.relationship(viewer,subject).blockedByPeer),
   onPrivacyChanged: broadcastPresenceForSubject
 });
 installSystemEventsServer({

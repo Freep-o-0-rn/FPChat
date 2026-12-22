@@ -38,6 +38,10 @@
     return String(localStorage.getItem(DEVICE_KEY) || '').trim();
   }
 
+  function roomDevice(roomId) {
+    return STORAGE.get(STORAGE.roomState(roomId))?.deviceId||deviceId();
+  }
+
   function currentRoomId() {
     try { return String(state?.roomId || ''); } catch { return ''; }
   }
@@ -137,7 +141,7 @@
           await apiJson(`/api/user-blocks/${encodeURIComponent(latest.blockId)}`, {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ deviceId: deviceId() })
+            body: JSON.stringify({ deviceId: roomDevice(roomId) })
           });
           await refreshRoomStatus(roomId, true);
           try { window.dispatchEvent(new CustomEvent('fpchat:block-list-changed')); } catch {}
@@ -158,7 +162,7 @@
 
   async function refreshRoomStatus(roomId = currentRoomId(), force = false) {
     const id = String(roomId || '');
-    const dev = deviceId();
+    const dev = roomDevice(id);
     if (!id || !dev) return null;
     const cached = roomStatus.get(id);
     if (!force && cached?._loading) return cached;
@@ -183,7 +187,7 @@
       await apiJson('/api/user-blocks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId: deviceId(), roomId })
+        body: JSON.stringify({ deviceId: roomDevice(roomId), roomId })
       });
       await refreshRoomStatus(roomId, true);
       try { window.dispatchEvent(new CustomEvent('fpchat:block-list-changed')); } catch {}
@@ -201,7 +205,7 @@
       await apiJson(`/api/user-blocks/${encodeURIComponent(status.blockId)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId: deviceId() })
+        body: JSON.stringify({ deviceId: roomDevice(roomId) })
       });
       await refreshRoomStatus(roomId, true);
       try { window.dispatchEvent(new CustomEvent('fpchat:block-list-changed')); } catch {}
@@ -212,6 +216,7 @@
     }
   }
 
+  window.FPRoomBlocks165=Object.freeze({status:refreshRoomStatus,cached:id=>roomStatus.get(String(id)),block:blockRoomUser,unblock:unblockRoomUser});
   function installRoomMenuWrapper() {
     if (typeof showRoomMenu !== 'function' || showRoomMenu.__fpUserBlocks165) return;
     const base = showRoomMenu;

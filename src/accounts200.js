@@ -234,6 +234,7 @@ function installAccounts({app,db,origin,sockets}){
     if(!row||!row.proof)return false;
     return row.room?same(row.proof,proof):!!cookie(req,'guest')&&same(row.proof,hash(cookie(req,'guest')));
   }
+  require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
     const row=legacy.get(id);

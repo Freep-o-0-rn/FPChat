@@ -27,6 +27,17 @@ put('fpchat:active-chats',[take,skip,priv,unknown].map(roomId=>({roomId})));
 put('fpchat:room-names',{[take]:'Перенести',[skip]:'Оставить'});
 put('fpchat:chat-request-pending-rooms:v1',{[skip]:{roomId:skip,deviceId:principal,secret:'fixture-only'}});
 put(A.CONTACTS,[take,skip]);put(A.FAVORITES,[skip]);
+// A promotion may race with a metadata update for the same participant.
+const active={deviceId:principal,secret:'same',mode206:'direct'},k='room/'+take,w='pending/'+take;
+const partial={deviceId:principal,secret:'same',roomId:take};
+const after=A.merge({[w]:partial},{[k]:active},{[w]:{...partial,recoveryCode:'saved'}});
+assert.equal(after[k].recoveryCode,'saved');assert(!after[w]);
+for(const change of [{secret:'other'},{deviceId:linked},{mode206:'private-sync'}]){
+  const remote={[k]:{...active,...change},nick:'old'},conflicts=new Set();
+  const merged=A.merge({[k]:active},{[k]:active,nick:'new'},remote,conflicts);
+  assert(conflicts.has(take));assert.equal(merged[k],remote[k]);assert.equal(merged.nick,'new');
+}
+console.log('PASS metadata promotion keeps recovery and isolates different keys, identities and modes');
 const original=C.guestSnapshot(localStorage);
 const verified={deviceId:linked,room:take};
 const plan={data:A.capture([linked]),rooms:[verified]};

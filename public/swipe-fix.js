@@ -235,6 +235,8 @@
   function resolve192(){
     const top=window.FPLayer173?.topLayer?.();
     if(mediaViewerIsOpen())return null; // preserve existing photo/video gestures
+    const profile=lastVisible192('dialog.profile-dialog206[open]');
+    if(profile)return route192('profile-action','modal',profile,()=>profile.close());
     const dialog=lastVisible192('dialog.fp-checklist-dialog189[open]');
     if(dialog)return route192('checklist','modal',dialog,()=>window.FPChecklist189?.backDialog(dialog),dialog.querySelector('.fp-checklist-panel189')||dialog);
     // These are the existing modal roots, including unsupported surfaces:

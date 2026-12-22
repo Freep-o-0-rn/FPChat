@@ -100,7 +100,12 @@ assert.deepEqual([USERNAME_MIN,USERNAME_MAX],[4,32]);
 assert(usernameSearch.includes('/^[a-z0-9_]{4,32}$/'));
 assert(usernameSearch.includes('4–32 символа'));
 assert(read('public/username-profile140.js').includes('const USERNAME_MIN = 4;'));
+// Isolate the two 200.6 profile hooks and the POST fallback for long room lists.
 const originalSearch=usernameSearch.replace(profileApi,'')
+  .replace("    window.FPProfiles206?.publicSheet({sheet,avatar,handle,user,info});\n","")
+  .replace("  window.FPProfiles206?.linked();\n","")
+  .replace(".slice(0, 1024);",".slice(0, 100);")
+  .replace("    const response = rooms.length>100\n      ? await fetch('/api/chat-requests/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,targetUsername:user.username,listedRooms:rooms})})\n      : await fetch(`/api/chat-requests/status?${params.toString()}`, { cache: 'no-store' });","    const response = await fetch(`/api/chat-requests/status?${params.toString()}`, { cache: 'no-store' });")
   .replace('/^[a-z0-9_]{4,32}$/','/^[a-z0-9_]{5,32}$/')
   .replace('4–32 символа','5–32 символа');
 assert.equal(fnv1a(originalSearch),'87f4353d',

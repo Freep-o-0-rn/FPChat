@@ -242,7 +242,9 @@
   function card(event, request) {
     const root = document.createElement('div'); root.className = 'fp-system145-event';
     const profile = request?.peer || event?.payload?.sender || event?.payload?.target || {};
-    root.appendChild(head(profile));
+    const identity=head(profile);
+    if(profile.username)window.FPProfiles206?.fromRequest(identity,profile.username);
+    root.appendChild(identity);
     const text = document.createElement('div'); text.className = 'fp-system145-request-text'; text.textContent = requestText(request,event); root.appendChild(text);
     const status = request?.status || event?.payload?.status || (event?.type === 'chat_request_expired' ? 'expired' : 'pending');
     const chip = document.createElement('div'); chip.className = `fp-system147-status ${status}`; chip.textContent = statusText(status); root.appendChild(chip);
@@ -397,7 +399,7 @@
     startCountdown();
   }
   function closeOverlay() { if (!overlay) return; document.removeEventListener('keydown', keydown,true); stopCountdown(); overlay.remove(); overlay=null; }
-  function keydown(event) { if (event.key === 'Escape') { event.preventDefault(); closeOverlay(); } }
+  function keydown(event) { if (event.key === 'Escape'&&!document.querySelector('.fp-profile144-overlay')) { event.preventDefault(); closeOverlay(); } }
   async function openOverlay() {
     api()?.close?.(); closeOverlay();
     const root=document.createElement('div'); root.className='fp-system145-overlay';

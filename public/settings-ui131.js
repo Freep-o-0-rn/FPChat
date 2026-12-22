@@ -89,6 +89,7 @@
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
         ${row('about', 'about', 'О приложении', 'FPChat', `Build ${BUILD}`)}
       </div>`, () => setView('chats'));
+      window.FPProfiles206?.main(root,state.nick);
       root.querySelectorAll('[data-open]').forEach((el) => {
         el.onclick = () => {
           const page = el.dataset.open;
@@ -109,8 +110,8 @@
         : row('register', 'register', 'Создать аккаунт') +
           row('login', 'login', 'Войти в аккаунт', 'По паролю, ключу или QR-коду');
       const root = mount('Профиль', `
-        <div class="fp-settings131-card"><label for="fpNick131">Ваш ник</label>
-          <input id="fpNick131" value="${safeText(state.nick)}" autocomplete="nickname">
+        <div class="fp-settings131-card"><label for="fpNick131">Имя</label>
+          <input id="fpNick131" maxlength="48" value="${safeText(state.nick)}" autocomplete="nickname">
           <p>Изменения сохраняются автоматически.</p>
         </div>
         <div class="fp-settings131-group fp-profile-actions200">${actions}</div>`, renderMain);

@@ -75,7 +75,7 @@ function privacyDto(row) {
   };
 }
 
-function installUsernameServer({ app, db, onPrivacyChanged = null }) {
+function installUsernameServer({ app, db, onPrivacyChanged = null, blocked = null }) {
   if (!app || !db) throw new Error('username server dependencies are missing');
   if (app.__fpUsername140Installed) return;
   app.__fpUsername140Installed = true;
@@ -274,7 +274,8 @@ function installUsernameServer({ app, db, onPrivacyChanged = null }) {
 
     const isSelf = Boolean(viewerDeviceId && profile.device_id === viewerDeviceId);
     const privacy = privacyDto(q.privacyByDevice.get(profile.device_id));
-    if (!isSelf && !privacy.allowUsernameSearch) return res.json({ ok: true, found: false });
+    res.set('Cache-Control','private, no-store');
+    if (!isSelf && (!privacy.allowUsernameSearch || blocked?.(viewerDeviceId,profile.device_id))) return res.json({ ok: true, found: false });
 
     return res.json({
       ok: true,

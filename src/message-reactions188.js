@@ -306,6 +306,7 @@ function createMessageReactions188({
   function detailsProfile(row, viewerDeviceId) {
     const viewer = String(viewerDeviceId || '');
     const subject = String(row?.device_id || '');
+    if (userBlocks?.visibleProfile) return userBlocks.visibleProfile(viewer,row.device_id,row.display_name);
     const username = String(row?.profile_username || '').trim();
     const isSelf = Boolean(viewer && subject && viewer === subject);
     const privacyAllows = Number(row?.allow_username_search ?? 1) !== 0;

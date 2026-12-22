@@ -159,12 +159,14 @@
       return cleanDisplayName(nickInput.value || (typeof state !== 'undefined' ? state.nick : ''));
     }
 
+    const actions=window.FPProfiles206?.owner({body,hero,avatar,nickCard,card,signedIn,nickInput});
     function updateHero() {
       const nick = currentNick() || 'Профиль';
       const photo=localStorage.getItem('fpchat:avatar200');
       if(photo&&photo.startsWith('data:image/jpeg;base64,')){
         const img=document.createElement('img');img.src=photo;img.alt='';img.width=img.height=52;img.style.borderRadius='50%';avatar.replaceChildren(img);
       }else avatar.textContent = initials(nick);
+      actions?.(currentUsername,nick);
       heroName.textContent = nick;
       heroHandle.textContent = currentUsername ? `@${currentUsername}` : 'Username не установлен';
       hero.dataset.role = currentRole;

@@ -144,6 +144,22 @@ function createUserBlocks165(db, { presenceProjector = null } = {}) {
     };
   }
 
+  // A verified legacy guest belongs to its account everywhere. Importing
+  // a single conversation never turns its participant into an account alias.
+  let canonical,searchable;
+  function visibleProfile(viewer,subject,fallbackName){
+    if(canonical===undefined){
+      const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+      canonical=exists.get('account_guests200')?db.prepare('SELECT a.principal FROM account_guests200 g JOIN accounts200 a ON a.id=g.account WHERE g.principal=?'):null;
+      searchable=exists.get('user_privacy_settings')?db.prepare('SELECT allow_username_search AS visible FROM user_privacy_settings WHERE device_id=?'):null;
+    }
+    const id=canonical?.get(subject)?.principal||subject, actor=canonical?.get(viewer)?.principal||viewer;
+    const isSelf=actor===id;
+    if(!isSelf&&(searchable?.get(id)?.visible===0||q.blockPair.get(subject,viewer)||q.blockPair.get(id,actor)))return null;
+    const {displayName,username,role}=currentIdentity(id,fallbackName);
+    return username?{displayName,username,role,isSelf,avatarUrl:null}:null;
+  }
+
   function relationship(a, b) {
     const first = safeDeviceId(a);
     const second = safeDeviceId(b);
@@ -280,7 +296,8 @@ function createUserBlocks165(db, { presenceProjector = null } = {}) {
     const peer = roomPeer(room.id, viewer, { activeOnly: false });
     if (!peer) return { ok: true, roomPublicId, roomStatus: String(room.status || 'open'), peer: null, blockedByMe: false, blockId: null, communicationBlocked: false, presenceVisible: true, canSend: true };
     const rel = relationship(viewer, peer.device_id);
-    const identity = currentIdentity(peer.device_id, peer.display_name);
+    const profile=!peer.access_revoked&&visibleProfile(viewer,peer.device_id,peer.display_name);
+    const identity=profile||{displayName:peer.display_name,username:null};
     const presenceVisible = canViewerSeePresence(viewer, peer.device_id);
     const projectedPresence = projectPresence(peer, viewer, toIsoUtc);
     return {
@@ -291,6 +308,7 @@ function createUserBlocks165(db, { presenceProjector = null } = {}) {
         deviceId: peer.device_id,
         displayName: identity.displayName,
         username: identity.username,
+        role: identity.role || 'user',
         ...projectedPresence
       },
       blockedByMe: Boolean(rel.blockedByMe),
@@ -301,7 +319,7 @@ function createUserBlocks165(db, { presenceProjector = null } = {}) {
     };
   }
 
-  return { q, currentIdentity, relationship, roomPeer, roomSendGuard, canViewerSeePresence, participantPresenceDto, resolveUsername, block, unblock, inviteGuard, noteBlockedInviteAttempt, roomStatus };
+  return { q, currentIdentity, visibleProfile, relationship, roomPeer, roomSendGuard, canViewerSeePresence, participantPresenceDto, resolveUsername, block, unblock, inviteGuard, noteBlockedInviteAttempt, roomStatus };
 }
 
 function installUserBlocks165Server({ app, db, q: roomQ, socketsByDevice, sendWsJson, toIsoUtc, userBlocks }) {

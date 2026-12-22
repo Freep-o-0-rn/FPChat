@@ -90,17 +90,33 @@
     try { body = JSON.parse(init.body); } catch { return baseFetch(input, init); }
     if (!body?.senderDeviceId || !body?.targetUsername || body.roomPublicId || body.inviteCode) return baseFetch(input, init);
 
+    // Recheck immediately before allocating keys. A transfer or an incoming
+    // acceptance may have completed since the profile was first displayed.
+    const listedRooms = [...new Set([...(body.listedRoomIds || []),
+      ...((typeof state !== 'undefined' && state.chats) || []).map(c=>c.roomId)])].slice(0,1024);
+    body.listedRoomIds=listedRooms;
+    const check=await baseFetch('/api/chat-requests/status', {
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({deviceId:body.senderDeviceId,targetUsername:body.targetUsername,listedRooms})
+    });
+    if(!check.ok)return check;
+    const current=await check.json();
+    if(current.existingChatRoomId)return new Response(JSON.stringify({
+      ok:false,code:'CHAT_REQUEST_EXISTING_CHAT',roomPublicId:current.existingChatRoomId
+    }),{status:409,headers:{'Content-Type':'application/json'}});
     const room = await createHiddenRoom(String(body.senderDeviceId));
     const next = { ...body, roomPublicId: room.roomId, inviteCode: room.inviteCode };
     let response;
     try {
       response = await baseFetch(input, { ...init, body: JSON.stringify(next) });
     } catch (error) {
-      await deleteRoom(room);
+      // The server may have committed the request before the network failed.
+      // Keep the original pending key until the request list settles.
+      notifyChanged();
       throw error;
     }
     if (!response.ok) {
-      await deleteRoom(room);
+      if(response.status>=400&&response.status<500)await deleteRoom(room);
       return response;
     }
     try {
@@ -121,7 +137,12 @@
   function promote(request) {
     if (request?.direction !== 'outgoing' || request?.status !== 'accepted' || !request.roomPublicId) return false;
     const roomId = String(request.roomPublicId);
-    if (localActive(roomId)) { remove(roomId); return false; }
+    if (localActive(roomId)) {
+      const active=STORAGE.get(STORAGE.roomState(roomId)), waiting=get(roomId);
+      if(waiting && active.deviceId===waiting.deviceId && active.secret===waiting.secret &&
+          (!waiting.recoveryCode || active.recoveryCode===waiting.recoveryCode))remove(roomId);
+      return false;
+    }
     const pending = get(roomId);
     if (!pending?.secret || !pending?.deviceId || !pending?.recoveryCode || typeof upsertChat !== 'function') return false;
     try {

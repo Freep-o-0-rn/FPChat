@@ -642,14 +642,17 @@
   }
   function avatarSettings(){
     const done=fromProfile?returnToProfile:home;
-    screen('Аватар','Изображение будет видно в вашем профиле на ваших устройствах.');
+    screen('Аватар','После смены фото его увидите только вы. В профиле можно выбрать, кому его показывать.');
     const file=avatarField();
     primary('Сохранить',async()=>{
       if(!file.files[0])return;
-      localStorage.setItem(A.AVATAR,await photo(file.files[0]));
+      const image=await photo(file.files[0]);
+      await A.api('unpublish-photo');
+      localStorage.setItem(A.AVATAR,image);
       await A.sync();await done();
     });
     if(A.read(A.AVATAR))button('Удалить аватар',async()=>{
+      await A.api('unpublish-photo');
       localStorage.removeItem(A.AVATAR);await A.sync();await done();
     },'danger');
     backTo(done);
@@ -673,7 +676,15 @@
     if(!fromProfile)button('Безопасность',security);
     if(meta.staffUnlocked&&meta.access.permissions.includes('accounts.roles.read'))button('Роли аккаунтов',roles);
     if(!fromProfile)button('Изменить аватар',avatarSettings);
-    if(meta.localCount)note('Только на этом устройстве — '+meta.localCount+'. Эти записи не входят в копию аккаунта.');
+    if(meta.conflicts?.length){
+      const names=A.json('fpchat:room-names',{});
+      const detail=el('details');detail.open=true;
+      detail.append(el('summary','Различаются данные чатов · '+meta.conflicts.length));
+      for(const id of meta.conflicts)detail.append(el('p',String(names[id]||'Чат')+' · '+id.slice(-6)));
+      detail.append(el('small','Эти чаты не синхронизируются. Обе версии сохранены. Не выходите из аккаунта и не очищайте данные устройства.'));
+      form.append(detail);
+      button('Открыть чаты',()=>location.replace('/'));
+    }else if(meta.localCount)note('Только на этом устройстве — '+meta.localCount+'. Эти записи не входят в копию аккаунта.');
     else note('Чаты синхронизированы · '+new Date().toLocaleTimeString('ru-RU'));
     button('Выйти на этом устройстве',logout,'danger',foot);
   }
