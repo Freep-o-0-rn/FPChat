@@ -138,18 +138,29 @@
     const digest=await crypto.subtle.digest('SHA-256',enc.encode(code+':'+salt));
     return btoa(String.fromCharCode(...new Uint8Array(digest)));
   }
+  function savedCodes(){
+    const id=read(ID),codes=new Map();
+    function add(room,row){
+      if(roomPattern.test(room)&&row?.deviceId===id&&typeof row.recoveryCode==='string'&&row.recoveryCode)codes.set(room,row.recoveryCode);
+    }
+    try{for(const [room,row] of Object.entries(json(PENDING,{})))add(room,row);}catch{}
+    for(const k of Object.keys(localStorage)){
+      if(k.startsWith(ROOM))try{add(k.slice(ROOM.length),json(k,null));}catch{}
+    }
+    return codes;
+  }
+  async function loginSource(guest,includeOlder){
+    const principal=read(ID),codes=savedCodes(),anchor=codes.get(guest.room);
+    const proof=anchor?await roomProof(anchor,guest.salt):null;
+    const older=[];
+    if(includeOlder)for(const {room,salt} of guest.loginHints||[]){
+      if(codes.has(room))older.push({room,proof:await roomProof(codes.get(room),salt)});
+    }
+    return {principal,proof,older};
+  }
   async function prepareRegistration(guest){
     const first=project(),guestId=first.data.id,anchor=guest.room;
-    let proof=null;
-    if(anchor){
-      let stored;
-      try{stored=json(ROOM+anchor,null);}catch{}
-      for(const row of [stored,json(PENDING,{})[anchor]]){
-        if(row?.deviceId===guestId&&typeof row.recoveryCode==='string'&&row.recoveryCode){
-          proof=await roomProof(row.recoveryCode,guest.salt);break;
-        }
-      }
-    }
+    let {proof}=await loginSource(guest,false);
     // The room key stays inside the encrypted vault. The server only checks
     // existing memberships. Linking a whole identity still needs its proofs.
     const inspect=[...roomPairs(first.data),...first.candidates.map(({deviceId,room})=>({deviceId,room}))];
@@ -416,5 +427,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    answerKey,capture,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
+    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
 })();

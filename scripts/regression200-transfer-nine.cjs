@@ -24,19 +24,20 @@ run(async({newClient,origin,temp,errors})=>{
     await p.setViewportSize({width:393,height:852});
   });
   try{
-    for(const skip of [0,2]){
-      const user='nine_chats_'+skip,password=randomUUID(),answer=randomUUID();
+    for(const skip of [0,2,1]){
+      const reuse=skip===1;
+      const user=reuse?'test':'nine_chats_'+skip,password=reuse?'pass_6':randomUUID(),answer=randomUUID();
       const first=await client();
-      const {rooms,id}=await first.evaluate(async()=>{
+      const {rooms,id}=await first.evaluate(async reuse=>{
         const id=getOrCreateDeviceId(),rooms=[];
         for(let i=0;i<9;i++){
-          const secret=crypto.randomUUID(),recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
+          const secret=crypto.randomUUID(),code=generateRecoveryCode(),recovery=await buildRecoveryPayload(code,secret);
           const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({deviceId:id,displayName:'Тест',roomSecret:secret,...recovery})});
           if(!r.ok)throw Error('fixture failed');
           const {publicId:room}=await r.json();
-          // Simulate an older installation with working keys but no recovery codes.
-          STORAGE.set(STORAGE.roomState(room),{secret,deviceId:id});
+          // No anchor code. One fixture still holds an older independent credential.
+          STORAGE.set(STORAGE.roomState(room),{secret,deviceId:id,...(reuse&&i===0?{recoveryCode:code}:{})});
           state.roomNames[room]=['Анна','Иван','Семья','Олег','Александра','Друзья','Роман','Борис','Дарья'][i];
           state.roomMute[room]=true;upsertChat(room,{});rooms.push(room);
         }
@@ -44,11 +45,15 @@ run(async({newClient,origin,temp,errors})=>{
         for(const key of [FPAccount200.FAVORITES,FPAccount200.CONTACTS])localStorage.setItem(key,JSON.stringify(rooms));
         localStorage.setItem('fpchat:theme','dark');
         return {rooms,id};
-      });
+      },reuse);
       db.prepare('INSERT OR REPLACE INTO enrollment200(principal,proof,room,salt) '+
         'SELECT rec.device_id,rec.recovery_verifier,r.public_id,rec.recovery_salt FROM recovery rec '+
         'JOIN rooms r ON r.id=rec.room_id WHERE rec.device_id=? ORDER BY rec.id DESC LIMIT 1').run(id);
-      db.prepare("INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,'Тест')").run(id,'prior_'+skip,'prior_'+skip);
+      const prior=reuse?user:'prior_'+skip;
+      db.prepare("INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,'Тест')").run(id,prior,prior);
+      if(reuse)db.prepare('INSERT INTO guest_login_proofs206(guest,login,room,salt,proof) '+
+        'SELECT rec.device_id,?,r.public_id,rec.recovery_salt,rec.recovery_verifier FROM recovery rec '+
+        'JOIN rooms r ON r.id=rec.room_id WHERE rec.device_id=? AND r.public_id=?').run(user,id,rooms[0]);
       const before=await snapshot(first);
       await first.goto(origin+'/account?mode=register');
       await button(first,'Перенести данные');await first.locator('#newPassword').waitFor();
@@ -67,10 +72,31 @@ run(async({newClient,origin,temp,errors})=>{
       for(const room of rooms.slice(0,skip))await first.locator('[data-transfer-room="'+room+'"]').uncheck();
       assert.equal(await all.isChecked(),!skip);
       assert.equal(await first.innerText('#summary'),'Выбрано чатов — '+(9-skip)+' из 9');
-      await first.fill('#login',user);await first.fill('#name','Тест');
+      if(reuse){
+        assert.equal(await first.inputValue('#login'),user);
+        const info=first.locator('#loginStatus');
+        await info.filter({hasText:'ваш текущий логин'}).waitFor();
+        await first.fill('#login','nine_chats_0');await info.filter({hasText:'занят'}).waitFor();
+        await first.fill('#login','abc');await info.filter({hasText:'От 4'}).waitFor();
+        await first.fill('#login','@TeSt');await info.filter({hasText:'ваш текущий логин'}).waitFor();
+      }else await first.fill('#login',user);
+      await first.fill('#name',reuse?'Vi':'Тест');
       await first.fill('#newPassword',password);await first.fill('#repeat',password);
       await first.fill('#question','Какая фраза?');await first.fill('#answer',answer);
+      if(reuse){
+        await first.fill('#newPassword','short');await first.fill('#repeat','short');
+        await button(first,'Создать аккаунт');await first.locator('#status').filter({hasText:'от 6 до 256'}).waitFor();
+        await first.fill('#newPassword',password);await first.fill('#repeat',password);
+      }
       await button(first,'Создать аккаунт');await first.waitForURL(origin+'/');await ready(first);
+      if(reuse){
+        const row=db.prepare('SELECT device_id,display_name FROM user_profiles WHERE username_normalized=?').get(user);
+        assert.equal(row.display_name,'Vi');assert.notEqual(row.device_id,id);
+        assert.equal(row.device_id,await first.evaluate(()=>getOrCreateDeviceId()));
+        const out=await first.evaluate(async()=>(await fetch('/api/users/by-username?username=TeSt')).json());
+        assert.equal(out.user.username,user);
+        console.log('PASS current login reused across guest ID change, short display name, 4-character search and 6-character password');
+      }
       await first.reload();await ready(first);
       assert.equal(await sync(first),skip);
       assert.deepEqual(await snapshot(first),before);

@@ -57,6 +57,32 @@ function installAccounts({app,db,origin,sockets}){
         UNION SELECT device_id FROM user_identities WHERE display_name NOT GLOB 'Гость-[0-9][0-9][0-9][0-9][0-9]';
     `);
   }).immediate();
+  // Keep the original enrollment check for the identity. A second, older
+  // recovery credential can only carry the existing public name to a fresh ID.
+  // Freeze eligible credentials once. Later room creation/rotation cannot add any.
+  db.exec(`CREATE TABLE IF NOT EXISTS guest_login_proofs206(
+    guest TEXT NOT NULL, login TEXT NOT NULL, room TEXT NOT NULL,
+    salt TEXT NOT NULL, proof TEXT NOT NULL, PRIMARY KEY(guest,room))`);
+  db.transaction(()=>{
+    if(!sql("INSERT OR IGNORE INTO account_meta200 VALUES ('guest-login-snapshot')").run().changes)return;
+    db.exec(`INSERT INTO guest_login_proofs206(guest,login,room,salt,proof)
+      SELECT u.device_id,u.username_normalized,r.public_id,c.recovery_salt,c.recovery_verifier
+      FROM user_profiles u JOIN enrollment200 e ON e.principal=u.device_id
+      JOIN recovery c ON c.device_id=u.device_id JOIN rooms r ON r.id=c.room_id
+      JOIN participants p ON p.room_id=r.id AND p.device_id=u.device_id
+      LEFT JOIN rooms anchor ON anchor.public_id=e.room
+      LEFT JOIN recovery a ON a.room_id=anchor.id AND a.device_id=e.principal
+      WHERE u.role='user' AND e.room IS NOT NULL AND r.public_id<>e.room
+        AND (c.id<a.id OR (a.id IS NULL AND c.created_at<=u.created_at))
+        AND c.revoked=0 AND p.access_revoked=0`);
+  }).immediate();
+  const loginProofs=sql(`SELECT f.room,f.salt,f.proof FROM guest_login_proofs206 f
+    JOIN rooms r ON r.public_id=f.room
+    JOIN recovery c ON c.room_id=r.id AND c.device_id=f.guest
+    JOIN participants p ON p.room_id=r.id AND p.device_id=f.guest
+    WHERE f.guest=? AND f.login=? AND c.revoked=0 AND p.access_revoked=0
+      AND c.recovery_verifier=f.proof AND c.recovery_salt=f.salt
+      AND (r.expires206 IS NULL OR r.expires206>?)`);
   const audit=require('./account-audit200').installAudit(db);
   const roles=require('./account-roles200').installRoles(db,audit);
   const events=require('./system-events-server').createSystemEventStore(db);
@@ -191,7 +217,7 @@ function installAccounts({app,db,origin,sockets}){
   }
   let hashing=0;
   async function derive(password,salt){
-    check(typeof password==='string'&&password.length>=12&&password.length<=256,'PASSWORD_LENGTH');
+    check(typeof password==='string'&&password.length<=256&&Array.from(password).length>=6,'PASSWORD_LENGTH');
     check(hashing<2,'RATE_LIMIT',429);hashing++;
     try{return (await scrypt(password,salt,32,{N:131072,r:8,p:1,maxmem:192*1024*1024})).toString('base64url');}
     finally{hashing--;}
@@ -222,8 +248,14 @@ function installAccounts({app,db,origin,sockets}){
         setCookie(req,res,'guest',raw);issued=true;
       }
     }
-    const profile=(row?.room||owns(req,id))&&sql('SELECT username FROM user_profiles WHERE device_id=?').get(id);
-    return {room:row?.room||null,salt:row?.salt||null,username:profile?.username||'',registered:!!principal.get(id),
+    const profile=(row?.room||owns(req,id))&&sql("SELECT username_normalized FROM user_profiles WHERE device_id=? AND role='user'").get(id);
+    const username=profile?.username_normalized||'';
+    let loginHints=[];
+    if(username&&Array.isArray(b.savedRooms)&&!principal.get(id)){
+      const saved=new Set(b.savedRooms.slice(0,1024));
+      loginHints=loginProofs.all(id,username,now()).filter(x=>saved.has(x.room)).map(({room,salt})=>({room,salt}));
+    }
+    return {room:row?.room||null,salt:row?.salt||null,username,loginHints,registered:!!principal.get(id),
       canEnroll:issued||!!row?.room||owns(req,id)};
   });
   const guests=require('./account-legacy200').legacyRooms(db,principal,legacy,same,check);
@@ -252,6 +284,26 @@ function installAccounts({app,db,origin,sockets}){
       !b.proof&&Array.isArray(b.rooms)&&!principal.get(b.principal)&&
       !legacy.get(b.principal)&&!sql('SELECT 1 FROM participants WHERE device_id=? UNION SELECT 1 FROM user_profiles WHERE device_id=?').get(b.principal,b.principal);
   }
+  const publicOwner=sql('SELECT device_id,role FROM user_profiles WHERE username_normalized=?');
+  function loginStatus(req,login,source){
+    const validation=validatePublicUsername(login);
+    check(validation.ok&&validation.username===login,'USERNAME_INVALID');
+    if(byLogin.get(login))return 'taken';
+    const owner=publicOwner.get(login);
+    if(!owner)return 'free';
+    const id=source?.principal;
+    if(owner.role!=='user'||!isId(id)||owner.device_id!==id||principal.get(id))return 'taken';
+    if(owns(req,id,source.proof))return 'current';
+    if(Array.isArray(source.older)&&source.older.length<=1024){
+      const proofs=new Map(source.older.map(x=>[x?.room,x?.proof]));
+      if(loginProofs.all(id,login,now()).some(x=>same(x.proof,proofs.get(x.room))))return 'current';
+    }
+    return 'unverified';
+  }
+  post('check-login',(req,res,b)=>{
+    noSession(req);limit('check-login:'+req.ip,60);
+    return {status:loginStatus(req,loginOf(b.login),b.source)};
+  });
   post('register',async(req,res,b)=>{
     noSession(req);
     const id=b.principal,login=loginOf(b.login),name=nameOf(b.name);
@@ -268,14 +320,24 @@ function installAccounts({app,db,origin,sockets}){
     const a=db.transaction(()=>{
       const prior=sql('SELECT role,username_normalized FROM user_profiles WHERE device_id=?').get(id);
       check(!prior||prior.role==='user'&&prior.username_normalized===login,'PROFILE_MISMATCH',409);
-      check(!principal.get(id)&&!byLogin.get(login)&&!sql('SELECT 1 FROM user_profiles WHERE username_normalized=? AND device_id<>?').get(login,id),'USERNAME_TAKEN',409);
-      check(registrationOwner(req,b),'GUEST_PROOF',403);
+      check(!principal.get(id)&&registrationOwner(req,b),'GUEST_PROOF',403);
+      const source=b.ticket?b.source:{principal:id,proof:b.proof};
+      const status=loginStatus(req,login,source);
+      check(status!=='unverified','LOGIN_PROOF',409);
+      check(status!=='taken','USERNAME_TAKEN',409);
+      if(b.source&&b.ticket)check(status==='current','LEGACY_CHANGED',409);
       const extra=b.rooms===undefined?[]:b.rooms;
       const checked=guests.examine(id,extra,true);
       check(checked.length===extra.length,'LEGACY_CHANGED',409);
       const ids=new Set(checked.map(row=>row.deviceId));
       const selected=guests.transferable(b.selected===undefined?[]:b.selected);
       check(selected.length===(b.selected?.length??0),'LEGACY_CHANGED',409);
+      if(b.ticket&&status==='current'){
+        const moved=sql(`UPDATE user_profiles SET device_id=?,updated_at=datetime('now')
+          WHERE device_id=? AND username_normalized=? AND role='user'`).run(id,source.principal,login);
+        check(moved.changes===1,'LEGACY_CHANGED',409);
+        sql('DELETE FROM guest_login_proofs206 WHERE guest=?').run(source.principal);
+      }
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
       if(b.challenge)sql('INSERT INTO account_questions206 VALUES (?,?,?)').run(aid,b.challenge.question.trim(),b.challenge.salt);
@@ -289,6 +351,7 @@ function installAccounts({app,db,origin,sockets}){
       for(const other of ids)sql('INSERT INTO account_guests200(principal,account) VALUES (?,?)').run(other,aid);
       for(const deviceId of [id,...ids]){
         sql('DELETE FROM enrollment200 WHERE principal=?').run(deviceId);
+        sql('DELETE FROM guest_login_proofs206 WHERE guest=?').run(deviceId);
         for(const t of ['push_subscriptions','device_push_subscriptions'])sql('DELETE FROM '+t+' WHERE device_id=?').run(deviceId);
       }
       return byId.get(aid);

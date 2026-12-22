@@ -19,8 +19,9 @@
     ACCOUNT_BLOCKED:'Доступ к аккаунту приостановлен.',LAST_ADMIN:'Нельзя снять роль последнего администратора.',
     AUDIT_INTEGRITY:'Проверка журнала не пройдена. Результат недоступен.',NO_SESSION:'Этот сеанс уже завершён.',
     ALREADY_SIGNED_IN:'Устройство уже авторизовано. Вернитесь в настройки аккаунта.',
-    PASSWORD_LENGTH:'Пароль должен содержать от 12 до 256 символов.',PASSWORD_MATCH:'Пароли не совпадают.',
-    USERNAME_INVALID:'Используйте от 5 до 32 латинских букв, цифр или знак подчёркивания. Некоторые имена зарезервированы.',
+    PASSWORD_LENGTH:'Пароль должен содержать от 6 до 256 символов.',PASSWORD_MATCH:'Пароли не совпадают.',
+    USERNAME_INVALID:'Используйте от 4 до 32 латинских букв, цифр или знак подчёркивания. Некоторые имена зарезервированы.',
+    LOGIN_PROOF:'Это логин текущего гостя. На этом устройстве не удалось подтвердить право на него. Попробуйте исходный браузер или выберите другой логин.',
     USERNAME_TAKEN:'Этот логин занят.',PROFILE_MISMATCH:'Для переноса используйте текущий @username.',
     INVALID_QUESTION:'Задайте вопрос от 3 до 100 символов. Не пишите в нём пароль или ответ.',
     INVALID_ANSWER:'Придумайте отдельную секретную фразу от 12 символов. Не используйте пароль или текст вопроса.',
@@ -80,10 +81,10 @@
   const passwordField=()=>field('Пароль','password','password','current-password');
   function newPassword(){
     const one=field('Новый пароль','newPassword','password','new-password');
-    note('Не менее 12 символов. Используйте уникальную парольную фразу.');
+    note('От 6 символов. Лучше использовать длинную уникальную фразу.');
     const two=field('Повторите пароль','repeat','password','new-password');
     return ()=>{
-      if(one.value.length<12)fail('PASSWORD_LENGTH');
+      if(Array.from(one.value).length<6)fail('PASSWORD_LENGTH');
       if(one.value!==two.value)fail('PASSWORD_MATCH');
       return one.value;
     };
@@ -187,6 +188,60 @@
     }
     choice();
   }
+  const normalizedLogin=input=>input.value.trim().replace(/^@/,'').toLowerCase();
+  function registrationLogin(input,clean,detached){
+    const status=el('small');
+    status.id='loginStatus';status.setAttribute('role','status');form.append(status);
+    input.setAttribute('aria-describedby',status.id);
+    input.maxLength=33;
+    if(!clean&&guest.username){
+      input.value=guest.username;
+      input.readOnly=!detached;
+    }
+    let timer,revision=0,credentials;
+    function show(text,kind=''){
+      status.textContent=text;
+      status.dataset.state=kind;
+    }
+    async function check(final=false){
+      clearTimeout(timer);
+      const seq=++revision,user=normalizedLogin(input);
+      if(!/^[a-z0-9_]{4,32}$/.test(user)){
+        show('От 4 до 32 символов. Латинские буквы, цифры и _.',user?'error':'');
+        if(final)fail('USERNAME_INVALID');
+        return;
+      }
+      show('Проверяем логин…');
+      try{
+        const current=user===guest.username;
+        const source=current?await (credentials??=A.loginSource(guest,detached||clean)):undefined;
+        const result=await A.api('check-login',{login:user,source});
+        if(seq!==revision||user!==normalizedLogin(input)||!input.isConnected){
+          if(final)fail('LEGACY_CHANGED');
+          return;
+        }
+        if(result.status==='taken')fail('USERNAME_TAKEN');
+        if(result.status==='unverified')fail('LOGIN_PROOF');
+        if(result.status==='current'){
+          show('@'+user+' — ваш текущий логин. Он сохранится.','ok');
+          return source;
+        }
+        if(result.status!=='free')fail('NETWORK');
+        if(current)fail('LEGACY_CHANGED');
+        show('@'+user+' свободен','ok');
+      }catch(e){
+        if(seq===revision&&input.isConnected)show(messages[e.message]||messages.NETWORK,'error');
+        if(final)throw e;
+      }
+    }
+    input.addEventListener('input',()=>{
+      revision++;clearTimeout(timer);notice('');show('');
+      timer=setTimeout(()=>check(),320);
+    });
+    stop=()=>{revision++;clearTimeout(timer);};
+    check();
+    return ()=>check(true);
+  }
   function registrationForm({clean=false,empty=false,before,plan}){
     C.checkGuest(localStorage,before);
     const {data:preview,proof,retained,detached=false}=plan||{data:{nick:'',avatar:''},retained:[]};
@@ -231,8 +286,7 @@
     form.classList.add('registration206');
     const name=field('Имя','name','text','nickname',/^Гость-/.test(preview.nick)?'':preview.nick);
     const login=loginField();
-    if(detached&&guest.username)note('Выберите новый логин. Прежний останется у гостевого профиля.');
-    if(!clean&&!detached){login.value=guest.username;login.readOnly=!!guest.username;}
+    const checkLogin=registrationLogin(login,clean,detached);
     name.required=true;login.required=true;
     const password=newPassword(),avatar=avatarField();
     const optional=el('details');optional.append(el('summary','Добавить аватар'),avatar.parentNode);
@@ -252,8 +306,7 @@
       action.textContent=answer.disabled?'Продолжить':'Создать аккаунт';
     });
     primary('Создать аккаунт',async()=>{
-      const pass=password(),user=login.value.trim().replace(/^@/,'').toLowerCase();
-      if(!/^[a-z0-9_]{5,32}$/.test(user))fail('USERNAME_INVALID');
+      const pass=password(),user=normalizedLogin(login);
       if(!name.value.trim())return name.focus();
       const phrase=answer.value.normalize('NFKC').trim().replace(/\s+/gu,' ');
       const prompt=question.value.trim();
@@ -262,6 +315,7 @@
         if(phrase.length<12||phrase===pass.normalize('NFKC').trim())fail('INVALID_ANSWER');
         if(prompt.length<3||prompt.includes(pass)||prompt.toLowerCase().includes(phrase.toLowerCase()))fail('INVALID_QUESTION');
       }
+      const source=await checkLogin();
       const excluded=[...choices].filter(([,input])=>!input.checked).map(([room])=>room);
       const {data,rooms,selected,localOnly}=A.selectRegistration(plan||{data:preview,rooms:[]},excluded);
       data.nick=name.value.trim();data.avatar=await photo(avatar.files[0]);
@@ -276,7 +330,7 @@
         if(vault.length>750000)fail('BIG');
         const recovery=await A.proof(backup);
         C.checkGuest(localStorage,before);
-        const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,proof,rooms,selected,login:user,name:data.nick,password:pass,
+        const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,login:user,name:data.nick,password:pass,
           challenge,recovery,vault,wrapped,label:label()});
         try{
           C.checkGuest(localStorage,before);
@@ -652,7 +706,7 @@
     }
     if(!A.read(A.ID))localStorage.setItem(A.ID,crypto.randomUUID());
     if(!A.read(A.NICK))localStorage.setItem(A.NICK,'Гость-'+(10000+crypto.getRandomValues(new Uint32Array(1))[0]%90000));
-    try{guest=await A.api('guest',{principal:A.read(A.ID)});}
+    try{guest=await A.api('guest',{principal:A.read(A.ID),savedRooms:[...A.savedCodes().keys()]});}
     catch(e){if(e.message==='ALREADY_SIGNED_IN')return detach();throw e;}
     if(guest.registered||mode==='login')login();
     else if(mode==='devices')guestDevices();

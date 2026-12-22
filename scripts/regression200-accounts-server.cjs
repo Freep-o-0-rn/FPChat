@@ -77,6 +77,14 @@ async function test(){
     db.prepare("INSERT INTO recovery(room_id,device_id,recovery_salt,recovery_verifier) VALUES(?,?,'salt',?)").run(i+2,alias,proof);
     return {deviceId:alias,room,proof};
   });
+  const named=crypto.randomUUID(),older='GUEST00000000001',latest='GUEST00000000002',firstKey=token();
+  require('../src/username-server').ensureUsernameProfileSchema(db);
+  db.prepare("INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,'demo','demo','Vi')").run(named);
+  for(const code of [older,latest]){
+    const slot=db.prepare('INSERT INTO rooms(public_id) VALUES(?)').run(code).lastInsertRowid;
+    db.prepare("INSERT INTO participants(room_id,device_id,display_name) VALUES(?,?,'Vi')").run(slot,named);
+    db.prepare("INSERT INTO recovery(room_id,device_id,recovery_salt,recovery_verifier) VALUES(?,?,'salt',?)").run(slot,named,code===older?firstKey:token());
+  }
   const app=express();
   app.use(express.json());
   const accounts=installAccounts({app,db,origin:accountOrigin(config),sockets});
@@ -168,6 +176,37 @@ async function test(){
     assert.equal(accounts.socket(req,alias,ws),false);
     assert.equal((await request('me',{},claim.cookie.split(';')[0])).status,401);
     console.log('PASS legacy enrollment, origin, sessions, version conflict, single-use proof, revocation');
+    const guestInfo=(await request('guest',{principal:named,savedRooms:[older]})).body;
+    assert.equal(guestInfo.room,latest);
+    assert.deepEqual(guestInfo.loginHints,[{room:older,salt:'salt'}]);
+    assert(!JSON.stringify(guestInfo).includes(firstKey));
+    const source={principal:named,older:[{room:older,proof:firstKey}]};
+    const checkLogin=async(login,source)=>(await request('check-login',{login,source})).body;
+    assert.equal((await checkLogin('@DeMo',source)).status,'current');
+    assert.equal((await checkLogin('demo',{principal:named})).status,'unverified');
+    assert.equal((await checkLogin('demo',{principal:alias})).status,'taken');
+    assert.equal((await checkLogin('root')).code,'USERNAME_INVALID');
+    assert.equal((await checkLogin('abc')).code,'USERNAME_INVALID');
+    assert.equal((await checkLogin('abcd')).status,'free');
+    const ticket2=(await request('fresh',{})).body;
+    const form={...account,...ticket2,rooms:[],login:'@DeMo',source,password:'abc_42'};
+    assert.equal((await request('register',{...form,password:'abc_4'})).body.code,'PASSWORD_LENGTH');
+    assert.equal((await request('register',{...form,login:'abc'})).body.code,'USERNAME_INVALID');
+    assert.equal((await request('register',{...form,source:{principal:named}})).body.code,'LOGIN_PROOF');
+    db.prepare('UPDATE recovery SET revoked=1 WHERE recovery_verifier=?').run(firstKey);
+    assert.equal((await request('register',form)).body.code,'LOGIN_PROOF');
+    db.prepare('UPDATE recovery SET revoked=0 WHERE recovery_verifier=?').run(firstKey);
+    assert.equal(db.prepare("SELECT device_id FROM user_profiles WHERE username_normalized='demo'").get().device_id,named);
+    const accepted=await request('register',form);
+    assert.equal(accepted.status,200);assert.equal(accepted.body.login,'demo');
+    assert.equal(db.prepare("SELECT device_id FROM user_profiles WHERE username_normalized='demo'").get().device_id,ticket2.principal);
+    assert.equal((await checkLogin('demo',source)).status,'taken');
+    assert.equal(db.prepare('SELECT count(*) n FROM account_guests200 WHERE principal=?').get(named).n,0);
+    const auth=accepted.cookie.split(';')[0];
+    assert.equal((await request('password',{password:form.password,next:'short'},auth)).body.code,'PASSWORD_LENGTH');
+    assert.equal((await request('password',{password:form.password,next:'pass_6'},auth)).status,200);
+    assert.equal((await request('login',{login:'DEMO',password:'pass_6'})).status,200);
+    console.log('PASS 4-character login, 6-character password, prior username proof, revocation and conflict checks');
   }finally{server.close();db.close();}
   const persisted=createDb(file);
   try{

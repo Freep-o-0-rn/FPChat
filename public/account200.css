@@ -48,3 +48,6 @@ button.danger{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
 .transfer-choices206 input[role=switch]:checked::before{transform:translateX(17px)}
 .transfer-choices206 input[role=switch]:focus-visible{outline-offset:-2px;outline:2px solid var(--text)}
 @media(prefers-reduced-motion:no-preference){.transfer-choices206 input[role=switch]::before{transition:transform .14s ease-out}}
+#loginStatus[data-state=error]{color:var(--danger)}
+#loginStatus[data-state=ok]{color:#11744e}
+:root.dark #loginStatus[data-state=ok]{color:#68dca7}

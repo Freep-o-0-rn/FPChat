@@ -5,7 +5,7 @@
 
   const STYLE_ID = 'fpchat-username140-style';
   const DEVICE_KEY = 'fpchat:device-id';
-  const USERNAME_MIN = 5;
+  const USERNAME_MIN = 4;
   const USERNAME_MAX = 32;
   const USERNAME_RE = /^[a-z0-9_]+$/;
 

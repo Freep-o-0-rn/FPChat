@@ -47,7 +47,7 @@ run(async({newClient,origin,errors,temp})=>{
       if(code)info.recoveryCode=code;else delete info.recoveryCode;
       localStorage.setItem(key,JSON.stringify(info));return old;
     },{room:item.room,code});
-    const previewDetached=async(page,localCount,transferCount)=>{
+    const previewDetached=async(page,localCount,transferCount,username='')=>{
       await click(page,'Перенести данные');
       await page.locator('#newPassword').waitFor();
       assert.equal(await page.locator('#roomCode').count(),0);
@@ -56,7 +56,7 @@ run(async({newClient,origin,errors,temp})=>{
       assert.equal(await page.locator('[data-transfer-room]:checked').count(),transferCount);
       if(localCount)assert.equal(await page.innerText('#keepLocal summary'),'Только на этом устройстве — '+localCount);
       else assert.equal(await page.locator('#keepLocal').count(),0);
-      assert.equal(await page.inputValue('#login'),'');
+      assert.equal(await page.inputValue('#login'),username);
       assert(await page.isEditable('#login'));
     };
     const keep=async page=>page.evaluate(r=>[
@@ -138,12 +138,12 @@ run(async({newClient,origin,errors,temp})=>{
     const snapshot=page=>page.evaluate(r=>[localStorage.getItem('fpchat:device-id'),localStorage.getItem('fpchat:room:'+r)],local.room);
     await f.goto(origin+'/account?mode=register');
     const original=await snapshot(f);
-    await previewDetached(f,0,2);
+    await previewDetached(f,0,2,'old_206');
     const answer='phrase '+require('node:crypto').randomUUID();
     await f.fill('#name','Тест');await f.fill('#login','old_206');
     await f.fill('#newPassword',pw);await f.fill('#repeat',pw);
     await f.fill('#question','Какая фраза?');await f.fill('#answer',answer);
-    await click(f,'Создать аккаунт');await f.locator('#status').filter({hasText:'занят'}).waitFor();
+    await click(f,'Создать аккаунт');await f.locator('#status').filter({hasText:'логин текущего гостя'}).waitFor();
     assert.deepEqual(await snapshot(f),original);
     await f.fill('#login','detached_206');await click(f,'Создать аккаунт');
     await f.waitForURL(origin+'/');await ready(f);
