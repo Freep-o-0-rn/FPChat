@@ -22,6 +22,8 @@ run(async({newClient,origin,temp,errors})=>{
   const client=()=>newClient(async p=>{
     p.setDefaultTimeout(16000);
     await p.setViewportSize({width:393,height:852});
+    p.on('pageerror',e=>console.error('Browser error on',new URL(p.url()).pathname,e.name));
+    p.on('requestfailed',req=>console.error('Interrupted request',new URL(req.url()).pathname.split('/').pop(),req.failure()?.errorText));
   });
   try{
     for(const skip of [0,2,1]){
@@ -100,8 +102,16 @@ run(async({newClient,origin,temp,errors})=>{
         assert.equal(out.user.username,user);
         console.log('PASS current login reused across guest ID change, short display name, 4-character search and 6-character password');
       }
+      // A 500 ms network-idle window can end just as the debounced account
+      // update starts. Observe that update and wait for the same sync to settle.
       await first.waitForLoadState('networkidle');
+      const saved=first.waitForResponse(r=>r.url()===origin+'/api/accounts200/me'&&r.ok());
+      await first.evaluate(()=>saveRoomNames());
+      await (await saved).finished();
+      assert.equal(await sync(first),skip);
+      assert.deepEqual(errors,[],'browser errors before account reload');
       await first.reload();await ready(first);
+      assert.deepEqual(errors,[],'browser errors after account reload');
       assert.equal(await sync(first),skip);
       assert.deepEqual(await snapshot(first),before);
       assert.equal(db.prepare('SELECT count(*) n FROM account_guests200 WHERE principal=?').get(id).n,0);
@@ -133,6 +143,7 @@ run(async({newClient,origin,temp,errors})=>{
         await first.waitForFunction(()=>[...document.querySelectorAll('#messages .msg')].some(n=>Number(n.dataset.messageId)>0));
         assert(!(await second.evaluate(()=>window.observedRooms)).includes(rooms[0]));
       }
+      assert.deepEqual(errors,[],'browser errors after second-device login');
       console.log('PASS '+(9-skip)+'/9 guest chats, contacts, favorites, names, mute preferences and local exclusions survive login and remote sync');
     }
     assert.deepEqual(errors,[]);
