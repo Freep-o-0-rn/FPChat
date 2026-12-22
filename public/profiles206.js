@@ -385,10 +385,10 @@ function row(node,chat,label,privateRoom){
   node.prepend(avatar);
 }
 function header(node,id){
-  const face=el('button','p-header206');face.type='button';face.setAttribute('aria-label','Сведения о чате');
+  const face=el('button','p-header206');face.type='button';face.setAttribute('aria-label','Профиль собеседника');
   paint(face,state.roomNames[id]||shortId(id));
   if(node.querySelector('.lock206'))face.replaceChildren(icon('lock'));
-  face.onclick=()=>node.click();
+  face.onclick=()=>openRoom(id);
   node.parentElement.classList.add('p-header-box206');node.before(face);
   const back=document.getElementById('backMob');
   if(back)back.replaceChildren(icon('back'));

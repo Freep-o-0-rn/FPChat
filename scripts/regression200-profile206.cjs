@@ -158,7 +158,13 @@ run(async({newClient,origin,errors,temp})=>{
     await p.waitForSelector(sheet+' .p-face206 img');
     assert(await p.locator(sheet).evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.getBoundingClientRect().right<=innerWidth+1));
   };
-  await b.click('#roomInfo191');await same(b);
+  // With a visible peer, the title and avatar still have distinct destinations.
+  await b.click('#roomInfo191 strong');
+  await b.waitForSelector('.fp-media191-tabs');
+  assert.equal(await b.locator(sheet).count(),0);
+  await b.click('.fp-media191-head button');
+  await b.click('.chat-header .p-header206');await same(b);
+  assert.equal(await b.locator('.fp-media191-tabs').count(),0);
   assert.equal(await b.getAttribute(sheet,'data-room206'),rid);
   await b.getByText('Открыть личный чат',{exact:true}).waitFor();
   await snap(b,'profile206-sheet');
