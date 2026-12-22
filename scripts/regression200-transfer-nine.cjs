@@ -55,6 +55,9 @@ run(async({newClient,origin,temp,errors})=>{
         'SELECT rec.device_id,?,r.public_id,rec.recovery_salt,rec.recovery_verifier FROM recovery rec '+
         'JOIN rooms r ON r.id=rec.room_id WHERE rec.device_id=? AND r.public_id=?').run(user,id,rooms[0]);
       const before=await snapshot(first);
+      // Finish the background catalog/room reads before navigating away.
+      // WebKit reports interrupted page loads as access-control errors.
+      await first.waitForLoadState('networkidle');
       await first.goto(origin+'/account?mode=register');
       await button(first,'Перенести данные');await first.locator('#newPassword').waitFor();
       const all=first.locator('#transferAll'),checked=first.locator('[data-transfer-room]:checked');
@@ -97,6 +100,7 @@ run(async({newClient,origin,temp,errors})=>{
         assert.equal(out.user.username,user);
         console.log('PASS current login reused across guest ID change, short display name, 4-character search and 6-character password');
       }
+      await first.waitForLoadState('networkidle');
       await first.reload();await ready(first);
       assert.equal(await sync(first),skip);
       assert.deepEqual(await snapshot(first),before);
@@ -109,6 +113,7 @@ run(async({newClient,origin,temp,errors})=>{
         await second.locator('[aria-label="Открыть профиль @test"]').waitFor();
         await second.fill('#chatSearch','');
       }
+      await second.waitForLoadState('networkidle');
       await second.goto(origin+'/account?mode=login');
       await second.fill('#login',user);await second.fill('#password',password);await button(second,'Войти');
       await second.fill('#answer',answer);await button(second,'Открыть чаты');
