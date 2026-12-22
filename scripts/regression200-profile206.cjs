@@ -13,7 +13,21 @@ const status=(p,name,room)=>p.evaluate(async({name,room})=>{
 },{name,room});
 run(async({newClient,origin,errors,temp})=>{
  const db=new Database(path.join(temp,'test.sqlite'));
- const client=width=>newClient(async p=>{p.setDefaultTimeout(14000);await p.setViewportSize({width,height:750});});
+ const client=width=>newClient(async p=>{
+   p.setDefaultTimeout(16000);await p.setViewportSize({width,height:750});
+   p.on('pageerror',e=>console.error('Browser error on',width,new URL(p.url()).pathname,e.name));
+   p.on('requestfailed',r=>console.error('Interrupted request',width,new URL(r.url()).pathname));
+ });
+ // A network-idle event can precede a scheduled account refresh by just
+ // one tick. Wait for that refresh and its consumer before leaving the page.
+ const settle=async(p,expected)=>{
+   await p.waitForLoadState('networkidle');
+   const refreshed=p.waitForResponse(r=>r.url()===origin+'/api/accounts200/me'&&r.ok());
+   await p.evaluate(()=>window.dispatchEvent(new Event('fpchat:account-change')));
+   await (await refreshed).finished();
+   assert.deepEqual(await sync(p),expected);
+   assert.deepEqual(errors,[]);
+ };
  const register=async(p,name,login)=>{
    await p.waitForLoadState('networkidle');
    await p.goto(origin+'/account?mode=register');
@@ -83,9 +97,9 @@ run(async({newClient,origin,errors,temp})=>{
     const k=STORAGE.roomState(r);STORAGE.set(k,{...STORAGE.get(k),secret:crypto.randomUUID()});
   },room);
   assert.deepEqual(await sync(a),[room]);
-  await a.waitForLoadState('networkidle');await a.reload();await ready(a);
+  await settle(a,[room]);await a.reload();await ready(a);
   await a.waitForSelector('#fp-sync-warning200');
-  await a.waitForLoadState('networkidle');await a.click('#fp-sync-warning200');
+  await settle(a,[room]);await a.click('#fp-sync-warning200');
   await a.getByText('Различаются данные чатов · 1',{exact:true}).waitFor();
   await click(a,'Открыть чаты');await a.waitForURL(origin+'/');await ready(a);
   await a.evaluate(()=>localStorage.setItem(FPAccount200.NICK,'Анна 2'));
@@ -176,7 +190,7 @@ run(async({newClient,origin,errors,temp})=>{
   await b.evaluate(()=>showChatsList());await snap(b,'profile206-list');
   await b.fill('#chatSearch','@anna206');await b.click('[aria-label="Открыть профиль @anna206"]');
   await same(b);await snap(b,'profile206-search');await b.click(sheet+' .fp-profile144-close');
-  await b.waitForLoadState('networkidle');await b.goto(origin+'/?profile=anna206');await ready(b);await same(b);
+  await settle(b,[]);await b.goto(origin+'/?profile=anna206');await ready(b);await same(b);
   await b.click(sheet+' .fp-profile144-close');
   await b.setViewportSize({width:1100,height:760});await b.evaluate(()=>setView('settings'));
   await b.waitForSelector('[data-open=profile]');await snap(b,'profile206-settings');
