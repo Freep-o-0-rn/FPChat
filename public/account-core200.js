@@ -76,8 +76,12 @@
     (v.recoveryCode==null||typeof v.recoveryCode==='string');
   // Keep the participant from the original room. Never guess a replacement ID.
   // Local-only rows must survive both the first sign-in and subsequent merges.
-  function project(linked=[],id=read(ID)){
-    const allowed=new Set([id,...linked]),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
+  function roomAccess(id,linked,imports){
+    const allowed=new Set([id,...linked]),exact=new Map(imports.map(x=>[x.room,x.deviceId]));
+    return (room,device)=>allowed.has(device)||exact.get(room)===device;
+  }
+  function project(linked=[],id=read(ID),imports=[],unavailable=new Set()){
+    const allowed=roomAccess(id,linked,imports),data={id,nick:read(NICK)||'',avatar:read(AVATAR)||''};
     const pending=json(PENDING,{}),names=json(NAMES,{}),mute=json(MUTE,{}),list=json(LIST,[]);
     if(!Array.isArray(list)||!pending||typeof pending!=='object'||Array.isArray(pending))fail('INVALID_PROFILE');
     const preference=read(MARK)?json(LOCAL_ONLY,null):null;
@@ -101,8 +105,8 @@
       if(info?.mode206==='private'||waiting?.mode206==='private'){
         privateRooms.add(room);local.add(room);continue;
       }
-      if(excluded.has(room)){local.add(room);continue;}
-      if(!allowed.has(entry.deviceId)){
+      if(excluded.has(room)||unavailable.has(room)){local.add(room);continue;}
+      if(!allowed(room,entry.deviceId)){
         local.add(room);
         const code=info?.recoveryCode||waiting?.recoveryCode;
         candidates.push({deviceId:entry.deviceId,room,code});
@@ -121,7 +125,15 @@
     }
     return {data,local,candidates,privateRooms};
   }
-  const capture=linked=>project(linked).data;
+  const capture=(linked,imports)=>project(linked,read(ID),imports).data;
+  function roomPairs(data){
+    const pairs=new Map();
+    for(const [k,v] of Object.entries(data)){
+      const [type,room]=k.split('/');
+      if(type==='room'||type==='pending')pairs.set(room,{room,deviceId:v.deviceId});
+    }
+    return [...pairs.values()];
+  }
   async function roomProof(code,salt){
     const digest=await crypto.subtle.digest('SHA-256',enc.encode(code+':'+salt));
     return btoa(String.fromCharCode(...new Uint8Array(digest)));
@@ -138,13 +150,17 @@
         }
       }
     }
-    // A single guest ID is linked as a unit. Never sweep another local
-    // record without proof into the vault just because it uses that ID.
+    // The room key stays inside the encrypted vault. The server only checks
+    // existing memberships. Linking a whole identity still needs its proofs.
+    const inspect=[...roomPairs(first.data),...first.candidates.map(({deviceId,room})=>({deviceId,room}))];
+    let available=[];
     const incomplete=new Set(first.candidates.filter(x=>!x.code).map(x=>x.deviceId));
     const candidates=first.candidates.filter(x=>!incomplete.has(x.deviceId));
     const pairs=candidates.map(({deviceId,room})=>({deviceId,room}));
     async function verifyRooms(request){
-      const hints=await api('legacy/rooms',{...request,rooms:pairs});
+      const hints=await api('legacy/rooms',{...request,rooms:pairs,inspect});
+      if(!Array.isArray(hints.available))fail('NETWORK');
+      available=hints.available;
       const proofs=[];
       for(const {deviceId,room,salt} of hints.rooms){
         const candidate=candidates.find(x=>x.deviceId===deviceId&&x.room===room);
@@ -157,13 +173,13 @@
     // An unavailable anchor must never authorize the old principal. Independent
     // guests may still prove their own rooms. A network error aborts the preview.
     let detached=!guest.canEnroll||!!(anchor&&!proof),rooms=[];
-    if(!detached&&(pairs.length||anchor)){
+    if(!detached&&(inspect.length||anchor)){
       try{rooms=await verifyRooms({principal:guestId,proof});}
       catch(e){if(e.message!=='GUEST_PROOF')throw e;detached=true;}
     }
     if(detached){
       proof=null;
-      if(pairs.length){
+      if(inspect.length){
         const {principal,ticket}=await api('fresh');
         rooms=await verifyRooms({principal,ticket});
       }
@@ -172,17 +188,19 @@
     const linked=[...new Set(rooms.map(r=>r.deviceId))];
     // The actual new ID is issued at submit time, after the user fills the form.
     const id=detached?null:guestId;
-    const {data,local,privateRooms,candidates:remaining}=project(linked,id);
-    validate(data,id,linked);
-    const names=json(NAMES,{}),unverified=new Set(remaining.map(x=>x.room));
+    const permitted=new Map(available.map(x=>[x.room,x.deviceId]));
+    const unavailable=new Set(inspect.filter(x=>permitted.get(x.room)!==x.deviceId).map(x=>x.room));
+    const {data,local,privateRooms}=project(linked,id,available,unavailable);
+    validate(data,id,linked,available);
+    const names=json(NAMES,{});
     const retained=Array.from(local,room=>{
       const known=typeof room==='string'&&roomPattern.test(room);
       const name=known&&typeof names[room]==='string'&&names[room].trim();
-      return {title:name||(known?'Чат '+room.slice(-6):'Запись без номера'),
+      return {room,title:name||(known?'Чат '+room.slice(-6):'Запись без номера'),
         reason:privateRooms.has(room)
-          ?'Приватная комната без синхронизации':unverified.has(room)?'Доступ не подтверждён':'Неполные данные'};
+          ?'Приватная комната без синхронизации':unavailable.has(room)?'Чат недоступен для переноса':'Неполные данные'};
     });
-    return {data,proof,rooms,retained,detached};
+    return {data,proof,rooms,retained,detached,available};
   }
 
   function selectRegistration(plan,excluded){
@@ -191,21 +209,24 @@
     const localOnly=[...excluded].filter(room=>available.has(room));
     const skipped=new Set(localOnly);
     for(const k of Object.keys(data))if(skipped.has(k.split('/')[1]))delete data[k];
-    const participants=new Set(Object.entries(data).filter(([k])=>/^(room|pending)\//.test(k)).map(([,row])=>row.deviceId));
-    const rooms=plan.rooms.filter(row=>participants.has(row.deviceId));
-    validate(data,data.id,[...new Set(rooms.map(row=>row.deviceId))]);
-    return {data,rooms,localOnly};
+    // A partially selected secondary ID must not claim the skipped rooms.
+    const selected=roomPairs(data),chosen=new Set(selected.map(x=>x.room));
+    const partial=new Set(plan.rooms.filter(row=>!chosen.has(row.room)).map(row=>row.deviceId));
+    const rooms=plan.rooms.filter(row=>!partial.has(row.deviceId));
+    const linked=[...new Set(rooms.map(row=>row.deviceId))];
+    validate(data,data.id,linked,plan.available);
+    return {data,rooms,selected,localOnly:[...new Set([...localOnly,...(plan.retained||[]).map(x=>x.room).filter(x=>typeof x==='string'&&roomPattern.test(x))])]};
   }
 
-  function validate(data,id,linked=[]){
-    const allowed=new Set([id,...linked]);
+  function validate(data,id,linked=[],imports=[]){
+    const allowed=roomAccess(id,linked,imports);
     if(!data||data.id!==id||typeof data.nick!=='string'||typeof data.avatar!=='string'||
       (data.avatar&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]{1,90000}$/.test(data.avatar)))fail('INVALID_PROFILE');
     for(const [k,v] of Object.entries(data)){
       if(['id','nick','avatar'].includes(k))continue;
       if(!/^(room|name|mute|pending|listed|favorite|contact)\/[A-Z0-9]{16}$/i.test(k))fail('INVALID_PROFILE');
       if(k.startsWith('room/')||k.startsWith('pending/')){
-        if(!validRoom(v)||v.mode206==='private'||!allowed.has(v.deviceId)||(k.startsWith('pending/')&&v.roomId!==k.slice(8)))fail('INVALID_PROFILE');
+        if(!validRoom(v)||v.mode206==='private'||!allowed(k.split("/")[1],v.deviceId)||(k.startsWith('pending/')&&v.roomId!==k.slice(8)))fail('INVALID_PROFILE');
       }else if(k.startsWith('name/')?typeof v!=='string':v!==true)fail('INVALID_PROFILE');
     }
   }
@@ -220,9 +241,9 @@
     for(const k of Object.keys(merged))if(/^(name|mute|listed|favorite|contact)\//.test(k)&&!merged['room/'+k.split('/')[1]])delete merged[k];
     return merged;
   }
-  function apply(data,{fresh=false,linked=[]}={}){
-    validate(data,data.id,linked);
-    const local=fresh?new Set():project(linked).local;
+  function apply(data,{fresh=false,linked=[],imports=[]}={}){
+    validate(data,data.id,linked,imports);
+    const local=fresh?new Set():project(linked,data.id,imports).local;
     for(const room of local)if(data['room/'+room]||data['pending/'+room])fail('ROOM_CONFLICT');
     const snapshot=C.snapshot(localStorage),entries=fresh?new Map():new Map(snapshot);
     const existing=new Map((fresh?[]:json(LIST,[])).filter(Boolean).map(c=>[c.roomId,c]));
@@ -256,12 +277,13 @@
     if(typeof state!=='undefined'){
       state.nick=data.nick;state.roomNames=json(NAMES,{});state.roomMute=json(MUTE,{});state.chats=json(LIST,[]);
       renderChats();
+      if(state.ws?.catalog206)window.sendClientState?.();
     }
   }
   const vaultContext=id=>'FPChat/vault/200/'+id;
   async function remember(result,raw,fresh,registration=null){
     const data=await open(raw,vaultContext(result.principal),result.vault);
-    validate(data,result.principal,result.linked);
+    validate(data,result.principal,result.linked,result.imports);
     const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
     const wrapped=await seal(key,'device/'+result.account,raw);
     const d={key,wrapped,principal:result.principal,account:result.account,session:result.session,
@@ -273,7 +295,7 @@
       catch(e){await store('clear').catch(()=>{});throw e;}
       return;
     }
-    if(fresh)apply(data,{fresh:result.principal!==read(ID),linked:result.linked});
+    if(fresh)apply(data,{fresh:result.principal!==read(ID),linked:result.linked,imports:result.imports});
     localStorage.setItem(MARK,result.account);
     localStorage.setItem(NICK,data.nick);
     localStorage.setItem(AVATAR,data.avatar);
@@ -285,21 +307,21 @@
     if(head.account!==d.account||head.session!==d.session)fail('SESSION_REQUIRED');
     const ctx=vaultContext(d.principal);
     const base=await open(raw,ctx,d.base),remote=head.vault?await open(raw,ctx,head.vault):base;
-    validate(remote,d.principal,head.linked);
-    const {data:local,local:retained}=project(head.linked);
+    validate(remote,d.principal,head.linked,head.imports);
+    const {data:local,local:retained}=project(head.linked,read(ID),head.imports);
     for(const room of retained){
       if(['room/','pending/'].some(k=>base[k+room]||remote[k+room]))fail('ROOM_CONFLICT');
     }
     const next=merge(base,local,remote);
-    validate(next,d.principal,head.linked);
+    validate(next,d.principal,head.linked,head.imports);
     let version=head.version,packed=head.vault||d.base;
     if(!equal(next,remote)){
       packed=await seal(raw,ctx,next);
       version=(await api('vault',{version,vault:packed})).version;
     }
     if(version!==d.version){
-      if(read(MARK)!==d.account||!equal(capture(head.linked),local))fail('SYNC_CONFLICT');
-      if(!equal(local,next))apply(next,{linked:head.linked});
+      if(read(MARK)!==d.account||!equal(capture(head.linked,head.imports),local))fail('SYNC_CONFLICT');
+      if(!equal(local,next))apply(next,{linked:head.linked,imports:head.imports});
       await store('put',{...record,version,base:packed});
     }
     return {...head,localCount:retained.size};

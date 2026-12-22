@@ -40,6 +40,13 @@ for(const room of [priv,unknown])assert.equal(selected.data['room/'+room],undefi
 assert.equal(selected.data['room/'+take].deviceId,linked);
 assert.equal(A.selectRegistration(plan,[take,skip]).rooms.length,0);
 assert.equal(A.selectRegistration(plan,[]).data['room/'+skip].deviceId,principal);
+const imported={deviceId:foreign,room:unknown};
+assert.equal(A.capture([], [imported])['room/'+unknown].deviceId,foreign);
+assert.equal(A.capture([], [{deviceId:foreign,room:take}])['room/'+unknown],undefined);
+const injected={...selected.data,['room/'+unknown]:{deviceId:foreign,secret:'test'}};
+assert.throws(()=>A.validate(injected,principal,[linked],[{deviceId:foreign,room:skip}]),/INVALID_PROFILE/);
+const fullPlan={data:A.capture([linked]),rooms:[verified,{deviceId:linked,room:skip}],available:[verified]};
+assert.equal(A.selectRegistration(fullPlan,[skip]).rooms.length,0);
 assert.deepEqual(C.guestSnapshot(localStorage),original);
 C.installAccountKeepingRooms(localStorage,original,'test-account',principal,'Тест','',selected.localOnly);
 assert.equal(A.capture([linked])['room/'+skip],undefined);

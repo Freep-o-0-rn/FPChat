@@ -37,10 +37,14 @@ section:has(.registration206) h1{margin-top:0;font-size:22px}
 #status:not(:empty){position:sticky;bottom:10px;background:var(--card);border:1px solid currentColor;padding:10px;border-radius:12px}
 button.danger{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
 
-.transfer-choices206{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:13px;display:grid;gap:4px}
-.transfer-choices206 legend{font-weight:600}
-.transfer-choices206 .check{gap:10px;min-height:40px;overflow-wrap:anywhere;cursor:pointer}
-.transfer-choices206 input[role=switch]{appearance:none;width:36px;height:22px;padding:0;border:1px solid var(--muted);border-radius:100px;background:var(--field);position:relative}
-.transfer-choices206 input[role=switch]::before{content:"";position:absolute;inset:3px auto 3px 3px;aspect-ratio:1;border-radius:50%;background:var(--muted)}
-.transfer-choices206 input[role=switch]:checked{background:var(--accent);border-color:var(--accent)}
-.transfer-choices206 input[role=switch]:checked::before{left:auto;right:3px;background:var(--card)}
+.transfer-choices206{min-inline-size:0;margin:0;padding:0 13px;background:var(--field);border:0;border-radius:15px}
+.transfer-choices206 label{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px;cursor:pointer}
+.transfer-choices206 span{overflow-wrap:anywhere;min-width:0}
+.transfer-list206{max-height:460px;overflow-y:auto;scrollbar-width:thin}
+.transfer-list206 label{border-top:1px solid var(--line);font-weight:400}
+.transfer-choices206 input[role=switch]{appearance:none;-webkit-appearance:none;flex:0 0 42px;width:42px;height:25px;padding:0;border:0;border-radius:100px;background:var(--muted);position:relative}
+.transfer-choices206 input[role=switch]::before{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003}
+.transfer-choices206 input[role=switch]:checked{background:#0877cf}
+.transfer-choices206 input[role=switch]:checked::before{transform:translateX(17px)}
+.transfer-choices206 input[role=switch]:focus-visible{outline-offset:-2px;outline:2px solid var(--text)}
+@media(prefers-reduced-motion:no-preference){.transfer-choices206 input[role=switch]::before{transition:transform .14s ease-out}}

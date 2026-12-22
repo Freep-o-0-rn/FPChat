@@ -115,7 +115,18 @@ async function test(){
     db.prepare("INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,'named_200','named_200','Имя')").run(alias);
     assert.deepEqual(await preview(rooms),[]);
     db.prepare('DELETE FROM user_profiles WHERE device_id=?').run(alias);
+    const selected=rooms.map(({room,deviceId})=>({room,deviceId}));
+    const inspect=async items=>(await request('legacy/rooms',{...fresh,rooms:[],inspect:items})).body.available;
+    assert.deepEqual(await inspect(selected),selected);
+    assert.deepEqual(await inspect([{room,deviceId:alias}]),[]);
+    db.prepare("UPDATE rooms SET mode206='private' WHERE id=3").run();
+    assert.deepEqual(await inspect(selected),selected.slice(0,1));
+    db.prepare("UPDATE rooms SET mode206=NULL,expires206=1 WHERE id=3").run();
+    assert.deepEqual(await inspect(selected),selected.slice(0,1));
+    db.prepare("UPDATE rooms SET expires206=NULL WHERE id=3").run();
     db.prepare('UPDATE participants SET access_revoked=1 WHERE room_id=3').run();
+    assert.equal((await request('register',{...account,...fresh,rooms:[],selected})).body.code,'LEGACY_CHANGED');
+    assert.equal(db.prepare('SELECT count(*) n FROM account_room_imports206').get().n,0);
     assert.deepEqual(await preview(rooms),[]);
     db.prepare('UPDATE participants SET access_revoked=0 WHERE room_id=3').run();
     db.prepare('UPDATE recovery SET recovery_verifier=? WHERE room_id=3').run('changed');
@@ -132,6 +143,9 @@ async function test(){
     assert.equal(me.body.access.role,'user');
     assert.equal(me.body.principal,principal);
     assert.deepEqual(me.body.linked,[alias]);
+    assert.deepEqual(await inspect(selected),[]);
+    assert.deepEqual(me.body.imports,[]);
+    console.log('PASS exact room checks reject revoked, expired, private and already registered guests');
     const linkedGuest=await request('guest',{principal:alias});
     assert.equal(linkedGuest.body.registered,true);
     assert.equal(linkedGuest.body.canEnroll,false);

@@ -16,10 +16,10 @@ run(async({newClient,origin,errors,temp})=>{
     p.setDefaultTimeout(13000);
     await p.setViewportSize({width:360,height:760});
   });
-  const fixtures=(p,count)=>p.evaluate(async count=>{
+  const fixtures=(p,count,oneGuest=false)=>p.evaluate(async({count,oneGuest})=>{
     const result=[];
     for(let i=0;i<count;i++){
-      const id=i?crypto.randomUUID():getOrCreateDeviceId(),secret=crypto.randomUUID(),code=generateRecoveryCode();
+      const id=i&&!oneGuest?crypto.randomUUID():getOrCreateDeviceId(),secret=crypto.randomUUID(),code=generateRecoveryCode();
       const recovery=await buildRecoveryPayload(code,secret);
       const res=await fetch('/api/rooms',{method:'POST',headers:{'content-type':'application/json'},
         body:JSON.stringify({deviceId:id,roomSecret:secret,displayName:'Тест',...recovery})});
@@ -30,7 +30,7 @@ run(async({newClient,origin,errors,temp})=>{
       result.push({id,room});
     }
     return result;
-  },count);
+  },{count,oneGuest});
   const p=await client();
   const [main,old,unverified]=await fixtures(p,3);
   const db=new Database(path.join(temp,'test.sqlite'));
@@ -41,6 +41,7 @@ run(async({newClient,origin,errors,temp})=>{
       'SELECT rec.device_id,rec.recovery_verifier,r.public_id,rec.recovery_salt FROM recovery rec '+
       'JOIN rooms r ON r.id=rec.room_id WHERE rec.device_id=?').run(item.id);
     [main,old].forEach(enroll);
+    db.prepare("UPDATE participants SET access_revoked=1 WHERE device_id=?").run(unverified.id);
     const setCode=(page,item,code)=>page.evaluate(({room,code})=>{
       const key='fpchat:room:'+room,info=JSON.parse(localStorage.getItem(key)),old=info.recoveryCode;
       if(code)info.recoveryCode=code;else delete info.recoveryCode;
@@ -51,8 +52,10 @@ run(async({newClient,origin,errors,temp})=>{
       await page.locator('#newPassword').waitFor();
       assert.equal(await page.locator('#roomCode').count(),0);
       assert.equal(await page.innerText('#title'),'Создать аккаунт');
-      assert((await page.innerText('#summary')).includes('переноса — '+transferCount));
-      assert.equal(await page.innerText('#keepLocal summary'),'Только на этом устройстве — '+localCount);
+      assert.equal(await page.innerText('#summary'),'Выбрано чатов — '+transferCount+' из '+transferCount);
+      assert.equal(await page.locator('[data-transfer-room]:checked').count(),transferCount);
+      if(localCount)assert.equal(await page.innerText('#keepLocal summary'),'Только на этом устройстве — '+localCount);
+      else assert.equal(await page.locator('#keepLocal').count(),0);
       assert.equal(await page.inputValue('#login'),'');
       assert(await page.isEditable('#login'));
     };
@@ -73,10 +76,10 @@ run(async({newClient,origin,errors,temp})=>{
     await click(p,'Создать аккаунт');
     await click(p,'Перенести данные');await p.locator('#keepLocal').waitFor();
     assert(await p.evaluate(()=>!localStorage.getItem(FPDomainMigrationContract195.JOURNAL)&&localStorage.getItem('fpchat:nick')!=='Interrupted'));
-    assert.match(await p.innerText('#summary'),/переноса — 2/);
+    assert.match(await p.innerText('#summary'),/Выбрано чатов — 2 из 2/);
     assert.match(await p.innerText('#content'),/Только на этом устройстве — 2/);
     await p.click('details summary');
-    assert.match(await p.innerText('details'),/Чат 2 · Доступ не подтверждён/);
+    assert.match(await p.innerText('details'),/Чат 2 · Чат недоступен для переноса/);
     assert.match(await p.innerText('details'),/Неполные данные/);
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await click(p,'Назад');await click(p,'Отмена');assert.deepEqual(await keep(p),before);
@@ -85,7 +88,7 @@ run(async({newClient,origin,errors,temp})=>{
     const code=await setCode(p,main,null);
     await click(p,'Создать аккаунт');
     for(const value of ['wrong',code]){
-      await previewDetached(p,3,1);
+      await previewDetached(p,2,2);
       await click(p,'Назад');
       assert.equal(await p.evaluate(()=>localStorage.getItem('fpchat:device-id')),main.id);
       assert.deepEqual(await keep(p),before);
@@ -94,7 +97,7 @@ run(async({newClient,origin,errors,temp})=>{
       await click(p,'Отмена');await click(p,'Создать аккаунт');
     }
     await click(p,'Перенести данные');await p.locator('#newPassword').waitFor();
-    assert.match(await p.innerText('#summary'),/переноса — 2/);
+    assert.match(await p.innerText('#summary'),/Выбрано чатов — 2 из 2/);
     console.log('PASS missing and stale local proof open registration directly, cancellation preserves guest');
     await p.fill('#login','mixed_200');await p.fill('#name','Профиль');
     await p.fill('#newPassword',pw);await p.fill('#repeat',pw);
@@ -135,7 +138,7 @@ run(async({newClient,origin,errors,temp})=>{
     const snapshot=page=>page.evaluate(r=>[localStorage.getItem('fpchat:device-id'),localStorage.getItem('fpchat:room:'+r)],local.room);
     await f.goto(origin+'/account?mode=register');
     const original=await snapshot(f);
-    await previewDetached(f,1,1);
+    await previewDetached(f,0,2);
     const answer='phrase '+require('node:crypto').randomUUID();
     await f.fill('#name','Тест');await f.fill('#login','old_206');
     await f.fill('#newPassword',pw);await f.fill('#repeat',pw);
@@ -150,7 +153,7 @@ run(async({newClient,origin,errors,temp})=>{
       const r=await FPAccount200.sync();
       return {id:r.principal,linked:r.linked,local:r.localCount};
     });
-    assert.deepEqual(me,{id:after[0],linked:[linked.id],local:1});
+    assert.deepEqual(me,{id:after[0],linked:[linked.id],local:0});
     assert.equal(db.prepare('SELECT username FROM user_profiles WHERE device_id=?').get(local.id).username,'old_206');
     assert.equal(db.prepare('SELECT count(*) n FROM enrollment200 WHERE principal=?').get(local.id).n,1);
     await open(f,local);
@@ -162,26 +165,29 @@ run(async({newClient,origin,errors,temp})=>{
     await next.fill('#login','detached_206');await next.fill('#password',pw);await click(next,'Войти');
     await next.fill('#answer',answer);await click(next,'Открыть чаты');
     await next.waitForURL(origin+'/');await ready(next);
-    assert.deepEqual(await snapshot(next),[after[0],null]);
+    assert.deepEqual(await snapshot(next),after);
+    await open(next,local);
+    await next.locator('#messages .msg').filter({hasText:'Сохранено на устройстве'}).waitFor();
+    assert.deepEqual(await next.evaluate(async()=>(await FPAccount200.sync()).imports),[{room:local.room,deviceId:local.id}]);
     await open(next,linked);
 
     // A single local room with no saved proof should never block sign-up.
     const single=await client(),[only]=await fixtures(single,1);
     enroll(only);await setCode(single,only,null);
     await single.goto(origin+'/account?mode=register');
-    await previewDetached(single,1,0);
+    await previewDetached(single,0,1);
     await click(single,'Назад');
     assert.equal(await single.evaluate(()=>localStorage.getItem('fpchat:device-id')),only.id);
     db.prepare('DELETE FROM enrollment200 WHERE principal=?').run(only.id);
     await single.reload();
-    await previewDetached(single,1,0);
+    await previewDetached(single,0,1);
     await single.fill('#name','Тест');await single.fill('#login','single_206');
     await single.fill('#newPassword',pw);await single.fill('#repeat',pw);
     await single.fill('#question','Какая фраза?');await single.fill('#answer',answer);
     await click(single,'Создать аккаунт');await single.waitForURL(origin+'/');await ready(single);
-    assert.equal(await single.evaluate(async()=>(await FPAccount200.sync()).localCount),1);
+    assert.equal(await single.evaluate(async()=>(await FPAccount200.sync()).localCount),0);
     await open(single,only);
-    const selective=await client(),[skip,take]=await fixtures(selective,2);
+    const selective=await client(),[skip,take]=await fixtures(selective,2,true);
     [skip,take].forEach(enroll);
     const localRoom=page=>page.evaluate(room=>localStorage.getItem('fpchat:room:'+room),skip.room);
     const originalRoom=await localRoom(selective);
@@ -214,6 +220,6 @@ run(async({newClient,origin,errors,temp})=>{
     console.log('PASS selected guest chats sync, opted-out chats survive reload without reaching a second device');
     assert.deepEqual(errors,[]);
     console.log('PASS single local chat with no code or enrollment opens the form and remains usable');
-    console.log('PASS new account keeps unverified guest local, syncs verified rooms only and preserves data on failed registration');
+    console.log('PASS legacy keys transfer without a code or ownership change, failed registration preserves guest data');
   }finally{db.close();}
 },{engine,hostname:'localhost'}).catch(e=>{console.error(e);process.exitCode=1;});

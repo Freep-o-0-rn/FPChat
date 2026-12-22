@@ -35,6 +35,9 @@ function installAccounts({app,db,origin,sockets}){
     CREATE TABLE IF NOT EXISTS account_guests200(
       principal TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS account_guests_owner200 ON account_guests200(account);
+    CREATE TABLE IF NOT EXISTS account_room_imports206(
+      account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE,
+      room TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(account,room));
     CREATE TABLE IF NOT EXISTS account_questions206(
       account TEXT PRIMARY KEY REFERENCES accounts200(id) ON DELETE CASCADE,
       question TEXT NOT NULL, salt TEXT NOT NULL);
@@ -64,6 +67,10 @@ function installAccounts({app,db,origin,sockets}){
   const principal={get:id=>owner.get(id,id)};
   const guestIds=sql('SELECT principal FROM account_guests200 WHERE account=? ORDER BY principal').pluck();
   const linked=account=>guestIds.all(account);
+  // Scope for the encrypted client snapshot only. Never include these in
+  // principal lookup, guest enrollment or permissions for another identity.
+  const imports=sql('SELECT room,device AS deviceId FROM account_room_imports206 WHERE account=?');
+  const addImport=sql('INSERT INTO account_room_imports206(account,room,device) VALUES(?,?,?)');
   const byLogin=sql('SELECT * FROM accounts200 WHERE login=?');
   const byId=sql('SELECT * FROM accounts200 WHERE id=?');
   const session=sql(`SELECT s.id,s.account,s.seen,s.expires,a.principal,a.login FROM sessions200 s
@@ -119,7 +126,7 @@ function installAccounts({app,db,origin,sockets}){
     setCookie(req,res,'session',raw);
     req.auditActor=a.id;
     if(req.path!==base+'register')notify(a,'Новый вход в FPChat · '+label+'. Проверьте список устройств в настройках аккаунта.');
-    return {session:id,account:a.id,linked:linked(a.id),principal:a.principal,login:a.login,vault:a.vault,version:a.version};
+    return {session:id,account:a.id,linked:linked(a.id),imports:imports.all(a.id),principal:a.principal,login:a.login,vault:a.vault,version:a.version};
   }
   const question=sql('SELECT question,salt FROM account_questions206 WHERE account=?');
   const freshProfiles=new Map();
@@ -223,7 +230,8 @@ function installAccounts({app,db,origin,sockets}){
   for(const step of ['rooms','verify'])post('legacy/'+step,(req,res,b)=>{
     noSession(req);limit('legacy:'+req.ip,20);
     check(isId(b.principal)&&!principal.get(b.principal)&&registrationOwner(req,b),'GUEST_PROOF',403);
-    return {rooms:guests.examine(b.principal,b.rooms,step==='verify')};
+    const available=step==='rooms'&&b.inspect!==undefined?guests.transferable(b.inspect):undefined;
+    return {rooms:guests.examine(b.principal,b.rooms,step==='verify'),available};
   });
   // Allocate a new principal without overwriting the existing guest cookie. An
   // unsuccessful registration must leave the old guest eligible to transfer.
@@ -265,6 +273,9 @@ function installAccounts({app,db,origin,sockets}){
       const extra=b.rooms===undefined?[]:b.rooms;
       const checked=guests.examine(id,extra,true);
       check(checked.length===extra.length,'LEGACY_CHANGED',409);
+      const ids=new Set(checked.map(row=>row.deviceId));
+      const selected=guests.transferable(b.selected===undefined?[]:b.selected);
+      check(selected.length===(b.selected?.length??0),'LEGACY_CHANGED',409);
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
       if(b.challenge)sql('INSERT INTO account_questions206 VALUES (?,?,?)').run(aid,b.challenge.question.trim(),b.challenge.salt);
@@ -272,7 +283,9 @@ function installAccounts({app,db,origin,sockets}){
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,login,login,name);
       sql(`INSERT INTO user_identities(device_id,display_name) VALUES(?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,name);
-      const ids=new Set(checked.map(row=>row.deviceId));
+      for(const {room,deviceId} of selected){
+        if(deviceId!==id&&!ids.has(deviceId))addImport.run(aid,room,deviceId);
+      }
       for(const other of ids)sql('INSERT INTO account_guests200(principal,account) VALUES (?,?)').run(other,aid);
       for(const deviceId of [id,...ids]){
         sql('DELETE FROM enrollment200 WHERE principal=?').run(deviceId);
@@ -293,7 +306,7 @@ function installAccounts({app,db,origin,sockets}){
   });
   post('me',req=>{
     const s=authorized(req),a=byId.get(s.account);
-    return {hasQuestion:!!question.get(s.account),access:roles.get(s.account),linked:linked(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
+    return {hasQuestion:!!question.get(s.account),access:roles.get(s.account),linked:linked(s.account),imports:imports.all(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
       vault:req.body.version===a.version?undefined:a.vault,
       devices:sql('SELECT id,label,created,seen,expires FROM sessions200 WHERE account=? AND expires>? ORDER BY seen DESC').all(a.id,now()),
       passkeys:sql('SELECT id,created FROM credentials200 WHERE account=?').all(a.id)};

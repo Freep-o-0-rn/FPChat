@@ -831,6 +831,7 @@ app.delete('/api/rooms/:publicId/draft', (req, res) => {
 // Account devices share a participant ID. Only the browser listing a local
 // room receives its live events. This filter does not grant membership.
 function receivesRoom206(ws,roomId) {
+  if(ws.catalog206&&!ws.catalog206.has(roomId))return false;
   return !localRooms206.has(roomId) || ws.local206?.has(roomId);
 }
 function sendWsJson(ws, payload) {
@@ -931,11 +932,10 @@ function countOnlineRoomParticipants188(roomId) {
 }
 function syncDevicePresence(deviceId) {
   if (!deviceId) return;
-  const visible = hasVisibleSocketForDevice(deviceId);
+  const visible=[...(socketsByDevice.get(deviceId)||[])].filter(ws=>ws.visible&&ws.readyState===WebSocket.OPEN);
   const participantRooms = q.listParticipantRoomsByDevice.all(deviceId);
   for (const participant of participantRooms) {
-    const online=participant.mode206==='private'?
-      [...(socketsByDevice.get(deviceId)||[])].some(ws=>ws.visible&&ws.readyState===WebSocket.OPEN&&receivesRoom206(ws,participant.room_public_id)):visible;
+    const online=visible.some(ws=>receivesRoom206(ws,participant.room_public_id));
     if (Boolean(participant.online) === online) continue;
     if (online) q.setParticipantOnline.run(participant.room_id, deviceId);
     else q.setParticipantOffline.run(participant.room_id, deviceId);
@@ -1286,6 +1286,9 @@ wss.on('connection', (ws, req) => {
   ws.activeRoomId = null;
   ws.subscribedRooms = new Set();
   ws.local206 = new Set();
+  // Wait for this device's room list before sending any per-room events.
+  // Older clients keep their existing subscription protocol.
+  if(url.searchParams.get('catalog206')==='1')ws.catalog206=new Set();
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});
@@ -1293,7 +1296,7 @@ wss.on('connection', (ws, req) => {
   const participantRooms = q.listParticipantRoomsByDevice.all(ws.deviceId);
   for (const participant of participantRooms) ws.subscribedRooms.add(participant.room_public_id);
   getDeviceSockets(deviceId).add(ws);
-  for (const participant of participantRooms) {
+  if(!ws.catalog206)for (const participant of participantRooms) {
     sendUnreadStateToDevice(participant.room_public_id, ws.deviceId);
     if (participant.room_status === ROOM_CLOSED) {
       sendWsJson(ws, { type: 'room:state', roomId: participant.room_public_id, status: ROOM_CLOSED, closedAt: toIsoUtc(participant.closed_at) });
@@ -1308,10 +1311,17 @@ wss.on('connection', (ws, req) => {
     if (!payload || typeof payload !== 'object') return;
 
     if (payload.type === 'client:state') {
-      if (Array.isArray(payload.local206)) {
-        const previous=ws.local206;
-        ws.local206=new Set(payload.local206.filter(id=>localRooms206.has(id)));
-        for(const id of ws.local206)if(!previous.has(id))sendUnreadStateToDevice(id,ws.deviceId);
+      const previous=ws.catalog206||ws.local206;
+      if(Array.isArray(payload.local206))ws.local206=new Set(payload.local206.filter(id=>localRooms206.has(id)));
+      if(ws.catalog206&&Array.isArray(payload.catalog206)){
+        ws.catalog206=new Set(payload.catalog206.filter(id=>typeof id==='string'&&/^[A-Z0-9]{16}$/i.test(id)));
+      }
+      for(const id of ws.catalog206||ws.local206){
+        if(previous.has(id)||!receivesRoom206(ws,id))continue;
+        const room=q.findRoomByPublicId.get(id);
+        if(!room||!q.findParticipant.get(room.id,ws.deviceId))continue;
+        sendUnreadStateToDevice(id,ws.deviceId);
+        if(room.status===ROOM_CLOSED)sendWsJson(ws,{type:'room:state',roomId:id,status:ROOM_CLOSED,closedAt:toIsoUtc(room.closed_at)});
       }
       ws.activeRoomId = typeof payload.activeRoomId === 'string' ? payload.activeRoomId.slice(0, 64) : null;
       ws.visible = payload.visible === true;

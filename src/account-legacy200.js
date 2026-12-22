@@ -30,6 +30,23 @@ function legacyRooms(db,principal,legacy,same,check){
     }
     return accepted;
   }
-  return {examine};
+  // A guest may carry the local key of an existing room to another browser.
+  // This does not enroll that guest, assign a username or authorize any API.
+  const membership=db.prepare(`SELECT 1 FROM participants p JOIN rooms r ON p.room_id=r.id
+    WHERE r.public_id=? AND p.device_id=? AND p.access_revoked=0
+    AND COALESCE(r.mode206,'')<>'private' AND (r.expires206 IS NULL OR r.expires206>?)`);
+  function transferable(items){
+    check(Array.isArray(items)&&items.length<=1024,'INVALID_PROFILE');
+    const seen=new Set(),result=[];
+    for(const item of items){
+      const {room,deviceId}=item||{};
+      check(typeof room==='string'&&/^[A-Z0-9]{16}$/i.test(room)&&!seen.has(room)&&
+        typeof deviceId==='string'&&/^[a-zA-Z0-9._:-]{1,64}$/.test(deviceId),'INVALID_PROFILE');
+      seen.add(room);
+      if(!principal.get(deviceId)&&membership.get(room,deviceId,Date.now()))result.push({room,deviceId});
+    }
+    return result;
+  }
+  return {examine,transferable};
 }
 module.exports={legacyRooms};

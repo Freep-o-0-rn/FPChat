@@ -51,8 +51,10 @@
   async function run(fn){
     if(busy)return;busy=true;notice('');
     form.setAttribute('aria-busy','true');
+    const transfer=form.querySelector('.transfer-choices206');
+    if(transfer)transfer.disabled=true;
     try{await fn();}catch(e){error(e);}
-    finally{busy=false;form.removeAttribute('aria-busy');}
+    finally{if(transfer)transfer.disabled=false;busy=false;form.removeAttribute('aria-busy');}
   }
   function screen(title,summary){
     stop();stop=()=>{};submit=null;
@@ -187,40 +189,49 @@
   }
   function registrationForm({clean=false,empty=false,before,plan}){
     C.checkGuest(localStorage,before);
-    const {data:preview,proof,rooms:verified,retained,detached=false}=plan||{data:{nick:'',avatar:''},rooms:[],retained:[]},localCount=retained.length;
-    const available=[...new Set(Object.keys(preview).filter(k=>/^(room|pending)\//.test(k)).map(k=>k.split('/')[1]))];
-    const count=available.length;
+    const {data:preview,proof,retained,detached=false}=plan||{data:{nick:'',avatar:''},retained:[]};
+    const available=new Set(Object.keys(preview).filter(k=>/^(room|pending)\//.test(k)).map(k=>k.split('/')[1]));
     const choices=new Map();
-    screen('Создать аккаунт',clean&&!empty?'После регистрации гостевой профиль будет удалён с этого устройства.':count||localCount?'Чатов для переноса — '+count+'. Сообщения останутся на месте.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
-    if(detached)note(guest.username?'Выберите новый логин. Прежний останется у гостевого профиля.':'Аккаунт получит новый ID.');
-    if(count){
-      const selection=el('fieldset','','transfer-choices206');
-      selection.append(el('legend','Что перенести в аккаунт'));
-      const counter=el('small');
-      const refresh=()=>{const selected=[...choices.values()].filter(x=>x.checked).length;
-        counter.textContent='Перенесётся: '+selected+' из '+count;};
-      const names=A.json('fpchat:room-names',{});
-      for(const room of available){
-        const title=preview['name/'+room]||names[room]||'Чат '+room.slice(-6);
-        const label=el('label','','check'),input=el('input');
-        input.type='checkbox';input.setAttribute('role','switch');input.checked=true;input.dataset.transferRoom=room;
-        input.addEventListener('change',refresh);choices.set(room,input);
-        label.append(input,title);selection.append(label);
+    screen('Создать аккаунт',clean&&!empty?'После регистрации гостевой профиль будет удалён с этого устройства.':
+      retained.length?'Чаты останутся на этом устройстве.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
+    if(available.size){
+      const selection=el('fieldset','','transfer-choices206'),list=el('div','','transfer-list206');
+      selection.setAttribute('aria-label','Перенос чатов');
+      const warning=el('small','Выключенные чаты останутся здесь до выхода из аккаунта.');
+      const summary=$('summary');summary.setAttribute('aria-live','polite');
+      function toggle(host,title){
+        const row=el('label'),input=el('input');
+        input.type='checkbox';input.setAttribute('role','switch');input.checked=true;
+        row.append(el('span',title),input);host.append(row);return input;
       }
-      refresh();selection.append(counter);form.append(selection);
-      note('Выключенные чаты, их контакты и избранное останутся на этом устройстве без синхронизации. При выходе с удалением локальной копии они будут удалены.');
+      const all=toggle(selection,'Перенести все чаты');
+      all.id='transferAll';
+      function refresh(){
+        const n=[...choices.values()].filter(input=>input.checked).length;
+        all.checked=n===available.size;
+        summary.textContent='Выбрано чатов — '+n+' из '+available.size;
+        warning.hidden=all.checked;
+      }
+      all.onchange=()=>{for(const input of choices.values())input.checked=all.checked;refresh();};
+      const ordered=new Set([...A.json('fpchat:active-chats',[]).map(x=>x?.roomId),...available]);
+      for(const room of ordered){
+        if(!available.has(room))continue;
+        const input=toggle(list,preview['name/'+room]||'Чат '+room.slice(-6));
+        input.dataset.transferRoom=room;input.onchange=refresh;choices.set(room,input);
+      }
+      refresh();selection.append(list);form.append(selection,warning);
     }
-    if(localCount){
+    if(retained.length){
       const list=el('details');
-      list.append(el('summary','Только на этом устройстве — '+localCount));
+      list.append(el('summary','Только на этом устройстве — '+retained.length));
       for(const item of retained)list.append(el('small',item.title+' · '+item.reason));
-      form.append(list);
-      note('Эти записи не попадут в аккаунт и будут удалены при выходе.');
-      list.id='keepLocal';
+      list.append(el('small','При выходе из аккаунта эти записи будут удалены.'));
+      list.id='keepLocal';form.append(list);
     }
     form.classList.add('registration206');
     const name=field('Имя','name','text','nickname',/^Гость-/.test(preview.nick)?'':preview.nick);
     const login=loginField();
+    if(detached&&guest.username)note('Выберите новый логин. Прежний останется у гостевого профиля.');
     if(!clean&&!detached){login.value=guest.username;login.readOnly=!!guest.username;}
     name.required=true;login.required=true;
     const password=newPassword(),avatar=avatarField();
@@ -252,7 +263,7 @@
         if(prompt.length<3||prompt.includes(pass)||prompt.toLowerCase().includes(phrase.toLowerCase()))fail('INVALID_QUESTION');
       }
       const excluded=[...choices].filter(([,input])=>!input.checked).map(([room])=>room);
-      const {data,rooms,localOnly}=A.selectRegistration({data:preview,rooms:verified},excluded);
+      const {data,rooms,selected,localOnly}=A.selectRegistration(plan||{data:preview,rooms:[]},excluded);
       data.nick=name.value.trim();data.avatar=await photo(avatar.files[0]);
       const raw=A.secret(),backup=challenge?await A.answerKey(phrase,challenge.salt):A.secret();
       const wrapped=await A.seal(backup,'recovery/'+user,raw);
@@ -265,7 +276,7 @@
         if(vault.length>750000)fail('BIG');
         const recovery=await A.proof(backup);
         C.checkGuest(localStorage,before);
-        const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,proof,rooms,login:user,name:data.nick,password:pass,
+        const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,proof,rooms,selected,login:user,name:data.nick,password:pass,
           challenge,recovery,vault,wrapped,label:label()});
         try{
           C.checkGuest(localStorage,before);
