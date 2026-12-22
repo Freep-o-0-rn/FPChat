@@ -47,17 +47,17 @@ run(async({newClient,origin,errors,temp})=>{
   assert.equal(db.prepare('SELECT COUNT(*) n FROM account_room_imports206 WHERE room=?').get(room).n,2);
   const existing=await status(b,'anna206',room);
   console.log('Recognized imported dialogue:',existing===room);
-  // A server write succeeds while the browser adds the recovery field.
-  await a.route('**/api/accounts200/vault',async route=>{
-    await a.evaluate(r=>{
-      const k=STORAGE.roomState(r);
-      STORAGE.set(k,{...STORAGE.get(k),recoveryCode:generateRecoveryCode()});
-    },room);
-    await route.continue();
-  },{times:1});
-  await a.evaluate(r=>{
+  // Two independent writes based on the same version. Use the real vault
+  // endpoint so the result does not depend on interception of PWA requests.
+  await a.evaluate(async r=>{
+    const A=FPAccount200;
+    await A.sync();
+    const d=await A.device(),ctx=A.vaultContext(d.principal);
+    const remote=await A.open(d.raw,ctx,d.base);
+    remote['room/'+r].mode206='direct';
+    await A.api('vault',{version:d.version,vault:await A.seal(d.raw,ctx,remote)});
     const k=STORAGE.roomState(r);
-    STORAGE.set(k,{...STORAGE.get(k),mode206:'direct'});
+    STORAGE.set(k,{...STORAGE.get(k),recoveryCode:generateRecoveryCode()});
   },room);
   const result=await sync(a).catch(e=>e.message);
   console.log('Sync after same-key metadata race:',JSON.stringify(result));
@@ -73,6 +73,12 @@ run(async({newClient,origin,errors,temp})=>{
   console.log('PASS both imported endpoints reuse only their shared dialogue without creating a second chat');
   const original=await a.evaluate(r=>localStorage.getItem(STORAGE.roomState(r)),room);
   assert(JSON.parse(original).recoveryCode);
+  assert.equal(JSON.parse(original).mode206,'direct');
+  assert(await a.evaluate(async({r,original})=>{
+    const A=FPAccount200,d=await A.device(),m=await A.api('me');
+    const data=await A.open(d.raw,A.vaultContext(d.principal),m.vault);
+    return data['room/'+r].recoveryCode===JSON.parse(original).recoveryCode&&data['room/'+r].mode206==='direct';
+  },{r:room,original}));
   await a.evaluate(r=>{
     const k=STORAGE.roomState(r);STORAGE.set(k,{...STORAGE.get(k),secret:crypto.randomUUID()});
   },room);
