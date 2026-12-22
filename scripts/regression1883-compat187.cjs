@@ -93,11 +93,18 @@ const profileApi = `  window.FPUsernameSearch143 = Object.freeze({
   });
 
 `;
-assert.equal(
-  fnv1a(usernameSearch.replace(profileApi, '')),
-  '87f4353d',
-  'Build 188 changed stable Build 187 username-search beyond the additive public profile opener'
-);
+// 200.6 allows one additional length. Check both limits, then compare
+// everything else to the original Build 187 baseline.
+const {USERNAME_MIN,USERNAME_MAX}=require(path.join(root,'src','username-rules.js'));
+assert.deepEqual([USERNAME_MIN,USERNAME_MAX],[4,32]);
+assert(usernameSearch.includes('/^[a-z0-9_]{4,32}$/'));
+assert(usernameSearch.includes('4–32 символа'));
+assert(read('public/username-profile140.js').includes('const USERNAME_MIN = 4;'));
+const originalSearch=usernameSearch.replace(profileApi,'')
+  .replace('/^[a-z0-9_]{4,32}$/','/^[a-z0-9_]{5,32}$/')
+  .replace('4–32 символа','5–32 символа');
+assert.equal(fnv1a(originalSearch),'87f4353d',
+  'Unexpected change outside the public profile opener and 200.6 username bounds');
 assert.equal((usernameSearch.match(/window\.FPUsernameSearch143 = Object\.freeze/g) || []).length, 1, 'username-search must expose exactly one additive profile opener');
 
 console.log('Build 188.3 compatibility guard for 187–194: PASS');

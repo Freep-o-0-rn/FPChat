@@ -103,6 +103,12 @@ run(async({newClient,origin,temp,errors})=>{
       assert.equal(db.prepare('SELECT count(*) n FROM account_guests200 WHERE principal=?').get(id).n,0);
       assert.equal(db.prepare('SELECT count(*) n FROM account_room_imports206 WHERE device=?').get(id).n,9-skip);
       const second=await client();
+      if(reuse){
+        await second.waitForFunction(()=>window.FPUsernameSearch143);
+        await second.fill('#chatSearch','@TeSt');
+        await second.locator('[aria-label="Открыть профиль @test"]').waitFor();
+        await second.fill('#chatSearch','');
+      }
       await second.goto(origin+'/account?mode=login');
       await second.fill('#login',user);await second.fill('#password',password);await button(second,'Войти');
       await second.fill('#answer',answer);await button(second,'Открыть чаты');
