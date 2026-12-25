@@ -35,7 +35,7 @@ assert(replyJump.includes('if(!target)target=await loadHistoryUntilMessage(messa
   'reply jump no longer delegates a missing target to loadHistoryUntilMessage');
 assert(historyUntil.includes("if(window.FPHistory174)return FPHistory174.jump(Number(messageId));"),
   'reply history jump can bypass FPHistory174 while the owner exists');
-assert(replyJump.includes('if(!isRoomViewCurrent170(view))return;'),
+assert(replyJump.includes('if(!isRoomViewCurrent170(view)||scrollCoordinator.positionState?.ticket()!==ticket)return;'),
   'reply jump can focus a result from a stale room');
 assert(replyJump.includes('scrollCoordinator.focus(target)'),
   'reply jump changed its existing final focus behavior');
@@ -64,7 +64,8 @@ assert(jumpWindow.includes('const view=captureRoomView170(),task=transaction(his
   'history jump created a path outside the existing transaction owner');
 assert(jumpWindow.includes('const data=await around(view,anchor,task.signal);'),
   'history jump no longer uses the existing around loader and transaction signal');
-assert(jumpWindow.includes('if(!task.current())return null;'),
+assert(jumpWindow.includes('const validJump=()=>task.current()&&scrollCoordinator.positionState?.ticket()===scrollTicket;')&&
+  jumpWindow.includes('if(!validJump())return null;'),
   'history jump applies stale-room/request results');
 assert(jumpWindow.includes('finally{task.finish();}'),
   'history jump does not release the shared transaction slot');

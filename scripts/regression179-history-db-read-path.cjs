@@ -15,11 +15,13 @@ assert(server.includes("listMessagesLatest: db.prepare(`${MESSAGE_SELECT} WHERE 
 assert(server.includes("listMessagesBefore: db.prepare(`${MESSAGE_SELECT} WHERE m.room_id=? AND m.id<? ORDER BY m.id DESC LIMIT ?`)"),'before SQL changed');
 assert(server.includes("listMediaByMessageId: db.prepare(`SELECT id, public_id, mime_type, media_kind, size_bytes, encrypted_size_bytes, width, height, duration_seconds, file_order FROM media WHERE message_id=? ORDER BY file_order ASC, id ASC`)"),'media hydration SQL changed');
 
-const historyStart=server.indexOf('function getMessageHistoryPage(roomId, beforeCursor = null, limit = HISTORY_PAGE_SIZE) {');
+const historyStart=server.indexOf('function getMessageHistoryPage(roomId, beforeCursor = null, limit = HISTORY_PAGE_SIZE, viewerParticipantId = null, includeReactions = true) {');
 const historyEnd=server.indexOf('\n}',historyStart)+2;
 const history=server.slice(historyStart,historyEnd);
 assert(history.includes('const safeLimit = normalizeHistoryLimit(limit);'),'history limit normalization changed');
-assert(history.includes('return fpHistoryRead179.readPage({ roomId, beforeCursor, safeLimit, serializeMessages });'),'179.9 history owner delegation missing');
+assert(history.includes('const page = fpHistoryRead179.readPage({ roomId, beforeCursor, safeLimit, serializeMessages });'),'179.9 history owner delegation missing');
+
+assert(history.includes('if (!includeReactions) return page;'),'non-reaction history must preserve transactional result');
 
 const hydrateStart=server.indexOf('function hydrateMessages(messages) {');
 const hydrateEnd=server.indexOf('\n}',hydrateStart)+2;

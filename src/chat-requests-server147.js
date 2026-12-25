@@ -13,7 +13,7 @@ const cleanToken = (value, min = 16, max = 96) => {
 };
 const cleanRoomList = (value) => {
   const raw = Array.isArray(value) ? value : String(value || '').split(',');
-  return [...new Set(raw.map((item) => cleanToken(item, 8)).filter(Boolean))].slice(0, 100);
+  return [...new Set(raw.map((item) => cleanToken(item, 8)).filter(Boolean))].slice(0, 1024);
 };
 
 function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCascade }) {
@@ -54,9 +54,17 @@ function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCa
   });
 
   function findExistingListedChat(senderId, targetId, listedRoomIds) {
-    for (const publicId of cleanRoomList(listedRoomIds)) {
+    const ids=cleanRoomList(listedRoomIds);
+    if (roomQ.listed206 && ids.length) {
+      const match=roomQ.listed206.get({a:senderId,b:targetId,listed:JSON.stringify(ids),now:Date.now()});
+      if (match) return match.public_id;
+    }
+    const direct = roomQ.direct206?.get({a:senderId,b:targetId});
+    if (direct) return direct.public_id;
+    if (roomQ.listed206) return null;
+    for (const publicId of ids) {
       const room = roomQ.findRoomByPublicId.get(publicId);
-      if (!room || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) continue;
+      if (!room || room.mode206?.startsWith('private') || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) continue;
       if (!roomQ.findParticipant.get(room.id, senderId)) continue;
       if (!roomQ.findParticipant.get(room.id, targetId)) continue;
       return room.public_id;
@@ -106,7 +114,7 @@ function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCa
 
   function validateSenderRoom(senderId, publicId, inviteCode) {
     const room = roomQ.findRoomByPublicId.get(publicId);
-    if (!room || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) return { ok: false, code: 'CHAT_REQUEST_ROOM_INVALID' };
+    if (!room || room.mode206?.startsWith('private') || (typeof isRoomOpen === 'function' && !isRoomOpen(room))) return { ok: false, code: 'CHAT_REQUEST_ROOM_INVALID' };
     if (!roomQ.findParticipant.get(room.id, senderId)) return { ok: false, code: 'CHAT_REQUEST_ROOM_OWNER_MISMATCH' };
     const participants = roomQ.listParticipantsByRoom.all(room.id);
     if (participants.length !== 1 || participants[0].device_id !== senderId) return { ok: false, code: 'CHAT_REQUEST_ROOM_NOT_FRESH' };
@@ -122,15 +130,16 @@ function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCa
   const timer = setInterval(reconcile, 30000);
   timer.unref?.();
 
-  app.get('/api/chat-requests/status', (req, res) => {
+  function requestStatus(req,res) {
     reconcile();
-    const deviceId = cleanId(req.query?.deviceId);
+    const input=req.method==='POST'?req.body:req.query;
+    const deviceId = cleanId(input?.deviceId);
     if (!deviceId) return res.status(400).json({ ok: false, code: 'DEVICE_ID_REQUIRED' });
-    const target = resolveTarget(req.query?.targetUsername);
+    const target = resolveTarget(input?.targetUsername);
     if (!target.ok) return res.status(target.code === 'TARGET_NOT_FOUND' ? 404 : 400).json({ ok: false, code: target.code });
     const sender = q.profileByDevice.get(deviceId);
     const isSelf = target.profile.device_id === deviceId;
-    const existingChatRoomId = isSelf ? null : findExistingListedChat(deviceId, target.profile.device_id, req.query?.listedRooms);
+    const existingChatRoomId = isSelf ? null : findExistingListedChat(deviceId, target.profile.device_id, input?.listedRooms);
     const pending = isSelf || existingChatRoomId ? null : store.pendingBetween(deviceId, target.profile.device_id);
     const blockedByTarget = !isSelf && Boolean(q.blocked.get(target.profile.device_id, deviceId));
     const yourBlock = !isSelf ? q.blockRecord.get(deviceId, target.profile.device_id) : null;
@@ -148,7 +157,9 @@ function installChatRequestsServer({ app, db, q: roomQ, isRoomOpen, removeRoomCa
       canSend: baseCanSend && Boolean(restriction?.ok),
       restriction: restriction && !restriction.ok ? antiSpamJson(restriction) : null
     });
-  });
+  }
+  app.get('/api/chat-requests/status',requestStatus);
+  app.post('/api/chat-requests/status',requestStatus);
 
   app.get('/api/chat-requests/blocks', (req, res) => {
     const deviceId = cleanId(req.query?.deviceId);

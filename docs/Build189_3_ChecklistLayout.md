@@ -1,0 +1,5 @@
+# Build 189.3 — checklist layout and edit mode
+
+The pencil is positioned in the title row at the upper-right of the message, below the sender and above the progress. It changes to a checkmark while editing. Each mounted checklist starts in read mode; the same mounted card preserves its edit mode through authoritative state refreshes, but immediately leaves edit mode if permission is revoked. Checkboxes keep their existing permission behavior. Item controls, drag-and-drop, add button and author-only access selector appear only in edit mode. On narrow screens the action group moves below the text so words retain the full content width. The checklist bubble has a dedicated width and box sizing; ordinary messages are unchanged. No change to server contract or encryption.
+
+Test: verify pencil position, read/edit transitions, author and peer permissions, real-time refresh, narrow mobile screen, long text, progress width, native context menu and pin behavior. Browser/device verification is still required.

@@ -70,6 +70,7 @@
     return count === 1 ? `${who} попытался войти по приглашению` : `${who}: ${count} ${russianAttempts(count)} входа`;
   }
   function eventPreview(event) {
+    if(['account_security','account_announcement'].includes(event?.type))return event.payload?.text||'';
     const blocked = blockedInvitePreview(event);
     if (blocked) return blocked;
     if (event?.type === 'chat_request_expired') return 'Срок запроса истёк';
@@ -241,7 +242,9 @@
   function card(event, request) {
     const root = document.createElement('div'); root.className = 'fp-system145-event';
     const profile = request?.peer || event?.payload?.sender || event?.payload?.target || {};
-    root.appendChild(head(profile));
+    const identity=head(profile);
+    if(profile.username)window.FPProfiles206?.fromRequest(identity,profile.username);
+    root.appendChild(identity);
     const text = document.createElement('div'); text.className = 'fp-system145-request-text'; text.textContent = requestText(request,event); root.appendChild(text);
     const status = request?.status || event?.payload?.status || (event?.type === 'chat_request_expired' ? 'expired' : 'pending');
     const chip = document.createElement('div'); chip.className = `fp-system147-status ${status}`; chip.textContent = statusText(status); root.appendChild(chip);
@@ -253,7 +256,7 @@
       }
       root.appendChild(actions);
     }
-    const time = document.createElement('div'); time.className='fp-system145-event-time'; time.textContent=timeText(event?.createdAt || request?.createdAt); root.appendChild(time);
+    const time = document.createElement('div'); time.className='fp-system145-event-time'; api().setEventTime(time,event?.createdAt || request?.createdAt); root.appendChild(time);
     return root;
   }
 
@@ -349,14 +352,14 @@
     const chip=document.createElement('div');chip.className='fp-system147-status blocked';chip.textContent='Заблокирован';root.appendChild(chip);
     const actions=document.createElement('div');actions.className='fp-system147-actions';root.appendChild(actions);
     void hydrateBlockedInviteActions(event,root,actions,chip);
-    const time=document.createElement('div');time.className='fp-system145-event-time';time.textContent=timeText(event?.createdAt);root.appendChild(time);
+    const time=document.createElement('div');time.className='fp-system145-event-time';api().setEventTime(time,event?.createdAt);root.appendChild(time);
     return root;
   }
   function generic(event) {
     if (event?.type === 'blocked_invite_attempt') return blockedInviteCard(event);
     const root = document.createElement('div'); root.className='fp-system145-event';
-    const text = document.createElement('div'); text.className='fp-system145-generic'; text.textContent='Системное уведомление FPChat'; root.appendChild(text);
-    const time = document.createElement('div'); time.className='fp-system145-event-time'; time.textContent=timeText(event?.createdAt); root.appendChild(time); return root;
+    const text = document.createElement('div'); text.className='fp-system145-generic'; text.textContent=['account_security','account_announcement'].includes(event?.type)?event.payload?.text:'Системное уведомление FPChat'; root.appendChild(text);
+    const time = document.createElement('div'); time.className='fp-system145-event-time'; api().setEventTime(time,event?.createdAt); root.appendChild(time); return root;
   }
   function timeline(events, rows) {
     const linked = new Map(), other = [];
@@ -396,7 +399,7 @@
     startCountdown();
   }
   function closeOverlay() { if (!overlay) return; document.removeEventListener('keydown', keydown,true); stopCountdown(); overlay.remove(); overlay=null; }
-  function keydown(event) { if (event.key === 'Escape') { event.preventDefault(); closeOverlay(); } }
+  function keydown(event) { if (event.key === 'Escape'&&!document.querySelector('.fp-profile144-overlay')) { event.preventDefault(); closeOverlay(); } }
   async function openOverlay() {
     api()?.close?.(); closeOverlay();
     const root=document.createElement('div'); root.className='fp-system145-overlay';

@@ -164,7 +164,7 @@ pass('LayerArbiter/GestureArbiter = FPLayer173/FPGesture135');
 
 // Scroll arbiter.
 assert.equal(occurrences(app,'window.FPScroll173=scrollCoordinator;'),1,'FPScroll173 export duplicated');
-assert(app.includes("write(box,top,behavior='auto')"),'central message-scroll writer missing');
+assert(app.includes("write(box,top,behavior='auto',reason='position')"),'central message-scroll writer missing');
 assert(viewport.includes('if (window.FPScroll173?.requestBottom)'),'Viewport does not prefer central scroll owner');
 pass('ScrollArbiter = FPScroll173 with guarded compatibility fallback only');
 
@@ -187,7 +187,8 @@ for(const name of [
 ]){
   assert.equal(count(server,new RegExp('\\b'+name+'\\s*\\(\\{','g')),1,'server installer count changed: '+name);
 }
-assert.equal(occurrences(server,"const fpUserBlocks165 = require('./src/user-blocks165').createUserBlocks165(db);"),1,'block authority instance duplicated');
+assert.equal(occurrences(server,"const fpUserBlocks165 = createUserBlocks165(db, { presenceProjector: fpPresencePrivacy187.project });"),1,'block authority instance duplicated');
+assert.equal((server.match(/\bcreateUserBlocks165\s*\(/g)||[]).length,1,'block authority must be constructed once');
 assert.equal(occurrences(server,'const fpHistoryRead179 = createHistoryRead179({'),1,'history DB read owner duplicated');
 pass('Server composition/history/block authority are explicit and singular');
 

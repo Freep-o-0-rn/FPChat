@@ -5,7 +5,7 @@
 
   const STYLE_ID = 'fpchat-username140-style';
   const DEVICE_KEY = 'fpchat:device-id';
-  const USERNAME_MIN = 5;
+  const USERNAME_MIN = 4;
   const USERNAME_MAX = 32;
   const USERNAME_RE = /^[a-z0-9_]+$/;
 
@@ -35,6 +35,8 @@
       .fp-username140-status.pending{color:var(--muted)}
       .fp-username140-status.service{color:var(--accent)}
       .fp-username140-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+      .fp-username140-actions .btn[hidden]{display:none!important}
+      .fp-username140-actions:not(:has(.btn:not([hidden]))){margin-top:0}
       .fp-username140-actions .btn{height:40px;font-size:14px;padding:0 14px;border-radius:12px}
       .fp-username140-delete{color:var(--danger)!important;border-color:color-mix(in srgb,var(--danger) 38%,transparent)!important;background:var(--danger-soft)!important}
       .fp-username140-help{margin:8px 0 0!important;line-height:1.45}
@@ -127,6 +129,13 @@
       <p class="fp-username140-help">Username нужен только для поиска вас другими пользователями. Он необязателен.</p>
       <p class="fp-profile142-public-note">При наличии username ваш текущий ник используется как отображаемое имя в публичном профиле.</p>
     `;
+    const signedIn = Boolean(localStorage.getItem('fpchat:account200'));
+    if (signedIn) {
+      card.querySelector('label').textContent = 'Логин';
+      card.querySelector('#fpUsername140').readOnly = true;
+      card.querySelector('.fp-username140-help').remove();
+      card.querySelector('.fp-profile142-public-note').remove();
+    }
     body.appendChild(card);
 
     const avatar = hero.querySelector('.fp-profile142-avatar');
@@ -150,9 +159,14 @@
       return cleanDisplayName(nickInput.value || (typeof state !== 'undefined' ? state.nick : ''));
     }
 
+    const actions=window.FPProfiles206?.owner({body,hero,avatar,nickCard,card,signedIn,nickInput});
     function updateHero() {
       const nick = currentNick() || 'Профиль';
-      avatar.textContent = initials(nick);
+      const photo=localStorage.getItem('fpchat:avatar200');
+      if(photo&&photo.startsWith('data:image/jpeg;base64,')){
+        const img=document.createElement('img');img.src=photo;img.alt='';img.width=img.height=52;img.style.borderRadius='50%';avatar.replaceChildren(img);
+      }else avatar.textContent = initials(nick);
+      actions?.(currentUsername,nick);
       heroName.textContent = nick;
       heroHandle.textContent = currentUsername ? `@${currentUsername}` : 'Username не установлен';
       hero.dataset.role = currentRole;
@@ -166,6 +180,9 @@
 
     function renderActions() {
       const service = currentRole === 'service';
+      if(signedIn){
+        input.readOnly=true;save.hidden=remove.hidden=true;setStatus('Логин закреплён за аккаунтом.');updateHero();return;
+      }
       input.readOnly = service;
       save.hidden = true;
       remove.hidden = service || !currentUsername;
@@ -377,10 +394,11 @@
         lastSyncedName = cleanDisplayName(data.displayName);
         input.value = currentUsername || '';
         renderActions();
-        if (currentRole !== 'service') {
+        if (!signedIn && currentRole !== 'service') {
           setStatus(currentUsername ? `✓ @${currentUsername} — ваш текущий username` : 'Введите username, чтобы проверить доступность.', currentUsername ? 'success' : '');
         }
-        if (currentNick() && currentNick() !== lastSyncedName) syncDisplayName(true);
+        const autoGuest = !currentUsername && !lastSyncedName && /^Гость-[0-9]{5}$/.test(currentNick());
+        if (!autoGuest && currentNick() && currentNick() !== lastSyncedName) syncDisplayName(true);
       } catch {
         setStatus('Не удалось загрузить username.', 'error');
       }

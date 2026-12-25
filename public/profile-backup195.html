@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark">
+  <title>FPChat — резервная копия</title>
+  <link rel="stylesheet" href="/domain-migration195.css?v=200.6">
+  <script defer src="/profile-lock195.js?v=200.6"></script>
+  <script defer src="/domain-migration-contract195.js?v=200.6"></script>
+  <script defer src="/profile-backup-crypto195.js?v=200.6"></script>
+  <script defer src="/profile-conflict195.js?v=200.6"></script>
+  <script defer src="/profile-backup195.js?v=200.6"></script>
+</head>
+<body class="fp-migration-page195">
+<main class="fp-migration-card195">
+  <h1>Резервная копия профиля</h1>
+  <p>Файл содержит ключи доступа и локальные настройки. Пароль не сохраняется и не отправляется на сервер. Не потеряйте его.</p>
+  <p id="backupStatus" role="status">Проверяем хранилище…</p>
+  <div id="backupControls" hidden>
+    <label for="backupPassword">Пароль (не менее 12 символов)</label>
+    <input id="backupPassword" type="password" autocomplete="new-password" maxlength="1024">
+    <section id="backupExportSection">
+    <label for="backupConfirm">Повторите пароль для сохранения</label>
+    <input id="backupConfirm" type="password" autocomplete="new-password" maxlength="1024">
+    <div class="fp-migration-actions195"><button id="backupSave" type="button">Скачать зашифрованную копию</button></div>
+    <hr>
+    </section>
+    <label for="backupFile">Восстановление из файла</label>
+    <input id="backupFile" type="file" accept=".fpchat-profile,application/json">
+    <div class="fp-migration-actions195"><button id="backupRestore" type="button">Восстановить профиль</button></div>
+    <p>Пустой гостевой профиль заменится автоматически. Существующие чаты и ключи защищены от перезаписи.</p>
+  </div>
+  <div class="fp-migration-actions195"><a id="backupBack" href="/">Вернуться в FPChat</a></div>
+</main>
+</body>
+</html>

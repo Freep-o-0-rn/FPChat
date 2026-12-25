@@ -23,7 +23,9 @@ assert(swipe.includes('manager.claimAction(`navigate:${swipe.mode}`, event)'),'c
 assert(swipe.includes('if (event.cancelable) event.preventDefault();\n    event.stopImmediatePropagation();'),'owned horizontal navigation no longer suppresses lower handlers');
 
 // Message reply recognizer gives vertical motion back without preventDefault.
-assert(app.includes('if(Math.abs(dy)>Math.abs(dx)){tracking=false;bubble.style.transform=\'\';w.classList.remove(\'swiping\');return;}'),'reply vertical cancellation changed');
+assert(app.includes('if(Math.abs(dy)>Math.abs(dx)){cancelReplySwipe();return;}')&&
+  app.includes('const cancelReplySwipe=()=>{\n    releaseReplySwipe();')&&
+  app.includes("bubble.style.transform='';resetReplyVisual();"),'reply vertical cancellation must release swipe and reset visuals');
 const replyMoveStart=app.indexOf("w.addEventListener('touchmove',(e)=>{");
 const replyMoveEnd=app.indexOf("\n  },{passive:true});",replyMoveStart);
 assert(replyMoveStart>=0&&replyMoveEnd>replyMoveStart,'reply touchmove block missing');
@@ -44,7 +46,8 @@ assert(swipe.includes('if (touch.clientX <= EDGE_PX && event.cancelable) event.p
 assert(swipe.includes('if ((mode === "drawer" || mode === "settings" || mode === "chat") && touch.clientX > EDGE_PX) return;'),'navigation edge-only rule changed');
 
 // Existing executors remain unchanged.
-assert(swipe.includes('if (typeof window.showChatsList === "function") window.showChatsList();'),'chat back executor changed');
+assert(swipe.includes("if (typeof window.showChatsList === 'function') window.showChatsList();")&&
+  swipe.includes('if (!commitChatBackVisual()) runExistingChatListExit();'),'chat back executor changed');
 assert(swipe.includes('if (current.modernSettings && commitModernSettingsBack()) return;'),'modern settings back executor changed');
 assert(app.includes('setSelectedReply(state.roomId,getMessageReplyMeta(m.id))'),'reply executor missing');
 assert(context.includes('openContext(messageEl, session.target'),'context executor missing');

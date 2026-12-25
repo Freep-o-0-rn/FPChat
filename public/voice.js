@@ -1485,6 +1485,7 @@
   if (lastRoomId) void refreshVoiceSnapshot(lastRoomId);
 
   window.FPVoice = {
+    isMigrationBusy: () => Boolean(pendingPress || recordingState || uploadInFlight || previewState),
     // Build 175: programmatic text changes use the same UI owner as native input.
     // Do not dispatch synthetic input: that would also run typing/draft handlers.
     syncComposer: (form = document.getElementById('sendForm')) => syncComposer(form),

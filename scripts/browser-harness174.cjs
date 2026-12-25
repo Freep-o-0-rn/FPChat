@@ -8,7 +8,7 @@ let playwright;
 try { playwright = require('playwright'); }
 catch { playwright = require(path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES || '', 'playwright')); }
 
-exports.run = async function run(task) {
+exports.run = async function run(task,{engine='chromium',hostname='127.0.0.1'}={}) {
   const root = process.env.FPCHAT_TEST_ROOT || path.resolve(__dirname, '..');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fpchat-174-'));
   const probe = net.createServer();
@@ -17,7 +17,7 @@ exports.run = async function run(task) {
   await new Promise(resolve => probe.close(resolve));
   const server = spawn(process.env.FPCHAT_TEST_NODE || process.execPath,
     ['server.js'], {
-      cwd:root, env:{...process.env, APP_HOST:'127.0.0.1', APP_PORT:String(port), DATABASE_PATH:path.join(temp,'test.sqlite'), FPCHAT_UPLOAD_DIR:path.join(temp,'uploads'), VAPID_PUBLIC_KEY:'', VAPID_PRIVATE_KEY:''},
+      cwd:root, env:{...process.env, APP_HOST:'127.0.0.1', APP_PORT:String(port), DATABASE_PATH:path.join(temp,'test.sqlite'), FPCHAT_AUDIT_KEY_FILE:path.join(temp,'audit.key'), FPCHAT_UPLOAD_DIR:path.join(temp,'uploads'), VAPID_PUBLIC_KEY:'', VAPID_PRIVATE_KEY:''},
       stdio:['ignore','pipe','pipe']
     });
   let browser;
@@ -29,9 +29,9 @@ exports.run = async function run(task) {
       server.once('error', reject);
       server.once('exit', code => {clearTimeout(timer);reject(Error(`Server exited: ${code}`));});
     });
-    browser = await playwright.chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined, args:['--no-sandbox','--disable-dev-shm-usage']});
+    browser = engine==='webkit' ? await playwright.webkit.launch({headless:true}) : await playwright.chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined, args:['--no-sandbox','--disable-dev-shm-usage']});
     const errors = [];
-    const origin = `http://127.0.0.1:${port}`;
+    const origin = `http://${hostname}:${port}`;
     const newClient = async (prepare) => {
       const page = await browser.newPage({viewport:{width:1100,height:760}});
       page.on('pageerror', error => errors.push(error.message));

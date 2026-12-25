@@ -134,12 +134,37 @@
     }
   }
 
-  function removeLocalRoom(roomId, { permanent = false } = {}) {
+  // An expired room is removed only after the server confirms its absence.
+  // A device clock change must never delete a live conversation.
+  let checkingExpiry=false;
+  async function checkExpiredRooms(){
+    if(checkingExpiry||document.hidden||!navigator.onLine)return;
+    checkingExpiry=true;
+    try{
+      const due=state.chats.filter(c=>c.expires206&&c.expires206<=Date.now());
+      for(const {roomId} of due){
+        const r=await nativeFetch('/api/rooms/'+encodeURIComponent(roomId),{cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(r.status!==404||!(await r.json().catch(()=>null))?.error?.includes('room not found'))continue;
+        if(state.chats.some(c=>c.roomId===roomId))removeLocalRoom(roomId,{permanent:true,background:true});
+      }
+    }catch{/* Retry when the connection returns. */}
+    finally{checkingExpiry=false;}
+  }
+  setInterval(checkExpiredRooms,15000);
+  document.addEventListener('visibilitychange',checkExpiredRooms);
+  window.addEventListener('online',checkExpiredRooms);
+
+  function removeLocalRoom(roomId, { permanent = false, background = false } = {}) {
+    const active=state.roomId===roomId;
     window.FPReactionManager188?.releaseRoom?.(roomId);
     state.chats = state.chats.filter((chat) => chat.roomId !== roomId);
     if (permanent) {
       delete state.roomNames[roomId];
       delete state.roomMute[roomId];
+      for(const k of ['fpchat:favorites200','fpchat:contacts200']){
+        const list=STORAGE.get(k);
+        if(Array.isArray(list))STORAGE.set(k,list.filter(id=>id!==roomId));
+      }
       saveRoomNames();
       saveRoomMute();
       roomLifecycle.delete(String(roomId));
@@ -150,7 +175,7 @@
     saveChats();
     if (state.roomId === roomId) leaveActiveChat();
     renderChats();
-    setView('chats');
+    if(!background||active)setView('chats');
     updateUnreadPresentation();
   }
 
@@ -210,7 +235,10 @@
   showRoomMenu = function showRoomMenuWithPermanentDelete(roomId, x, y) {
     els.context.innerHTML = '';
     const closed = getRoomLifecycle(roomId).status === 'closed';
+    const local=STORAGE.get(STORAGE.roomState(roomId));
     const items = [
+      ...(window.FPAccount200?.roomActions(roomId)||[]),
+      ...(local?.recoveryCode?[['Код восстановления чата',()=>showRecoveryCodeModal(local.recoveryCode)]]:[]),
       ['Переименовать у себя', () => {
         const value = prompt('Новое имя', state.roomNames[roomId] || '');
         if (value !== null) {
@@ -286,7 +314,7 @@
         const recoveryKey = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64.decode(data.recoverySalt), iterations: 250000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
         const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64.decode(data.recoverySecretIv) }, recoveryKey, b64.decode(data.recoverySecretCiphertext));
         const roomId = data.publicId;
-        STORAGE.set(STORAGE.roomState(roomId), { secret: new TextDecoder().decode(plain), deviceId: data.deviceId, recoveryCode });
+        STORAGE.set(STORAGE.roomState(roomId), { secret: new TextDecoder().decode(plain), deviceId: data.deviceId, recoveryCode, mode206:data.mode206, expires206:data.expires206 });
         upsertChat(roomId, { closed: normalizeRoomStatus(data.roomStatus) === 'closed', closedAt: data.closedAt || null });
         noteRoomState(roomId, data.roomStatus || 'open', data.closedAt || null);
         if (state.notif.enabled) syncRoomPushSubscription(roomId).catch(() => {});

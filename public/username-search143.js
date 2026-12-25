@@ -76,7 +76,7 @@
   function listedRoomIds() {
     try {
       if (typeof state !== 'undefined' && Array.isArray(state?.chats)) {
-        return [...new Set(state.chats.map((chat) => String(chat?.roomId || '').trim()).filter(Boolean))].slice(0, 100);
+        return [...new Set(state.chats.map((chat) => String(chat?.roomId || '').trim()).filter(Boolean))].slice(0, 1024);
       }
     } catch {}
     return [];
@@ -89,7 +89,7 @@
   }
 
   function validSyntax(username) {
-    return /^[a-z0-9_]{5,32}$/.test(username || '');
+    return /^[a-z0-9_]{4,32}$/.test(username || '');
   }
 
   function initials(value) {
@@ -107,7 +107,9 @@
     const params = new URLSearchParams({ deviceId, targetUsername: user.username });
     const rooms = listedRoomIds();
     if (rooms.length) params.set('listedRooms', rooms.join(','));
-    const response = await fetch(`/api/chat-requests/status?${params.toString()}`, { cache: 'no-store' });
+    const response = rooms.length>100
+      ? await fetch('/api/chat-requests/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,targetUsername:user.username,listedRooms:rooms})})
+      : await fetch(`/api/chat-requests/status?${params.toString()}`, { cache: 'no-store' });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw Object.assign(new Error('request status unavailable'), { data, status: response.status });
     return data;
@@ -393,6 +395,7 @@
     });
     document.addEventListener('keydown', onProfileKey, true);
     profileOverlay = overlay;
+    window.FPProfiles206?.publicSheet({sheet,avatar,handle,user,info});
     queueMicrotask(() => close.focus({ preventScroll: true }));
     if (requestButton) void hydrateRequestAction(user, requestButton, requestStatus, unblockButton);
   }
@@ -506,7 +509,7 @@
       return;
     }
     if (!validSyntax(username)) {
-      renderState('Для глобального поиска введите полный @username: 5–32 символа, латинские буквы, цифры и _.');
+      renderState('Для глобального поиска введите полный @username: 4–32 символа, латинские буквы, цифры и _.');
       return;
     }
 
@@ -523,6 +526,7 @@
     closeProfile
   });
 
+  window.FPProfiles206?.linked();
   search.addEventListener('input', onInput);
   search.addEventListener('search', onInput);
   onInput();

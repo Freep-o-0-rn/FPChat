@@ -69,7 +69,12 @@
     if(anchor&&!seed.some(m=>Number(m.id)===anchor)){
       const result=await around(view,anchor,view.context?.signal);
       if(!valid(view))return;
-      Object.assign(data,{messages:result.messages,hasMore:result.hasMore,nextCursor:result.nextCursor,hasNewer:result.hasNewer});
+      if(data.notificationTarget193&&!result.messages.some(m=>Number(m.id)===anchor)){
+        // A withdrawn/deleted notification must not strand the user in an empty window.
+        data.viewState={atBottom:true,anchorMessageId:null,anchorOffsetPx:0};
+      }else{
+        Object.assign(data,{messages:result.messages,hasMore:result.hasMore,nextCursor:result.nextCursor,hasNewer:result.hasNewer});
+      }
     }else if(seed.length>LIMIT){
       const index=anchor?seed.findIndex(m=>Number(m.id)===anchor):-1;
       const start=index<0?seed.length-LIMIT:Math.max(0,Math.min(index-PAGE,seed.length-LIMIT));
@@ -120,6 +125,7 @@
     if(!history||!isCurrentMessagesBox(box)||scrollCoordinator.isOpening())return;
     const mounted=nodes(box);
     if(mounted.length<=LIMIT){syncRange(history,box);return;}
+    scrollCoordinator.positionState?.beforeMutation(box);
     const anchor=getFirstVisibleMessageAnchor(box);
     const total=unread(box)+history.unloadedUnreadCount;
     const rect=box.getBoundingClientRect();
@@ -220,6 +226,7 @@
       const scratch=await render(view,unique,history.deviceId,task.current);
       if(!task.current()){nodes(scratch).forEach(dispose);return false;}
       reconcileBeforeMount(view,scratch,history.deviceId);
+      scrollCoordinator.positionState?.beforeMutation(box);
       const anchor=getFirstVisibleMessageAnchor(box),total=unread(box)+history.unloadedUnreadCount;
       const fragment=document.createDocumentFragment();while(scratch.firstChild)fragment.appendChild(scratch.firstChild);
       if(direction==='older')box.insertBefore(fragment,box.querySelector('.bubble-wrap.msg'));
@@ -231,7 +238,6 @@
       // even when none of those records produced a mounted node.
       const next=Number(data.nextCursor)||Number(direction==='older'?data.messages[0]?.id:data.messages.at(-1)?.id);
       if(Number.isSafeInteger(next)&&next>0)history[direction==='older'?'nextCursor':'newerCursor']=next;
-      scheduleViewStateSave();
       return unique.length>0;
     }catch(error){if(error.name!=='AbortError')console.warn('History window load failed',error);return false;}
     finally{task.finish();}
@@ -245,6 +251,7 @@
       },{current:task.current});
       if(!task.current())return false;
       reconcileBeforeMount(view,scratch,history.deviceId);
+      scrollCoordinator.positionState?.beforeMutation(box);
       const anchor=getFirstVisibleMessageAnchor(box),total=unread(box)+history.unloadedUnreadCount;
       const fragment=document.createDocumentFragment();while(scratch.firstChild)fragment.appendChild(scratch.firstChild);
       if(direction==='older')box.insertBefore(fragment,nodes(box).find(n=>!Number.isSafeInteger(id(n)))||null);
@@ -266,13 +273,15 @@
     if(anchor&&findMessageElement(anchor))return findMessageElement(anchor);
     const view=captureRoomView170(),task=transaction(history,view);
     const liveVersion=history.liveVersion174||0;
+    const scrollTicket=scrollCoordinator.positionState?.ticket();
+    const validJump=()=>task.current()&&scrollCoordinator.positionState?.ticket()===scrollTicket;
     try{
       const data=await around(view,anchor,task.signal);jumps++;
-      if(!task.current())return null;
+      if(!validJump())return null;
       if(anchor&&!data.messages.some(m=>Number(m.id)===anchor))return null;
       ingestReactionPage188(view,data,data.messages);
-      const scratch=await render(view,data.messages,history.deviceId,task.current);
-      if(!task.current()){nodes(scratch).forEach(dispose);return null;}
+      const scratch=await render(view,data.messages,history.deviceId,validJump);
+      if(!validJump()){nodes(scratch).forEach(dispose);return null;}
       reconcileBeforeMount(view,scratch,history.deviceId);
       const total=unread(box)+history.unloadedUnreadCount;
       const latest=Number(data.messages.at(-1)?.id)||0;
@@ -299,7 +308,7 @@
       history.nextCursor=Number(data.nextCursor)||null;
       finishMount(history,box,total);
       const target=anchor?findMessageElement(anchor):null;
-      if(target)scrollCoordinator.focus(target,'auto',8);
+      if(target)scrollCoordinator.focus(target,'auto',8,false);
       else scrollCoordinator.write(box,box.scrollHeight,'auto');
       trim(anchor?'older':'newer');
       return target;
@@ -310,23 +319,25 @@
     const history=activeChatHistory,box=document.getElementById('messages');
     if(!history||!isCurrentMessagesBox(box))return;
     if(history.unloadedUnreadCount>0){
+      const ticket=scrollCoordinator.positionState?.navigate(box);
       const view=captureRoomView170(),task=transaction(history,view);
       let first;
       try{
         const data=await page(view,{limit:'1'},task.signal);
-        if(!task.current())return;
+        if(!task.current()||scrollCoordinator.positionState?.ticket()!==ticket)return;
         first=Number(data.firstUnreadMessageId)||0;
-      }catch(error){if(error.name!=='AbortError')console.warn('Unread anchor load failed',error);return;}
+      }catch(error){scrollCoordinator.positionState?.cancelNavigation(box,ticket);if(error.name!=='AbortError')console.warn('Unread anchor load failed',error);return;}
       finally{task.finish();}
       const target=first?findMessageElement(first)||await jump(first):null;
-      if(!valid(view))return;
+      if(!valid(view)||scrollCoordinator.positionState?.ticket()!==ticket)return;
       if(target)scrollCoordinator.focus(target,'smooth',8);
-      else if(!first)await jump();
+      else if(!first)scrollCoordinator.navigateBottom(box);
+      else scrollCoordinator.positionState?.cancelNavigation(box,ticket);
       return;
     }
     const first=box.querySelector('.msg[data-read="0"][data-incoming="1"]');
     if(first)scrollCoordinator.focus(first,'smooth',8);
-    else scrollCoordinator.requestBottom(box);
+    else scrollCoordinator.navigateBottom(box);
   }
   function shouldDefer(box){
     const h=activeChatHistory;

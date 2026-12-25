@@ -19,14 +19,14 @@ const actions=read('public/message-actions.js');
 
 // #messages.scrollTop belongs to FPScroll173. 178.23 removed message-actions direct writes.
 assert(app.includes("window.FPScroll173=scrollCoordinator;"),'FPScroll173 export missing');
-assert(app.includes("write(box,top,behavior='auto')"),'FPScroll173 central writer missing');
+assert(app.includes("write(box,top,behavior='auto',reason='position')"),'FPScroll173 central writer missing');
 assert(app.includes("else box.scrollTop=next;"),'FPScroll173 normal direct executor changed');
 const removalStart=actions.indexOf('function keepViewportWhileRemoving(box, el)');
 const removalEnd=actions.indexOf('function clearReplyDraftIfNeeded',removalStart);
 assert(removalStart>=0&&removalEnd>removalStart,'message removal viewport helper missing');
 assert(!/box\.scrollTop\s*=/.test(actions.slice(removalStart,removalEnd)),'message-actions reintroduced a direct #messages writer');
 assert(viewport.includes('window.FPScroll173.requestBottom(box);'),'viewport bottom pin no longer prefers FPScroll173');
-assert(viewport.includes('box.scrollTop = box.scrollHeight;'),'known viewport compatibility fallback disappeared outside its own migration step');
+assert(!viewport.includes('box.scrollTop = box.scrollHeight;'),'direct viewport fallback reintroduced');
 
 // Viewport numeric geometry: viewport-fix.js is the writer of both CSS variables.
 assert(viewport.includes("app.style.setProperty('--fpchat-visible-height'"),'visible-height writer missing');

@@ -19,7 +19,7 @@ const ownerExport = app.indexOf('window.FPScroll173=scrollCoordinator;', ownerSt
 assert(ownerStart >= 0 && ownerExport > ownerStart, 'FPScroll173 owner/export missing');
 const owner = app.slice(ownerStart, ownerExport);
 
-assert(owner.includes("write(box,top,behavior='auto')"), 'central scroll writer changed');
+assert(owner.includes("write(box,top,behavior='auto',reason='position')"), 'central scroll writer changed');
 assert(owner.includes("if(behavior==='smooth')box.scrollTo({top:next,behavior:'smooth'});else box.scrollTop=next;"), 'scroll write executor changed');
 
 const initialStart = owner.indexOf('async applyInitial(viewState)');
@@ -29,11 +29,10 @@ const initial = owner.slice(initialStart, initialEnd);
 const unreadBranch = initial.indexOf('if(unreadTarget){');
 const noUnreadBranch = initial.indexOf("}else if(!activeChatHistory?.unreadCount&&!activeChatHistory?.unloadedUnreadCount){");
 const bottomBranch = initial.indexOf('if(viewState?.atBottom){');
-const restoreBranch = initial.indexOf('const target=getViewStateMessageElement(box,viewState);');
+const restoreBranch = initial.indexOf('else if(Number(viewState?.anchorMessageId)>0)');
 assert(unreadBranch >= 0, 'initial unread branch missing');
-assert(noUnreadBranch > unreadBranch, 'unread no longer wins the initial decision');
-assert(bottomBranch > noUnreadBranch, 'saved bottom decision moved outside the no-unread branch');
-assert(restoreBranch > bottomBranch, 'saved anchor no longer follows the existing atBottom decision');
+assert(bottomBranch>=0&&restoreBranch>bottomBranch&&unreadBranch>restoreBranch&&noUnreadBranch>unreadBranch,'saved position and unread fallback priority changed');
+assert(initial.includes('const target=exact||available.find(')&&initial.includes('-(exact?(Number(viewState.anchorOffsetPx)||0):0)'), 'saved offset must apply only to the exact saved message');
 assert(initial.includes("this.write(box,box.scrollTop+rect.bottom-boxRect.top-box.clientHeight+8,'auto');"), 'first-unread target/offset changed');
 assert(initial.includes("this.write(box,box.scrollHeight,'auto');"), 'initial bottom fallback changed');
 assert(initial.includes("this.write(box,box.scrollTop+rect.top-boxRect.top-offset,'auto');"), 'saved-anchor offset formula changed');
@@ -42,10 +41,12 @@ const bottomStart = owner.indexOf('requestBottom(box=this.box)');
 const bottomEnd = owner.indexOf('focus(target', bottomStart);
 assert(bottomStart >= 0 && bottomEnd > bottomStart, 'requestBottom flow missing');
 const bottom = owner.slice(bottomStart, bottomEnd);
-const jumpIndex = bottom.indexOf('void FPHistory174.jump();return;');
+const navigate = bottom.indexOf('navigateBottom(box=this.box)');
+assert(navigate>0&&!bottom.slice(0,navigate).includes('.jump('),'layout must not navigate history');
+const jumpIndex = bottom.indexOf('void window.FPHistory174.jump().then(');
 const openingIndex = bottom.indexOf("if(this.phase==='opening'){this.pendingBottom=true;return;}");
 const writeIndex = bottom.indexOf("this.write(box,box.scrollHeight,'auto');");
-assert(jumpIndex >= 0 && openingIndex > jumpIndex && writeIndex > openingIndex, 'bottom conflict order changed');
+assert(openingIndex > navigate && jumpIndex > openingIndex && writeIndex > jumpIndex, 'bottom conflict order changed');
 
 const focusStart = owner.indexOf('focus(target');
 const prependStart = owner.indexOf('preservePrepend(', focusStart);
@@ -62,7 +63,7 @@ assert(history.includes("const anchor=getFirstVisibleMessageAnchor(box),total=un
 assert(history.includes("finishMount(history,box,total);restoreAnchor(box,anchor);trim(direction);"), 'history window no longer restores its captured anchor before/through trim');
 assert(history.includes("const anchor=getFirstVisibleMessageAnchor(box);"), 'bounded-DOM trim no longer captures a visible anchor');
 assert(history.includes("rebuildDateSeparators(box);syncUnreadDivider(box);restoreAnchor(box,anchor);"), 'bounded-DOM trim no longer restores the visible anchor');
-assert(history.includes("if(target)scrollCoordinator.focus(target,'auto',8);"), 'history jump target no longer delegates to focus');
+assert(history.includes("if(target)scrollCoordinator.focus(target,'auto',8,false);"), 'history jump target no longer delegates to focus');
 assert(history.includes("else scrollCoordinator.write(box,box.scrollHeight,'auto');"), 'history tail jump no longer delegates to bottom write');
 
 assert(actions.includes("window.FPScroll173?.requestBottom(box);"), 'message removal bottom path no longer delegates to FPScroll173');
@@ -74,7 +75,10 @@ assert(blocks.includes("scrollCoordinator.requestBottom(box)"), 'block event aut
 
 const scrollListener = app.match(/box\.addEventListener\('scroll',\(\)=>\{([^}]*)\}\);/);
 assert(scrollListener, 'messages native scroll observer missing');
-assert(scrollListener[1].includes('scheduleViewStateSave();'), 'native scroll no longer saves view state');
+const position=read('public/scroll-state190.js');
+assert(position.includes("listen(box,'scroll',()=>onScroll(a),{passive:true});")&&
+  app.includes('scrollCoordinator.positionState?.flush(keepalive)'),'position owner lost native scroll or flush');
+assert(!scrollListener[1].includes('scheduleViewStateSave();'),'duplicate view-state writer');
 assert(scrollListener[1].includes('recomputePendingUnread();'), 'native scroll no longer refreshes unread state');
 assert(!scrollListener[1].includes('scrollCoordinator.') && !scrollListener[1].includes('FPScroll173'), 'native user scroll gained a programmatic scroll writer');
 assert(history.includes("box.addEventListener('scroll',()=>{\n      if(scrollCoordinator.isOpening())return;"), 'history edge observer no longer respects opening');
@@ -84,10 +88,10 @@ assert(history.includes("else if(box.scrollHeight-box.clientHeight-box.scrollTop
 assert(viewport.includes('pinBottom = Boolean(chatIsOpen() && box && messagesAtBottom(box));'), 'keyboard bottom pin no longer requires the user to already be at bottom');
 assert(viewport.includes('window.FPScroll173.requestBottom(box);'), 'keyboard bottom pin bypasses FPScroll173 normal path');
 assert(viewport.includes("if (event.target?.closest?.('#messages')) stopBottomPin();"), 'deliberate history interaction no longer cancels keyboard bottom pin');
-assert(viewport.includes('box.scrollTop = box.scrollHeight;'), 'known viewport compatibility fallback disappeared without its dedicated migration step');
+assert(!viewport.includes('box.scrollTop = box.scrollHeight;'), 'direct viewport fallback reintroduced');
 
 console.log('PASS 178.22 FPScroll173 remains the existing message-scroll owner');
-console.log('PASS 178.22 opening/unread/restore/bottom conflict order is unchanged');
+console.log('PASS 178.22 opening respects saved position and unread fallback');
 console.log('PASS 178.22 history load/trim/jump preserve the existing anchor/focus/bottom rules');
 console.log('PASS 178.22 deletion compensation keeps the existing target/offset/auto behavior');
 console.log('PASS 178.22 user scroll stays native/observational and keyboard pin remains conditional');

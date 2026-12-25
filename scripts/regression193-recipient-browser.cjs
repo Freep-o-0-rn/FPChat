@@ -1,0 +1,85 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run}=require('./browser-harness174.cjs');
+run(async({newClient,origin,errors})=>{
+ const sender=await newClient(),receiver=await newClient();
+ for(const page of [sender,receiver])await page.setViewportSize({width:390,height:844});
+ await sender.evaluate(()=>{state.nick='Sender193';localStorage.setItem(STORAGE.nick,state.nick);});
+ await receiver.evaluate(()=>{state.nick='Receiver193';localStorage.setItem(STORAGE.nick,state.nick);});
+ const a=await sender.evaluate(async()=>{
+   const deviceId=getOrCreateDeviceId(),secret='scheduled-receiver193-'+crypto.randomUUID();
+   const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
+   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:state.nick,roomSecret:secret,...recovery})});
+   if(!r.ok)throw Error('room create '+r.status);
+   const d=await r.json();
+   STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink,inviteExpiresAt:d.inviteExpiresAt});
+   upsertChat(d.publicId,{});return {roomId:d.publicId,deviceId,inviteLink:d.inviteLink};
+ });
+ assert(a.inviteLink);
+ const b=await receiver.evaluate(async invite=>{
+   const code=String(invite).split('/i/')[1]?.split(/[?#]/)[0]||'';
+   const deviceId=getOrCreateDeviceId();
+   const r=await fetch('/api/invites/'+encodeURIComponent(code)+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:state.nick})});
+   if(!r.ok)throw Error('invite join '+r.status);
+   const d=await r.json();STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});
+   return {roomId:d.publicId,deviceId};
+ },a.inviteLink);
+ assert.equal(a.roomId,b.roomId);assert.notEqual(a.deviceId,b.deviceId);
+ for(const page of [sender,receiver]){
+   await page.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
+   await page.waitForFunction(room=>state.roomId===room&&state.ws?.readyState===WebSocket.OPEN&&document.querySelector('#sendForm'),a.roomId);
+ }
+ await receiver.evaluate(()=>{window.received193=[];state.ws.addEventListener('message',e=>{try{received193.push(JSON.parse(e.data));}catch{}});});
+ const base=origin+'/api/rooms/'+a.roomId;
+ const request=async(path,device,method='GET',body={})=>{
+   const r=await fetch(base+path+(method==='GET'?'?deviceId='+encodeURIComponent(device):''),{method,...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceId:device})})});
+   return {status:r.status,data:await r.json()};
+ };
+ await sender.locator('#msgInput').fill('Обычное контрольное сообщение');
+ await sender.locator('#sendBtn').click();
+ const normal=receiver.locator('#messages .msg[data-message-type="text"]').filter({hasText:'Обычное контрольное сообщение'});
+ await normal.waitFor();
+ const normalId=Number(await normal.getAttribute('data-message-id'));
+ const normalEvent=await receiver.evaluate(id=>received193.find(e=>e.type==='message:new'&&e.message.id===id),normalId);
+ assert(normalEvent,'ordinary WebSocket event absent');
+ const pending=await sender.evaluate(async()=>({clientId:crypto.randomUUID(),...await encryptText('Контрольное отложенное сообщение')}));
+ const dueAt=Date.now()+10000;
+ const planned=await request('/scheduled',a.deviceId,'POST',{...pending,dueAt});
+ assert.equal(planned.status,200);
+ assert.equal((await request('/scheduled',a.deviceId)).data.items.length,1);
+ assert.deepEqual((await request('/scheduled',b.deviceId)).data.items,[]);
+ assert.equal((await request('/scheduled/'+pending.clientId,b.deviceId,'PATCH',{revision:1,sendNow:true})).status,404);
+ assert.equal((await request('/scheduled/'+pending.clientId,b.deviceId,'DELETE',{revision:1})).status,404);
+ const before=await request('/messages',b.deviceId);
+ assert(!before.data.messages.some(m=>m.client_message_id===pending.clientId));
+ assert.equal(await receiver.locator('#messages').getByText('Контрольное отложенное сообщение',{exact:true}).count(),0);
+ assert.equal(await receiver.evaluate(id=>received193.some(e=>e.message?.client_message_id===id||e.type?.startsWith('scheduled:')),pending.clientId),false);
+ assert(Date.now()<dueAt,'pre-delivery assertions exceeded scheduling window');
+ await sender.close();
+ const delayed=receiver.locator('#messages .msg[data-message-type="text"]').filter({hasText:'Контрольное отложенное сообщение'});
+ await delayed.waitFor({timeout:20000});
+ const id=Number(await delayed.getAttribute('data-message-id'));
+ const event=await receiver.evaluate(id=>received193.find(e=>e.type==='message:new'&&e.message.id===id),id);
+ assert(event);
+ assert.deepEqual(Object.keys(event).sort(),Object.keys(normalEvent).sort());
+ assert.deepEqual(Object.keys(event.message).sort(),Object.keys(normalEvent.message).sort());
+ assert.equal(event.message.type,'text');
+ assert.equal(event.message.sender_device_id,a.deviceId);
+ assert.equal(event.message.client_message_id,pending.clientId);
+ assert(Date.parse(event.message.created_at)>=dueAt-1000,'server displayed scheduling time rather than publish time');
+ assert(Date.parse(event.message.created_at)<=Date.now()+1000);
+ assert.equal(await delayed.getAttribute('data-incoming'),'1');
+ // Read/animation decorations may change independently of scheduling. The core bubble structure must match.
+ assert.deepEqual(await delayed.locator('.bubble').evaluate(el=>[...el.querySelectorAll('.message-text,.meta')].map(n=>n.className)),await normal.locator('.bubble').evaluate(el=>[...el.querySelectorAll('.message-text,.meta')].map(n=>n.className)));
+ assert.equal(await delayed.evaluate(el=>[...el.attributes,...el.querySelectorAll('*')].some(n=>/scheduled|due_at|due_ms/i.test(n.name||n.className||''))),false);
+ const after=await request('/messages',b.deviceId);
+ const delivered=after.data.messages.filter(m=>m.client_message_id===pending.clientId);
+ assert.equal(delivered.length,1);assert.equal(delivered[0].type,'text');
+ assert(!Object.keys(delivered[0]).some(k=>/scheduled|due|planned/i.test(k)));
+ assert.equal((await request('/scheduled',a.deviceId)).data.items.length,0);
+ await receiver.evaluate(async room=>{showChatsList();await openChat(room);},a.roomId);
+ await delayed.waitFor();
+ assert.equal(await delayed.count(),1);
+ assert.deepEqual(errors,[]);
+ console.log('PASS receiver contract: sender-only queue by participant, no pre-delivery history/event, unauthorized mutation denied, offline sender, identical ordinary WebSocket schema and bubble, actual publication timestamp, one history item after reopening');
+}).catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,5 +1,5 @@
 /* Build 141: shared username validation and protected-name rules. */
-const USERNAME_MIN = 5;
+const USERNAME_MIN = 4;
 const USERNAME_MAX = 32;
 const USERNAME_RE = /^[a-z0-9_]+$/;
 

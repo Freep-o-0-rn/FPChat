@@ -61,6 +61,7 @@
 
     if (committedContext && (!contexts.isCurrent(committedContext) || committedContext.roomId !== normalizedRoomId)) return;
     if (!activeContext) {
+      scrollCoordinator.positionState?.flush(true);
       const pending = contexts.pending();
       if (pending && pending.roomId === normalizedRoomId && contexts.isLatestTransition(pending)) {
         activeContext = contexts.commitTransition(pending, key || state.key);
@@ -117,7 +118,7 @@
     setView = wrappedSetView;
   }
 
-  openChat = async function openChat170(roomId) {
+  openChat = async function openChat170(roomId, options = {}) {
     closeMobileMenu();
 
     const normalizedRoomId = normalizeRoomId(roomId);
@@ -214,6 +215,13 @@
       return;
     }
 
+    if(options?.notification===true){
+      const id=Number(options.messageId);
+      data.notificationTarget193={messageId:Number.isSafeInteger(id)&&id>0?id:null};
+    }
+
+    // Flush the outgoing room before its context/DOM is replaced.
+    scrollCoordinator.positionState?.flush(true);
     const activeContext = contexts.commitTransition(context, key);
     if (!activeContext) {
       dispatch('stale-before-commit', context);

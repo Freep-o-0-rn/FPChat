@@ -1,0 +1,32 @@
+name: FPChat 200 accounts
+on:
+  push:
+    branches: ['feature/accounts-200', 'feature/hybrid-200.6']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: accounts-200-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  accounts:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.55.0-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: node scripts/regression182-build-label.cjs
+      - run: npm run test:200
+        env:
+          FPCHAT_ACCOUNT_ENGINE: ${{ matrix.engine }}

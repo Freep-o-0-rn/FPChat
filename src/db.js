@@ -73,6 +73,8 @@ function createDb(databasePath) {
       anchor_message_id INTEGER,
       anchor_offset_px INTEGER NOT NULL DEFAULT 0,
       at_bottom INTEGER NOT NULL DEFAULT 0,
+      position_version INTEGER NOT NULL DEFAULT 0,
+      position_writer TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(room_id, device_id),
       FOREIGN KEY(room_id) REFERENCES rooms(id),
@@ -161,8 +163,17 @@ function createDb(databasePath) {
     );
   `);
 
+  const mediaColumns193 = db.prepare('PRAGMA table_info(media)').all();
+  if (!mediaColumns193.some(c=>c.name==='upload_device_id')) db.exec('ALTER TABLE media ADD COLUMN upload_device_id TEXT');
+  if (!mediaColumns193.some(c=>c.name==='scheduled_id')) db.exec('ALTER TABLE media ADD COLUMN scheduled_id INTEGER');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_media_scheduled193 ON media(scheduled_id) WHERE scheduled_id IS NOT NULL');
+
   const roomColumns = db.prepare('PRAGMA table_info(rooms)').all();
   if (!roomColumns.some((column) => column.name === 'status')) db.exec("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'open'");
+  // Existing rows deliberately keep their previous behaviour and history.
+  if (!roomColumns.some(c => c.name === 'mode206')) db.exec("ALTER TABLE rooms ADD COLUMN mode206 TEXT");
+  if (!roomColumns.some(c => c.name === 'expires206')) db.exec("ALTER TABLE rooms ADD COLUMN expires206 INTEGER");
+  db.exec("CREATE INDEX IF NOT EXISTS room_expiry206 ON rooms(expires206) WHERE expires206 IS NOT NULL");
   if (!roomColumns.some((column) => column.name === 'closed_at')) db.exec('ALTER TABLE rooms ADD COLUMN closed_at TEXT');
   db.exec("UPDATE rooms SET status = 'open' WHERE status IS NULL OR status = ''");
 
@@ -190,6 +201,8 @@ function createDb(databasePath) {
 
   const viewStateColumns = db.prepare('PRAGMA table_info(chat_view_state)').all();
   if (!viewStateColumns.some((column) => column.name === 'at_bottom')) db.exec('ALTER TABLE chat_view_state ADD COLUMN at_bottom INTEGER NOT NULL DEFAULT 0');
+  if (!viewStateColumns.some(c=>c.name==='position_version')) db.exec('ALTER TABLE chat_view_state ADD COLUMN position_version INTEGER NOT NULL DEFAULT 0');
+  if (!viewStateColumns.some(c=>c.name==='position_writer')) db.exec("ALTER TABLE chat_view_state ADD COLUMN position_writer TEXT NOT NULL DEFAULT ''");
 
   const pushColumns = db.prepare('PRAGMA table_info(push_subscriptions)').all();
   if (!pushColumns.some((column) => column.name === 'notify_system_events')) db.exec('ALTER TABLE push_subscriptions ADD COLUMN notify_system_events INTEGER NOT NULL DEFAULT 1');

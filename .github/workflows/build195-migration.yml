@@ -1,0 +1,33 @@
+name: Build 195 Domain Migration
+on:
+  push:
+    branches: ['feature/domain-migration-195']
+  pull_request:
+    branches: ['feature/location-194']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build195-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:195:core
+      - run: npm run test:181:notifications && npm run test:190:scroll
+      - run: node scripts/regression182-build-label.cjs && node scripts/regression194-location-contract.cjs && node scripts/regression194-location-server.cjs
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:195:browser
+      - run: npm run test:195:browser
+        env:
+          FPCHAT_TEST_FORCE_195: '1'
+      - run: node scripts/regression186-startup-browser.cjs && npm run test:191:browser && npm run test:192:browser

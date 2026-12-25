@@ -20,6 +20,7 @@
   let rafId = 0;
   let settleTimers = [];
   let closedViewportHeight = 0;
+  let layoutWidth = window.innerWidth;
   let expectKeyboardClosedUntil = 0;
   let recoveringStaleViewport = false;
   let pinBottom = false;
@@ -117,6 +118,13 @@
     const keyboardExpectedClosed = performance.now() < expectKeyboardClosedUntil;
     recoveringStaleViewport = false;
 
+    // A resized window can be much shorter without an orientationchange.
+    // Only learn its new height when the visual viewport fills the layout.
+    // A keyboard-only resize keeps the same layout width and the existing guard.
+    if (layoutWidth !== window.innerWidth && Math.abs(raw - window.innerHeight) < 1) {
+      layoutWidth = window.innerWidth;
+      closedViewportHeight = raw;
+    }
     if (!closedViewportHeight) closedViewportHeight = raw;
 
     // While the keyboard is definitely not active, normal small browser-chrome
@@ -191,6 +199,7 @@
       if (!pinBottom || performance.now() > pinBottomUntil || box !== document.getElementById('messages')) return;
       try {
         if (window.FPScroll173?.requestBottom) {
+          if(window.FPScroll173.positionState?.interacting()||window.FPScroll173.positionState?.mode()==='READ_HISTORY')return;
           window.FPScroll173.requestBottom(box);
           return;
         }
@@ -199,7 +208,7 @@
           return;
         }
       } catch {}
-      box.scrollTop = box.scrollHeight;
+      // The scroll owner is not ready; never introduce a second writer.
     });
   }
 

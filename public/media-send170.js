@@ -71,14 +71,14 @@
     return manager.cancel(preview, cancelPreviewWorker177);
   }
 
-  async function send(preview, context, root, operation) {
+  async function send(preview, context, root, operation, dueAt=null) {
     const roomId = context.roomId;
     const deviceId = String(STORAGE.get(STORAGE.roomState(roomId))?.deviceId || '');
     const items = [...preview.items];
     const draft = ensureDraftState(roomId);
     const draftText = draft.text, draftReply = draft.replyTo;
     const replyToMessageId = draftReply?.messageId || null;
-    if (replyToMessageId) markReplyTargetRead(replyToMessageId);
+    if (replyToMessageId && dueAt===null) markReplyTargetRead(replyToMessageId);
     const btn = root?.querySelector('.media-send-btn');
     const prog = root?.querySelector('.media-upload-progress');
     const captionInput = root?.querySelector('.media-caption-input');
@@ -119,22 +119,30 @@
           status = 'upload-failed';return;
         }
       }
+      if(dueAt===null){
       const connected = await ensureWsConnected(deviceId); guard();
       if (!connected || !state.ws || state.ws.readyState !== WebSocket.OPEN || state.ws.deviceId !== deviceId) {
         if (mediaPreviewState === preview) alert('Нет соединения. Попробуйте обновить чат.');
         status = 'connection-failed';return;
+      }
       }
       // The caption remains editable throughout upload, as in the original UX.
       // Freeze only the final encryption/send step so the visible text is exact.
       if (captionInput) captionInput.readOnly = true;
       const caption = String(preview.caption || '').trim();
       const enc = await encryptTextForKey(context.key, caption); guard();
-      state.ws.send(JSON.stringify({type:'message:new',roomId,messageType:'media',
+      if(dueAt!==null){
+        preview.scheduledClientId193 ||= crypto.randomUUID();
+        const response=await fetch('/api/rooms/'+encodeURIComponent(roomId)+'/scheduled',{method:'POST',cache:'no-store',signal:operation.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,clientId:preview.scheduledClientId193,messageType:'media',...enc,dueAt,replyToMessageId,mediaIds:items.map(item=>item.uploadedMedia.id)})});
+        const result=await response.json().catch(()=>null);
+        if(!response.ok||!result?.ok)throw Error(result?.error||'schedule failed');
+      }else state.ws.send(JSON.stringify({type:'message:new',roomId,messageType:'media',
         ciphertext:enc.ciphertext,iv:enc.iv,replyToMessageId,
         notificationPreview:caption ? caption.slice(0,80) : buildMediaFallbackText(items.map(item=>({media_kind:item.kind})),caption),
         mediaIds:items.map(item=>item.uploadedMedia.id)}));
       preview.committed = true;
-      status = 'sent';
+      status = dueAt===null?'sent':'scheduled';
+      if(dueAt!==null)window.FPScheduled193?.refresh();
       if (draft.text === draftText && draft.replyTo === draftReply) {
         try { await clearDraftOnServer(roomId); } catch {}
       }
@@ -154,7 +162,7 @@
     }
   }
 
-  function executeMediaFromPreview170(root) {
+  function executeMediaFromPreview170(root,dueAt=null) {
     const preview = mediaPreviewState;
     if (!preview || preview.sending || preview.cancelled || preview.committed) return;
     const context = currentContext();
@@ -163,7 +171,7 @@
     preview.roomId = context.roomId;
     preview.sending = true;
     preview.operation = contexts.beginOperation(context.roomId, 'media-send');
-    preview.task = send(preview, context, root, preview.operation);
+    preview.task = send(preview, context, root, preview.operation,dueAt);
     return preview.task;
   }
 
@@ -176,7 +184,7 @@
   sendMediaFromPreview = dispatchMediaFromPreview170;
   sendMediaFromPreview.__fp170 = true;
   sendMediaFromPreview.__fpLegacy = legacySendMediaFromPreview;
-  window.FPMediaSend170 = Object.freeze({active:true, cancelPreview});
+  window.FPMediaSend170 = Object.freeze({active:true, cancelPreview,schedule:(root,dueAt)=>window.FPSendManager177?.dispatch(()=>executeMediaFromPreview170(root,dueAt))});
   window.dispatchEvent(new Event('fpchat:send-owners-ready174'));
   try { window.FPRuntime?.registerOwner?.('media-send170', {role:'media-submit',mode:'active-owner',transport:'FPNetwork171.upload + stable WS',dispatcher:'FPSendManager177'}); } catch {}
 })();

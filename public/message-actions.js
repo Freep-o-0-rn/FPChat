@@ -81,7 +81,7 @@
     const mine = clone.classList.contains('mine');
     const isMedia = Boolean(clone.querySelector('.media-grid'));
     const hasText = Boolean(clone.querySelector('.message-text'));
-    return { root, clone, menu, messageId, mine, isText: hasText && !isMedia };
+    return { root, clone, menu, messageId, mine, isText: hasText && !isMedia && (clone.dataset.messageType||'text')==='text' };
   }
 
   function actionButton(icon, label, name, handler, danger = false) {
@@ -165,6 +165,7 @@
 
   function keepViewportWhileRemoving(box, el) {
     if (!box || !el) return;
+    window.FPScroll173?.positionState?.beforeMutation(box);
     const wasAtBottom = typeof isMessagesAtBottom === 'function' ? isMessagesAtBottom(box) : false;
     const beforeHeight = box.scrollHeight;
     const beforeTop = box.scrollTop;
@@ -176,6 +177,7 @@
     el.remove();
     if (typeof rebuildDateSeparators === 'function') rebuildDateSeparators(box);
 
+    if(window.FPScroll173?.positionState){window.FPScroll173.positionState.refresh();return;}
     if (wasAtBottom) {
       window.FPScroll173?.requestBottom(box);
     } else if (wasAbove) {
@@ -210,6 +212,7 @@
     if (scope === 'self') window.FPReactionManager188?.hideMessageLocal?.(roomId, id);
     else window.FPReactionManager188?.destroyMessage?.(roomId, id);
     tombstoneCache(roomId, id, author, scope);
+    window.FPRoomMedia191?.invalidate(roomId,id);
     markReplyBlocksDeleted(id);
     clearReplyDraftIfNeeded(roomId, id);
 
@@ -383,7 +386,7 @@
     const roomId = String(state?.roomId || '');
     if (!id || !roomId) return;
     const el = typeof findMessageElement === 'function' ? findMessageElement(id) : null;
-    if (!el?.classList.contains('mine') || el.querySelector('.media-grid')) return;
+    if (!el?.classList.contains('mine') || el.querySelector('.media-grid') || (el.dataset.messageType||'text')!=='text') return;
     const cached = messageCache?.get?.(id);
     const originalText = String(cached?.text ?? el.querySelector('.message-text')?.textContent ?? '').trim();
     if (!originalText) return;

@@ -1,0 +1,46 @@
+name: Build 192 navigation regression
+on:
+  push:
+    branches: [feature/navigation-192]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        media: [1000, 5000, 10000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:191:browser
+        env:
+          FP191_MEDIA: ${{ matrix.media }}
+  existing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [regression1922-list-reorder-browser, regression1921-list-theme-browser, regression1892-checklist-draft, regression192-navigation-browser, regression178-back-scroll-browser, regression178-gesture-layer-browser, regression178-message-gesture-browser, regression1888-desktop-browser, regression185-photo-zoom-browser, regression1925-viewer-ready-browser, regression1926-system-time-browser, regression193-scheduled-browser, regression193-recipient-browser, regression1931-push-open-browser, regression1932-scheduled-media-browser, regression177-text-dispatch, regression186-loading-browser, regression186-media-cache-browser, regression190-native-audit, regression174-browser, regression178-header-keyboard-browser]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/${{ matrix.script }}.cjs
+      - if: matrix.script == 'regression192-navigation-browser'
+        run: node scripts/regression192-navigation-browser.cjs
+        env:
+          FP192_BACK_MODE: system

@@ -17,7 +17,16 @@ const server=read('server.js');
 const managerStart=app.indexOf('class FPMediaManager177Class {');
 const managerEnd=app.indexOf('\nconst FPMediaManager177 =',managerStart);
 assert(managerStart>=0&&managerEnd>managerStart,'MediaManager177 class missing');
-const managerBlock=app.slice(managerStart,managerEnd);
+// Build 191 added the read-only library lookup. Only that method may
+// load a page. Preview and cancellation still must not own any network I/O.
+const manager=app.slice(managerStart,managerEnd);
+const library=manager.indexOf('  async libraryPage(');
+const current=manager.indexOf('\n  current() {',library);
+assert(library>0&&current>library);
+const libraryBody=manager.slice(library,current);
+assert.equal((libraryBody.match(/fetch\(/g)||[]).length,1);
+assert(libraryBody.includes("fetch('/api/rooms/'+encodeURIComponent(roomId)+'/media-library?'+query,{cache:'no-store',signal})"));
+const managerBlock=manager.slice(0,library)+manager.slice(current);
 assert(managerBlock.includes('cancel(preview, cancelWorker)'),'MediaManager cancel command missing');
 assert(managerBlock.includes("if (!target || typeof cancelWorker !== 'function') return false;"),
   'MediaManager cancel refusal changed');

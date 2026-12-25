@@ -46,7 +46,8 @@ run(async({browser,origin,errors})=>{
   assert((await page.evaluate(()=>preloadAudit1865.hints)).every(h=>h.owners&&h.priority==='low'));
   pass('storage preload starts once after critical owners, with low priority and the current build suffix');
   const hrefs=await page.evaluate(()=>[...document.querySelectorAll('link[rel="preload"]')].filter(e=>/\/storage(?:167|168)/.test(e.href)).map(e=>new URL(e.href).search));
-  assert(hrefs.every(h=>h==='?v=186.5'));
+  const build=await page.evaluate(async()=>String((await(await fetch('/version.json',{cache:'no-store'})).json()).build));
+  assert(hrefs.every(h=>h==='?v='+encodeURIComponent(build)));
 
   await page.waitForFunction(()=>['storage167-clear-guard.js','storage167-cache-fix.js','storage168.js'].every(n=>preloadAudit1865.loads.includes(n)));
   assert.deepEqual(await page.evaluate(()=>[Boolean(window.FPStorage167),Boolean(window.FPStorage167ClearGuard),Boolean(window.FPStorage167CacheFix),Boolean(window.__fpStorage168Installed)]),[false,false,false,false]);

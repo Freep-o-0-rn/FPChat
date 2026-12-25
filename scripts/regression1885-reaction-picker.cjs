@@ -30,7 +30,7 @@ assert(!picker.includes('MutationObserver'), 'picker introduced a MutationObserv
 assert(!picker.includes('IntersectionObserver'), 'picker introduced an IntersectionObserver');
 assert(!picker.includes('setInterval('), 'picker introduced polling');
 assert(!picker.includes('setTimeout('), 'picker introduced timers');
-assert(!picker.includes('scrollTop ='), 'picker writes outer scroll');
+assert.deepEqual([...picker.matchAll(/([\w.]+)\.scrollTop\s*=/g)].map(m=>m[1]),['state.panel'], 'picker may reset only its own panel scroll');
 assert(!picker.includes('scrollTo('), 'picker writes scroll');
 
 assert(picker.includes('if (next && !state.rendered) render(state);'), 'full catalog is not lazy-rendered on first open');

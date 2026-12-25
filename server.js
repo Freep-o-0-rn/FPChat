@@ -50,10 +50,38 @@ const UPLOAD_DIR = process.env.FPCHAT_UPLOAD_DIR || path.join(__dirname, 'data',
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 110 * 1024 * 1024 } });
 const app = express();
+const { configuration: domainMigrationConfig195, installDomainMigration195, installGuestCheck } = require('./src/domain-migration195');
+const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
+const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
+const socketsByDevice = new Map();
+app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
+const accounts200 = require('./src/accounts200').installAccounts({
+  app,db,sockets:socketsByDevice,origin:require('./src/account-origin200').accountOrigin(process.env,domainMigration195?.config)
+});
+app.use('/api',accounts200.guard);
+for (const [name,file] of Object.entries({
+  'webauthn.js':'@simplewebauthn/browser/dist/bundle/index.umd.min.js',
+  'qrcode.js':'qrcode-generator/dist/qrcode.js',
+  'jsqr.js':'jsqr/dist/jsQR.js'
+}))app.get('/account-assets/'+name,(req,res)=>res.sendFile(path.join(__dirname,'node_modules',file)));
+app.use('/api/push',pushOrigin195.middleware);
+// Empty guest verification is shared with encrypted file recovery when no
+// migration campaign is active. No guest storage, access grants or server writes.
+installGuestCheck(app,db);
+// Offline-capable profile format is independent of campaign availability.
+app.get(['/profile-transfer','/profile-backup195.html'],(req,res)=>{
+  res.set({'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+  res.sendFile(path.join(__dirname,'public','profile-backup195.html'),{cacheControl:false});
+});
+app.get(['/account','/account200.html'], (req,res)=>{
+  res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"});
+  res.sendFile(path.join(__dirname,'public','account200.html'),{cacheControl:false});
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
-const socketsByDevice = new Map();
 const HISTORY_PAGE_SIZE = 100;
 const WS_MAX_PAYLOAD = 256 * 1024;
 const WS_HEARTBEAT_INTERVAL_MS = 30 * 1000;
@@ -65,6 +93,44 @@ const MESSAGE_SELECT = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, 
 
 const q = {
   createRoom: db.prepare('INSERT INTO rooms (public_id, status) VALUES (?, \'open\')'),
+  setMode206: db.prepare('UPDATE rooms SET mode206=?, expires206=? WHERE id=?'),
+  expired206: db.prepare('SELECT id FROM rooms WHERE expires206<=?'),
+  // Resolve only the two principals and their legacy aliases, even on large databases.
+  direct206: db.prepare(`WITH endpoints(id) AS (VALUES(@a),(@b)), owners AS (
+      SELECT id,COALESCE((SELECT id FROM accounts200 WHERE principal=e.id),
+        (SELECT account FROM account_guests200 WHERE principal=e.id)) AS account FROM endpoints e
+    ), people AS (
+      SELECT id,id AS device FROM endpoints
+      UNION ALL SELECT o.id,a.principal FROM owners o JOIN accounts200 a ON a.id=o.account
+      UNION ALL SELECT o.id,g.principal FROM owners o JOIN account_guests200 g ON g.account=o.account
+    )
+    SELECT r.public_id FROM participants x JOIN participants y ON x.room_id=y.room_id
+    JOIN rooms r ON x.room_id=r.id
+    WHERE x.device_id IN (SELECT device FROM people WHERE id=@a)
+    AND y.device_id IN (SELECT device FROM people WHERE id=@b)
+    AND x.id<>y.id AND x.access_revoked=0 AND y.access_revoked=0 AND r.status='open'
+    AND r.mode206='direct' LIMIT 1`),
+  // An import identifies one previously selected conversation only. It never
+  // authorizes a session, a different room or any account/profile operations.
+  listed206: db.prepare(`WITH endpoints(id) AS (VALUES(@a),(@b)), owners AS (
+      SELECT id,COALESCE((SELECT id FROM accounts200 WHERE principal=e.id),
+        (SELECT account FROM account_guests200 WHERE principal=e.id)) AS account FROM endpoints e
+    ), people AS (
+      SELECT id,id AS device,NULL AS scope FROM endpoints
+      UNION ALL SELECT o.id,a.principal,NULL FROM owners o JOIN accounts200 a ON a.id=o.account
+      UNION ALL SELECT o.id,g.principal,NULL FROM owners o JOIN account_guests200 g ON g.account=o.account
+      UNION ALL SELECT o.id,i.device,i.room FROM owners o JOIN account_room_imports206 i ON i.account=o.account
+        WHERE NOT EXISTS(SELECT 1 FROM accounts200 WHERE principal=i.device)
+          AND NOT EXISTS(SELECT 1 FROM account_guests200 WHERE principal=i.device)
+    )
+    SELECT r.public_id FROM json_each(@listed) l JOIN rooms r ON r.public_id=l.value
+    JOIN participants x ON x.room_id=r.id JOIN participants y ON y.room_id=r.id AND x.id<>y.id
+    WHERE (r.mode206 IS NULL OR r.mode206='direct') AND r.status='open'
+      AND (r.expires206 IS NULL OR r.expires206>@now)
+      AND x.access_revoked=0 AND y.access_revoked=0
+      AND EXISTS(SELECT 1 FROM people WHERE id=@a AND device=x.device_id AND (scope IS NULL OR scope=r.public_id))
+      AND EXISTS(SELECT 1 FROM people WHERE id=@b AND device=y.device_id AND (scope IS NULL OR scope=r.public_id))
+    ORDER BY l.key LIMIT 1`),
   findRoomByPublicId: db.prepare('SELECT * FROM rooms WHERE public_id = ?'),
   findRoomById: db.prepare('SELECT * FROM rooms WHERE id = ?'),
   closeRoom: db.prepare("UPDATE rooms SET status='closed', closed_at=COALESCE(closed_at, datetime('now')) WHERE id=?"),
@@ -85,7 +151,7 @@ const q = {
   findParticipant: db.prepare('SELECT * FROM participants WHERE room_id=? AND device_id=? AND access_revoked=0'),
   findParticipantAny: db.prepare('SELECT * FROM participants WHERE room_id=? AND device_id=?'),
   revokeParticipant: db.prepare(`UPDATE participants SET access_revoked=1, permanent_left_at=COALESCE(permanent_left_at, datetime('now')), online=0, updated_at=datetime('now') WHERE room_id=? AND device_id=? AND access_revoked=0`),
-  listParticipantRoomsByDevice: db.prepare(`SELECT p.room_id, p.device_id, p.display_name, p.online, p.last_seen_at, r.public_id AS room_public_id, r.status AS room_status, r.closed_at FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.device_id=? AND p.access_revoked=0`),
+  listParticipantRoomsByDevice: db.prepare(`SELECT p.room_id, p.device_id, p.display_name, p.online, p.last_seen_at, r.public_id AS room_public_id, r.status AS room_status, r.mode206, r.closed_at FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.device_id=? AND p.access_revoked=0`),
 
   listMessagesLatest: db.prepare(`${MESSAGE_SELECT} WHERE m.room_id=? ORDER BY m.id DESC LIMIT ?`),
   listMessagesBefore: db.prepare(`${MESSAGE_SELECT} WHERE m.room_id=? AND m.id<? ORDER BY m.id DESC LIMIT ?`),
@@ -101,8 +167,8 @@ const q = {
   findMessageForRead: db.prepare('SELECT id, sender_id, client_message_id, status, read_at FROM messages WHERE id=? AND room_id=?'),
 
   findDraftByRoomDevice: db.prepare(`SELECT ciphertext, iv, reply_to_message_id, updated_at FROM drafts WHERE room_id=? AND device_id=?`),
-  findViewStateByRoomDevice: db.prepare(`SELECT anchor_message_id, anchor_offset_px, at_bottom, updated_at FROM chat_view_state WHERE room_id=? AND device_id=?`),
-  upsertViewState: db.prepare(`INSERT INTO chat_view_state (room_id, device_id, anchor_message_id, anchor_offset_px, at_bottom, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(room_id, device_id) DO UPDATE SET anchor_message_id=excluded.anchor_message_id, anchor_offset_px=excluded.anchor_offset_px, at_bottom=excluded.at_bottom, updated_at=datetime('now')`),
+  findViewStateByRoomDevice: db.prepare(`SELECT anchor_message_id, anchor_offset_px, at_bottom, position_version, position_writer, updated_at FROM chat_view_state WHERE room_id=? AND device_id=?`),
+  upsertViewState: db.prepare(`INSERT INTO chat_view_state (room_id, device_id, anchor_message_id, anchor_offset_px, at_bottom, position_version, position_writer, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(room_id, device_id) DO UPDATE SET anchor_message_id=excluded.anchor_message_id, anchor_offset_px=excluded.anchor_offset_px, at_bottom=excluded.at_bottom, position_version=excluded.position_version, position_writer=excluded.position_writer, updated_at=datetime('now') WHERE excluded.position_version>chat_view_state.position_version OR (excluded.position_version=chat_view_state.position_version AND (excluded.position_writer>chat_view_state.position_writer OR excluded.position_version=0))`),
   upsertDraft: db.prepare(`INSERT INTO drafts (room_id, device_id, ciphertext, iv, reply_to_message_id, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(room_id, device_id) DO UPDATE SET ciphertext=excluded.ciphertext, iv=excluded.iv, reply_to_message_id=excluded.reply_to_message_id, updated_at=datetime('now')`),
   deleteDraftByRoomDevice: db.prepare(`DELETE FROM drafts WHERE room_id=? AND device_id=?`),
 
@@ -116,7 +182,7 @@ const q = {
   deletePushByDeviceRoom: db.prepare('DELETE FROM push_subscriptions WHERE device_id=? AND room_id=?'),
   deletePushByDevice: db.prepare('DELETE FROM push_subscriptions WHERE device_id=?'),
   listPushForRoom: db.prepare(`SELECT ps.*, r.public_id as room_public_id, p.display_name as device_name FROM push_subscriptions ps JOIN rooms r ON r.id=ps.room_id JOIN participants p ON p.room_id=ps.room_id AND p.device_id=ps.device_id AND p.access_revoked=0 WHERE ps.room_id=?`),
-  deletePushById: db.prepare('DELETE FROM push_subscriptions WHERE id=?'),
+  deletePushById: db.prepare('DELETE FROM push_subscriptions WHERE id=? AND endpoint=?'),
   claimPushDelivery: db.prepare('INSERT OR IGNORE INTO push_deliveries (room_id, message_id, device_id) VALUES (?, ?, ?)'),
   deletePushDelivery: db.prepare('DELETE FROM push_deliveries WHERE room_id=? AND message_id=? AND device_id=?'),
 
@@ -148,6 +214,7 @@ const q = {
   deleteRoomById: db.prepare('DELETE FROM rooms WHERE id=?')
 };
 
+const localRooms206 = new Set(db.prepare("SELECT public_id FROM rooms WHERE mode206='private'").pluck().all());
 const fpHistoryRead179 = createHistoryRead179({
   db,
   listMessagesLatest: q.listMessagesLatest,
@@ -182,9 +249,10 @@ function getBaseUrl(req) {
 }
 function pushOff(res) { return res.status(503).json({ ok: false, error: 'push disabled on server' }); }
 function getRoomByInput(roomId) { return q.findRoomByPublicId.get(roomId) || q.findRoomById.get(Number(roomId)); }
-function isRoomOpen(room) { return Boolean(room && String(room.status || ROOM_OPEN).toLowerCase() === ROOM_OPEN); }
+function isRoomOpen(room) { return Boolean(room && (!room.expires206 || room.expires206>Date.now()) && String(room.status || ROOM_OPEN).toLowerCase() === ROOM_OPEN); }
 function roomStatePayload(room) {
   return {
+    ...(room?.mode206 ? {mode206:room.mode206,expires206:room.expires206} : {}),
     roomStatus: String(room?.status || ROOM_OPEN).toLowerCase(),
     closedAt: toIsoUtc(room?.closed_at)
   };
@@ -252,6 +320,8 @@ function normalizeViewState(row) {
     anchorMessageId: row.anchor_message_id ? Number(row.anchor_message_id) : null,
     anchorOffsetPx: Number(row.anchor_offset_px || 0),
     atBottom: Boolean(row.at_bottom),
+    positionVersion: Number(row.position_version||0),
+    positionWriter: String(row.position_writer||''),
     updatedAt: toIsoUtc(row.updated_at)
   };
 }
@@ -298,7 +368,7 @@ const fpNotification181 = createNotificationService181({
   pushEnabled,
   hasVisibleRoomSocketForDevice
 });
-fpNotification181.installDeviceRoutes({ app, pushOff });
+fpNotification181.installDeviceRoutes({ app, pushOff, onRegistered:pushOrigin195.registered });
 subscribeSystemEventInserted((event) => fpNotification181.sendPersonalSystemEvent(event));
 
 app.get('/api/push/vapid-public-key', (req, res) => res.json(pushEnabled ? { enabled: true, publicKey: VAPID_PUBLIC_KEY } : { enabled: false }));
@@ -327,6 +397,7 @@ app.post('/api/push/subscribe', (req, res) => {
     settings?.hideSender ? 1 : 0,
     settings?.notifySystemEvents === false ? 0 : 1
   );
+  pushOrigin195.registered(req,safeDeviceId);
   res.json({ ok: true });
 });
 app.post('/api/push/settings', (req, res) => {
@@ -384,6 +455,10 @@ function safeUnlink(file) {
   try { fs.unlinkSync(path.join(UPLOAD_DIR, file)); } catch {}
 }
 function removeRoomRows(roomId) {
+  const deleted=q.findRoomById.get(roomId);
+  if(deleted?.mode206==='private')setImmediate(()=>{
+    if(!q.findRoomByPublicId.get(deleted.public_id))localRooms206.delete(deleted.public_id);
+  });
   const files = q.listMediaFilesByRoomId.all(roomId);
   fpMessageReactions188.deleteRoom(roomId);
   q.deleteMediaByRoomId.run(roomId);
@@ -418,7 +493,7 @@ function mediaToDto(media, req) {
     height: media.height,
     duration_seconds: media.duration_seconds,
     file_order: media.file_order,
-    thumbnail_url: media.thumbnail_filename ? `${getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
+    thumbnail_url: media.thumbnail_filename ? `${domainMigration195 ? '' : getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
   };
 }
 function cleanupStalePendingMedia() {
@@ -437,7 +512,23 @@ function cleanupExpiredSoloRooms() {
 cleanupStalePendingMedia();
 setInterval(cleanupStalePendingMedia, 45 * 60 * 1000);
 
+// Same cascade as a permanent deletion, including files and pending jobs.
+function expirePrivateRooms206() {
+  for (const {id} of q.expired206.all(Date.now())) {
+    try { removeRoomCascade(id); }
+    catch (error) { console.error('Private room cleanup failed', error.code); }
+  }
+}
+expirePrivateRooms206();
+setInterval(expirePrivateRooms206, 10000).unref();
+
 app.post('/api/rooms', (req, res) => {
+  const {mode206=null, hours206=0}=req.body||{};
+  if (![null,'direct','private','private-sync'].includes(mode206) ||
+      ![0,1,24,168].includes(hours206) || (hours206 && !mode206?.startsWith('private'))) {
+    return res.status(400).json({ok:false,code:'INVALID_ROOM_MODE'});
+  }
+  const expires206=hours206 ? Date.now()+hours206*3600000 : null;
   const publicId = randomToken(16);
   const inviteCode = randomToken(24);
   const { displayName, deviceId, roomSecret, recoverySalt, recoveryVerifier, recoverySecretIv, recoverySecretCiphertext } = req.body || {};
@@ -449,17 +540,20 @@ app.post('/api/rooms', (req, res) => {
   db.transaction(() => {
     const roomResult = q.createRoom.run(publicId);
     roomId = Number(roomResult.lastInsertRowid);
+    if (mode206) q.setMode206.run(mode206,expires206,roomId);
     q.createRecovery.run(roomId, safeDeviceId, recoverySalt, recoveryVerifier, recoverySecretIv, recoverySecretCiphertext);
     q.upsertParticipant.run(roomId, safeName, safeDeviceId);
     q.createInvite.run(inviteCode, roomId, String(roomSecret));
   })();
+  if (mode206==='private') localRooms206.add(publicId);
   const invite = q.findInviteByCode.get(inviteCode);
   const participant = q.findParticipant.get(roomId, safeDeviceId);
   return res.json({
     ok: true,
     publicId,
-    inviteLink: `${getBaseUrl(req)}/i/${inviteCode}`,
-    inviteExpiresAt: toIsoUtc(invite.expires_at),
+    ...(mode206 ? {mode206,expires206} : {}),
+    inviteLink: `${domainMigration195?.config.to || getBaseUrl(req)}/i/${inviteCode}`,
+    inviteExpiresAt: expires206 ? new Date(Math.min(expires206,Date.parse(toIsoUtc(invite.expires_at)))).toISOString() : toIsoUtc(invite.expires_at),
     participant: { id: participant.id, displayName: participant.display_name, deviceId: participant.device_id },
     roomStatus: ROOM_OPEN,
     closedAt: null
@@ -570,6 +664,14 @@ app.post('/api/invites/:inviteCode/join', async (req, res) => {
   const tx = db.transaction(() => {
     const latestRoom = q.findRoomById.get(room.id);
     if (!isRoomOpen(latestRoom)) return { ok: false, reason: 'closed' };
+    if (latestRoom.mode206==='direct') {
+      const creator=q.listParticipantsByRoom.all(room.id)[0]?.device_id;
+      const listed=Array.isArray(req.body.listedRoomIds)?req.body.listedRoomIds.slice(0,1024).filter(x=>typeof x==='string'&&/^[A-Z0-9]{16}$/i.test(x)):[];
+      if (!creator || q.direct206.get({a:creator,b:safeDeviceId}) ||
+        (listed.length && q.listed206.get({a:creator,b:safeDeviceId,listed:JSON.stringify(listed),now:Date.now()}))) {
+        return {ok:false,reason:'duplicate'};
+      }
+    }
     const consume = q.consumeInvite.run(safeDeviceId, invite.id);
     if (!consume.changes) return { ok: false, reason: 'used' };
     q.upsertParticipant.run(room.id, safeName, safeDeviceId);
@@ -583,6 +685,7 @@ app.post('/api/invites/:inviteCode/join', async (req, res) => {
   });
   const result = tx();
   if (!result.ok) {
+    if (result.reason === 'duplicate') return res.status(409).json({code:'DIRECT_EXISTS'});
     if (result.reason === 'closed') return res.status(410).json({ error: 'room closed', code: 'ROOM_CLOSED' });
     return res.status(410).json({ error: 'invite expired or used' });
   }
@@ -698,8 +801,17 @@ app.put('/api/rooms/:publicId/view-state', (req, res) => {
   if (!Number.isInteger(anchorMessageId) || anchorMessageId <= 0 || !q.findMessageInRoom.get(anchorMessageId, room.id)) anchorMessageId = null;
   const anchorOffsetPx = Math.max(-100000, Math.min(100000, Number.parseInt(req.body?.anchorOffsetPx ?? req.body?.anchor_offset_px ?? 0, 10) || 0));
   const atBottom = req.body?.atBottom === true || req.body?.at_bottom === 1 ? 1 : 0;
-  q.upsertViewState.run(room.id, safeDeviceId, anchorMessageId, anchorOffsetPx, atBottom);
-  return res.json({ ok: true, ...roomStatePayload(room) });
+  const positionVersion=Number(req.body?.positionVersion??0),positionWriter=String(req.body?.positionWriter||'');
+  if(!Number.isSafeInteger(positionVersion)||positionVersion<0||positionWriter.length>64||(positionVersion>0&&!/^[a-zA-Z0-9-]{1,64}$/.test(positionWriter)))return res.status(400).json({ok:false,error:'invalid position revision'});
+  if(positionVersion>0&&!atBottom&&!anchorMessageId){
+    const wanted=Number(req.body?.anchorMessageId);
+    if(!Number.isSafeInteger(wanted)||wanted<=0)return res.status(400).json({ok:false,error:'invalid position anchor'});
+    const next=q.listMessagesAfter.all(room.id,wanted,1)[0];const prev=next?null:q.listMessagesBefore.all(room.id,wanted,1)[0];
+    anchorMessageId=Number(next?.id||prev?.id)||null;
+    if(!anchorMessageId)return res.status(409).json({ok:false,error:'position anchor unavailable'});
+  }
+  const result=q.upsertViewState.run(room.id,safeDeviceId,atBottom?null:anchorMessageId,anchorOffsetPx,atBottom,positionVersion,positionWriter);
+  return res.json({ok:true,applied:Boolean(result.changes),viewState:normalizeViewState(q.findViewStateByRoomDevice.get(room.id,safeDeviceId)),...roomStatePayload(room)});
 });
 
 app.get('/api/rooms/:publicId/draft', (req, res) => {
@@ -741,7 +853,14 @@ app.delete('/api/rooms/:publicId/draft', (req, res) => {
   return res.json({ ok: true });
 });
 
+// Account devices share a participant ID. Only the browser listing a local
+// room receives its live events. This filter does not grant membership.
+function receivesRoom206(ws,roomId) {
+  if(ws.catalog206&&!ws.catalog206.has(roomId))return false;
+  return !localRooms206.has(roomId) || ws.local206?.has(roomId);
+}
 function sendWsJson(ws, payload) {
+  if (payload?.roomId && !receivesRoom206(ws,payload.roomId)) return false;
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   try { ws.send(JSON.stringify(payload)); return true; } catch { return false; }
 }
@@ -838,9 +957,10 @@ function countOnlineRoomParticipants188(roomId) {
 }
 function syncDevicePresence(deviceId) {
   if (!deviceId) return;
-  const online = hasVisibleSocketForDevice(deviceId);
+  const visible=[...(socketsByDevice.get(deviceId)||[])].filter(ws=>ws.visible&&ws.readyState===WebSocket.OPEN);
   const participantRooms = q.listParticipantRoomsByDevice.all(deviceId);
   for (const participant of participantRooms) {
+    const online=visible.some(ws=>receivesRoom206(ws,participant.room_public_id));
     if (Boolean(participant.online) === online) continue;
     if (online) q.setParticipantOnline.run(participant.room_id, deviceId);
     else q.setParticipantOffline.run(participant.room_id, deviceId);
@@ -895,6 +1015,7 @@ function persistEncryptedMedia179({
     Number(req.body?.height || 0) || null,
     Number(req.body?.durationSeconds || 0) || null
   );
+  db.prepare('UPDATE media SET upload_device_id=? WHERE public_id=?').run(String(req.body?.deviceId||'').slice(0,64),publicId);
   return q.findMediaByPublicId.get(publicId);
 }
 
@@ -908,7 +1029,7 @@ const fpEncryptedImageUpload179 = createEncryptedUpload179({
   persist: persistEncryptedMedia179,
   cleanup: cleanupPendingMediaFiles179
 });
-app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedFile', maxCount: 1 }, { name: 'encryptedThumbnail', maxCount: 1 }]), (req, res) => {
+app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedFile', maxCount: 1 }, { name: 'encryptedThumbnail', maxCount: 1 }]), accounts200.guard, (req, res) => {
   const room = q.findRoomByPublicId.get(req.params.publicId);
   if (!room) return res.status(404).json({ ok: false, error: 'room not found' });
   const deviceId = String(req.body?.deviceId || '').slice(0, 64);
@@ -932,7 +1053,7 @@ app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedF
   const publicId = uploadId || randomToken(24);
   const previousUpload = q.findMediaByPublicId.get(publicId);
   if (previousUpload) {
-    if (previousUpload.room_id !== room.id || previousUpload.status !== 'pending') return res.status(409).json({ ok: false, error: 'uploadId already used' });
+    if (previousUpload.room_id !== room.id || previousUpload.status !== 'pending' || (previousUpload.upload_device_id && previousUpload.upload_device_id !== deviceId)) return res.status(409).json({ ok: false, error: 'uploadId already used' });
     return res.json({ ok: true, media: mediaToDto(previousUpload, req) });
   }
   if (req.aborted || res.destroyed) return;
@@ -959,6 +1080,8 @@ app.get('/api/media/:publicId/blob', (req, res) => {
   if (!media) return res.status(404).end();
   const deviceId = String(req.query.deviceId || '').slice(0, 64);
   if (!q.findParticipant.get(media.room_id, deviceId)) return res.status(403).end();
+  if (media.status === 'scheduled' && media.upload_device_id !== deviceId) return res.status(403).end();
+  if (media.status === 'pending' && media.upload_device_id && media.upload_device_id !== deviceId) return res.status(403).end();
   const filePath = path.join(UPLOAD_DIR, media.server_filename);
   if (!fs.existsSync(filePath)) return res.status(404).end();
   res.setHeader('Content-Type', 'application/octet-stream');
@@ -969,6 +1092,8 @@ app.get('/api/media/:publicId/thumb', (req, res) => {
   if (!media || !media.thumbnail_filename) return res.status(404).end();
   const deviceId = String(req.query.deviceId || '').slice(0, 64);
   if (!q.findParticipant.get(media.room_id, deviceId)) return res.status(403).end();
+  if (media.status === 'scheduled' && media.upload_device_id !== deviceId) return res.status(403).end();
+  if (media.status === 'pending' && media.upload_device_id && media.upload_device_id !== deviceId) return res.status(403).end();
   const filePath = path.join(UPLOAD_DIR, media.thumbnail_filename);
   if (!fs.existsSync(filePath)) return res.status(404).end();
   res.setHeader('Content-Type', 'application/octet-stream');
@@ -985,13 +1110,13 @@ app.delete('/api/rooms/:publicId/media/pending', (req, res) => {
     const pending = q.findMediaByPublicId.get(uploadId);
     if (pending?.room_id === room.id && pending.status === 'pending') mediaIds.push(pending.id);
   }
-  const rows = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds));
+  const rows = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds)).filter(media=>media.status==='pending'&&(!media.upload_device_id||media.upload_device_id===deviceId));
   for (const media of rows) {
     const cleanupInput = { mediaKind: media.media_kind, media };
     if (fpEncryptedImageUpload179.handles(cleanupInput)) fpEncryptedImageUpload179.cleanup(cleanupInput);
     else cleanupPendingMediaFiles179(media);
   }
-  q.deletePendingMediaByIds.run(room.id, JSON.stringify(mediaIds));
+  q.deletePendingMediaByIds.run(room.id, JSON.stringify(rows.map(media=>media.id)));
   res.json({ ok: true, deleted: rows.length });
 });
 
@@ -1103,7 +1228,7 @@ function broadcastRoomMessage(room, message, sourceDeviceId) {
     const sockets = socketsByDevice.get(participant.device_id);
     if (!sockets) continue;
     for (const client of sockets) {
-      if (client.readyState !== WebSocket.OPEN) continue;
+      if (client.readyState !== WebSocket.OPEN || !receivesRoom206(client,room.public_id)) continue;
       try {
         client.send(eventJson);
         if (participant.device_id !== sourceDeviceId) deliveredToRecipient = true;
@@ -1179,11 +1304,16 @@ wss.on('connection', (ws, req) => {
     ws.close(1008, 'device required');
     return;
   }
+  if (!accounts200.socket(req,deviceId,ws)) { ws.close(1008,'session required');return; }
   ws.deviceId = deviceId;
   ws.deviceIds = new Set([deviceId]);
   ws.visible = false;
   ws.activeRoomId = null;
   ws.subscribedRooms = new Set();
+  ws.local206 = new Set();
+  // Wait for this device's room list before sending any per-room events.
+  // Older clients keep their existing subscription protocol.
+  if(url.searchParams.get('catalog206')==='1')ws.catalog206=new Set();
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});
@@ -1191,7 +1321,7 @@ wss.on('connection', (ws, req) => {
   const participantRooms = q.listParticipantRoomsByDevice.all(ws.deviceId);
   for (const participant of participantRooms) ws.subscribedRooms.add(participant.room_public_id);
   getDeviceSockets(deviceId).add(ws);
-  for (const participant of participantRooms) {
+  if(!ws.catalog206)for (const participant of participantRooms) {
     sendUnreadStateToDevice(participant.room_public_id, ws.deviceId);
     if (participant.room_status === ROOM_CLOSED) {
       sendWsJson(ws, { type: 'room:state', roomId: participant.room_public_id, status: ROOM_CLOSED, closedAt: toIsoUtc(participant.closed_at) });
@@ -1200,11 +1330,24 @@ wss.on('connection', (ws, req) => {
   syncDevicePresence(ws.deviceId);
 
   ws.on('message', async (raw) => {
+    if(ws.expires200 && ws.expires200<=Date.now()){ws.terminate();return;}
     let payload;
     try { payload = JSON.parse(raw.toString()); } catch { return; }
     if (!payload || typeof payload !== 'object') return;
 
     if (payload.type === 'client:state') {
+      const previous=ws.catalog206||ws.local206;
+      if(Array.isArray(payload.local206))ws.local206=new Set(payload.local206.filter(id=>localRooms206.has(id)));
+      if(ws.catalog206&&Array.isArray(payload.catalog206)){
+        ws.catalog206=new Set(payload.catalog206.filter(id=>typeof id==='string'&&/^[A-Z0-9]{16}$/i.test(id)));
+      }
+      for(const id of ws.catalog206||ws.local206){
+        if(previous.has(id)||!receivesRoom206(ws,id))continue;
+        const room=q.findRoomByPublicId.get(id);
+        if(!room||!q.findParticipant.get(room.id,ws.deviceId))continue;
+        sendUnreadStateToDevice(id,ws.deviceId);
+        if(room.status===ROOM_CLOSED)sendWsJson(ws,{type:'room:state',roomId:id,status:ROOM_CLOSED,closedAt:toIsoUtc(room.closed_at)});
+      }
       ws.activeRoomId = typeof payload.activeRoomId === 'string' ? payload.activeRoomId.slice(0, 64) : null;
       ws.visible = payload.visible === true;
       syncDevicePresence(ws.deviceId);
@@ -1241,7 +1384,7 @@ wss.on('connection', (ws, req) => {
         mediaIds = Array.isArray(payload.mediaIds) ? [...new Set(payload.mediaIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))] : [];
         if (!mediaIds.length) return;
         mediaItems = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds));
-        if (mediaItems.length !== mediaIds.length || mediaItems.some((media) => media.status !== 'pending' || media.message_id !== null)) return;
+        if (mediaItems.length !== mediaIds.length || mediaItems.some((media) => media.status !== 'pending' || media.message_id !== null || (media.upload_device_id && media.upload_device_id !== ws.deviceId))) return;
       }
       let messageId;
       try {
@@ -1264,7 +1407,7 @@ wss.on('connection', (ws, req) => {
       if (!row) return;
       const message = messageToDto(row);
       if (msgType === 'media') {
-        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
+        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
       }
       broadcastRoomMessage(room, message, ws.deviceId);
       broadcastUnreadState(room);
@@ -1328,6 +1471,15 @@ installMessageActionsServer({
   messageReactions: fpMessageReactions188
 });
 fpMessageReactions188.installRoutes(app);
+require('./src/message-checklists189').installChecklists189({
+  app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, sendToRoomParticipants,
+  broadcastRoomMessage, broadcastUnreadState, messageToDto, sendPushForMessage
+});
+require('./src/message-locations194').installLocations194({
+  app,db,q,isRoomOpen,userBlocks:fpUserBlocks165,sendToRoomParticipants,
+  broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage
+});
+require('./src/media-library191').installMediaLibrary191({app,db,q});
 installMessagePinsServer({
   app,
   db,
@@ -1349,6 +1501,7 @@ installTypingServer({
 installUsernameServer({
   app,
   db,
+  blocked: (viewer,subject)=>Boolean(viewer&&fpUserBlocks165.relationship(viewer,subject).blockedByPeer),
   onPrivacyChanged: broadcastPresenceForSubject
 });
 installSystemEventsServer({
@@ -1380,6 +1533,7 @@ installChatRequestsServer({
   removeRoomCascade
 });
 installVoiceServer({
+  accountGuard:accounts200.guard,
   app,
   db,
   q,
@@ -1391,6 +1545,12 @@ installVoiceServer({
   safeUnlink,
   isRoomOpen,
   userBlocks: fpUserBlocks165
+});
+
+require('./src/scheduled-messages193').installScheduled193({
+  app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
+  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,
+  mediaThumbnailUrl:media=>`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
 });
 
 cleanupExpiredSoloRooms();

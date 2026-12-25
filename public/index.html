@@ -17,6 +17,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180x180.png">
   <link rel="manifest" href="/manifest.webmanifest" />
+  <script src="/pwa-install195.js?v=200.6"></script>
     <style>
     html, body {
       margin: 0;
@@ -97,6 +98,15 @@
       animation: boot-progress 1.15s ease-in-out infinite;
     }
 
+    #bootSplash:has(.fp-pwa-first-run195) { box-sizing: border-box; min-height: 100dvh; padding: 16px; }
+    .fp-pwa-first-run195 { display: grid; gap: 14px; box-sizing: border-box; font-size: 15px; line-height: 1.4; }
+    .fp-pwa-first-run195 .boot-text { color: #bbc9d9; }
+    .fp-pwa-first-run195 [hidden], .fp-pwa-first-run195 p:empty { display: none !important; }
+    .fp-pwa-first-run195 .boot-title, .fp-pwa-first-run195 p { margin: 0; }
+    .fp-pwa-first-run195 strong { overflow-wrap: anywhere; }
+    .fp-pwa-first-run195 button { border-radius: 10px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
+    .fp-pwa-first-primary195 { background: #277ab9; color: #fff; border: 0; }
+    .fp-pwa-first-secondary195 { background: transparent; border: 1px solid #8390a2; color: #e7edf4; }
     @keyframes boot-progress {
       0% { left: -45%; }
       100% { left: 100%; }
@@ -135,8 +145,10 @@
       <div id="emptyChats" class="empty-state">
         <div class="empty-state-card">
           <h3>У вас пока нет чатов</h3>
-          <p>Создайте новый чат, подключитесь по invite-ссылке или восстановите доступ по recovery-коду.</p>
+          <p>Начните личный чат или создайте приватную комнату по ссылке.</p>
           <div class="empty-state-actions">
+            <button id="emptyAccount200" class="btn btn-primary" hidden>Создать аккаунт</button>
+            <button id="emptyLogin200" class="btn btn-secondary" hidden>Войти в аккаунт</button>
             <button id="emptyCreateBtn" class="btn btn-primary">Создать чат</button>
             <button id="emptyJoinBtn" class="btn btn-secondary">Присоединиться по ссылке</button>
             <button id="emptyRestoreBtn" class="btn btn-secondary">Восстановить по коду</button>
@@ -152,8 +164,65 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
+  <link rel="stylesheet" href="/checklist189.css?v=200.6">
+  <script src="/checklist189.js?v=200.6"></script>
+  <link rel="stylesheet" href="/location194.css?v=200.6&amp;r=themes">
+  <script src="/location-contract194.js?v=200.6"></script>
+  <script src="/location194.js?v=200.6&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=200.6"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=200.6">
+  <link rel="stylesheet" href="/profiles206.css?v=200.6&amp;r=7">
+  <script src="/profiles206.js?v=200.6&amp;r=7"></script>
+  <script src="/room-media191.js?v=200.6&amp;r=profile7"></script>
+  <script src="/profile-lock195.js?v=200.6"></script>
+  <script src="/domain-migration-contract195.js?v=200.6&amp;r=login5"></script>
+  <script src="/account-core200.js?v=200.6&amp;r=profile7"></script>
+  <script defer src="/domain-migration-notice195.js?v=200.6"></script>
+  <script defer src="/domain-migration-setup195.js?v=200.6"></script>
   <script>
     (async () => {
+      try {
+        if (localStorage.getItem('fpchat:migration:journal:v1') !== null && !window.FPProfileLock195?.readTransfer()) {
+          location.replace('/profile-transfer');
+          return;
+        }
+        if (Object.keys(localStorage).some(key=>key.startsWith('fpchat:migration:completed:'))) {
+          const response=await fetch('/api/domain-migration/config',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+          if (response.ok) {
+            const migration=await response.json();
+            if(migration.role==='from'&&location.origin===migration.from&&localStorage.getItem('fpchat:migration:completed:'+migration.campaign)==='1'){
+              location.replace(migration.to+location.pathname+location.search);return;
+            }
+          }
+        }
+      } catch {}
+      try {
+        // A closed/reopened tab must finish the existing origin-local operation
+        // before any app bootstrap or creation of a second identity.
+        const transfer=window.FPProfileLock195?.readTransfer();
+        if(transfer&&['from','to'].includes(transfer.role)&&sessionStorage.getItem('fpchat:migration:hold:'+transfer.campaign)!=='1'){
+          location.replace('/domain-migration');return;
+        }
+      } catch {}
+      if(!window.FPPwa195){
+        document.getElementById('bootTitle').textContent='Не удалось загрузить установку FPChat';
+        const retry=document.createElement('button');retry.textContent='Повторить';retry.onclick=()=>location.reload();
+        document.querySelector('#bootSplash .boot-card')?.append(retry);return;
+      }
+      await window.FPPwa195.firstLaunch();
+      // Do not initialise an identity while another tab is importing it.
+      const profileLock=window.FPProfileLock195;
+      if(profileLock.freezeRecord()||!await profileLock.acquire('shared')||profileLock.freezeRecord()){
+        const splash=document.getElementById('bootSplash');
+        const target=splash||document.body;
+        target.replaceChildren();
+        const note=document.createElement('p');note.textContent='Выполняется перенос профиля. Завершите операцию в другой вкладке или обновите страницу.';
+        const retry=document.createElement('button');retry.textContent='Обновить';retry.onclick=()=>location.reload();
+        const resume=document.createElement('button');resume.textContent='Продолжить перенос';resume.onclick=()=>location.assign('/domain-migration');
+        const card=document.createElement('div');card.className='boot-card';card.append(note,retry,resume);target.append(card);
+        return;
+      }
+      if(localStorage.getItem('fpchat:account200')&&(!window.FPAccount200||!await FPAccount200.boot()))return;
       // Build 153: keep the Build 152 readiness gate, and mirror the original
       // boot status into it so the existing app update screen stays visible.
       const sourceSplash = document.getElementById('bootSplash');
@@ -299,6 +368,41 @@
         window.FPBoot152.mark186('version-ready',res.ok);
       } catch { window.FPBoot152.mark186('version-error'); }
 
+      // Build 192.5: one shared viewer startup path for both the normal
+      // compatibility loader and a photo opened before that loader arrives.
+      // A script onload alone is not readiness: verify the installed owner.
+      let gestureReady192=null, galleryStyleReady192=null, viewerReady192=null;
+      const loadViewerAsset192=(name, dataKey, isStyle, installed)=>new Promise((resolve,reject)=>{
+        const node=document.createElement(isStyle?'link':'script');
+        node.dataset[dataKey]='1';
+        if(isStyle){node.rel='stylesheet';node.href='/'+name+buildSuffix;}
+        else node.src='/'+name+buildSuffix;
+        const fail=()=>{node.remove();reject(new Error('[FPChat] Viewer dependency unavailable: '+name));};
+        node.addEventListener('error',fail,{once:true});
+        node.addEventListener('load',()=>{
+          if(installed&&!installed()){fail();return;}
+          resolve();
+        },{once:true});
+        (isStyle?document.head:document.body).appendChild(node);
+      });
+      const ensureGestures192=()=>{
+        if(window.FPGesture135)return Promise.resolve();
+        if(!gestureReady192)gestureReady192=loadViewerAsset192('gesture-manager135.js','fpGestureManager135',false,()=>Boolean(window.FPGesture135)).catch(error=>{gestureReady192=null;throw error;});
+        return gestureReady192;
+      };
+      const ensureGalleryStyle192=()=>{
+        if(!galleryStyleReady192)galleryStyleReady192=loadViewerAsset192('media-gallery134.css','fpMediaGallery134',true).catch(error=>{galleryStyleReady192=null;throw error;});
+        return galleryStyleReady192;
+      };
+      const ensureViewer192=()=>{
+        if(window.__fpMediaGallery134Installed)return Promise.resolve();
+        if(!viewerReady192)viewerReady192=Promise.all([ensureGestures192(),ensureGalleryStyle192()])
+          .then(()=>loadViewerAsset192('media-gallery134.js','fpMediaGallery134',false,()=>Boolean(window.__fpMediaGallery134Installed)))
+          .catch(error=>{viewerReady192=null;throw error;});
+        return viewerReady192;
+      };
+      window.FPViewerStartup192=Object.freeze({gestures:ensureGestures192,ensure:ensureViewer192});
+
       // Preload fetches early, but never executes scripts out of dependency order.
       // Edges below document the existing execution chains and the room-entry gate.
       const startupDependencies174 = {
@@ -311,6 +415,8 @@
         'message-actions.js':['message-context-fix.js'],
         'message-pins.js':['message-actions.js'],
         'message-pins-screen114.js':['message-pins.js'],
+        'gesture-manager135.js':['app.js'],
+        'media-gallery134.js':['app.js','gesture-manager135.js','media-gallery134.css'],
         'settings-fix.js':['app.js','notification-manager181.js'],
         'room-lifecycle.js':['app.js','notification-manager181.js','settings-fix.js'],
         'sync-coordinator176.js':['app.js','connection170.js'],
@@ -539,6 +645,7 @@
         script.src = `/app.js${buildSuffix}`;
         script.defer = true;
         script.onload = () => {
+          window.FPAccount200?.start();
           const typing = document.createElement('script');
           typing.src = `/typing.js${buildSuffix}`;
           typing.onload = () => {
