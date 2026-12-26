@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 const {run}=require('./browser-harness174.cjs');
 const assert=require('node:assert/strict');
 const Database=require('better-sqlite3');
@@ -49,15 +50,15 @@ run(async({newClient,origin,errors,temp})=>{
     },{room:item.room,code});
     const previewDetached=async(page,localCount,transferCount,username='')=>{
       await click(page,'Перенести данные');
-      await page.locator('#newPassword').waitFor();
+      await wizard.step(page,'transfer');
       assert.equal(await page.locator('#roomCode').count(),0);
-      assert.equal(await page.innerText('#title'),'Создать аккаунт');
+      assert.equal(await page.innerText('#title'),'Перенос чатов');
       assert.equal(await page.innerText('#summary'),'Выбрано чатов — '+transferCount+' из '+transferCount);
       assert.equal(await page.locator('[data-transfer-room]:checked').count(),transferCount);
       if(localCount)assert.equal(await page.innerText('#keepLocal summary'),'Только на этом устройстве — '+localCount);
       else assert.equal(await page.locator('#keepLocal').count(),0);
-      assert.equal(await page.inputValue('#login'),username);
-      assert(await page.isEditable('#login'));
+      // Logins now appear only on their own step; transfer preview never requests credentials.
+      assert.equal(await page.locator('#login').count(),0);
     };
     const keep=async page=>page.evaluate(r=>[
       localStorage.getItem('fpchat:room:'+r.room),localStorage.getItem('fpchat:room:INCOMPLETE000001'),
@@ -96,13 +97,11 @@ run(async({newClient,origin,errors,temp})=>{
       await setCode(p,main,value);
       await click(p,'Отмена');await click(p,'Создать аккаунт');
     }
-    await click(p,'Перенести данные');await p.locator('#newPassword').waitFor();
+    await click(p,'Перенести данные');await wizard.step(p,'transfer');
     assert.match(await p.innerText('#summary'),/Выбрано чатов — 2 из 2/);
     console.log('PASS missing and stale local proof open registration directly, cancellation preserves guest');
-    await p.fill('#login','mixed_200');await p.fill('#name','Профиль');
-    await p.fill('#newPassword',pw);await p.fill('#repeat',pw);
     assert(await p.locator('#keepLocal').isVisible());
-    await click(p,'Использовать резервный ключ');await click(p,'Продолжить');
+    await wizard.identity(p,'Профиль');await wizard.login(p,'mixed_200');await wizard.password(p,pw);await wizard.key(p);
     const backup=await p.locator('textarea').inputValue();
     await p.check('input[type=checkbox]');await click(p,'Создать аккаунт');
     await p.waitForURL(origin+'/');await ready(p);
@@ -140,12 +139,10 @@ run(async({newClient,origin,errors,temp})=>{
     const original=await snapshot(f);
     await previewDetached(f,0,2,'old_206');
     const answer='phrase '+require('node:crypto').randomUUID();
-    await f.fill('#name','Тест');await f.fill('#login','old_206');
-    await f.fill('#newPassword',pw);await f.fill('#repeat',pw);
-    await f.fill('#question','Какая фраза?');await f.fill('#answer',answer);
-    await click(f,'Создать аккаунт');await f.locator('#status').filter({hasText:'логин текущего гостя'}).waitFor();
+    await wizard.identity(f,'Тест');assert.equal(await f.inputValue('#login'),'old_206');assert(await f.isEditable('#login'));
+    await wizard.submit(f);await f.locator('#status').filter({hasText:'логин текущего гостя'}).waitFor();
     assert.deepEqual(await snapshot(f),original);
-    await f.fill('#login','detached_206');await click(f,'Создать аккаунт');
+    await wizard.login(f,'detached_206');await wizard.password(f,pw);await wizard.question(f,'Какая фраза?',answer);await click(f,'Создать аккаунт');
     await f.waitForURL(origin+'/');await ready(f);
     const after=await snapshot(f);
     assert.notEqual(after[0],local.id);assert.equal(after[1],original[1]);
@@ -181,9 +178,7 @@ run(async({newClient,origin,errors,temp})=>{
     db.prepare('DELETE FROM enrollment200 WHERE principal=?').run(only.id);
     await single.reload();
     await previewDetached(single,0,1);
-    await single.fill('#name','Тест');await single.fill('#login','single_206');
-    await single.fill('#newPassword',pw);await single.fill('#repeat',pw);
-    await single.fill('#question','Какая фраза?');await single.fill('#answer',answer);
+    await wizard.fill(single,'Тест','single_206',pw,'Какая фраза?',answer);
     await click(single,'Создать аккаунт');await single.waitForURL(origin+'/');await ready(single);
     assert.equal(await single.evaluate(async()=>(await FPAccount200.sync()).localCount),0);
     await open(single,only);
@@ -197,15 +192,13 @@ run(async({newClient,origin,errors,temp})=>{
     assert(await toggle.isChecked());
     await toggle.uncheck();
     assert(await selective.locator('[data-transfer-room="'+take.room+'"]').isChecked());
-    assert.equal(await selective.locator('input[type=file]').count(),1); // Optional avatar only.
+    assert.equal(await selective.locator('input[type=file]').count(),0); // Avatar is on its own step.
     assert.equal(await selective.locator('a[href="/profile-transfer"]').count(),0);
     assert.equal(await selective.locator('#roomCode').count(),0);
-    await selective.fill('#name','Выбор');await selective.fill('#login','mixed_200');
-    await selective.fill('#newPassword',pw);await selective.fill('#repeat',pw);
-    await selective.fill('#question','Какая фраза?');await selective.fill('#answer',answer);
-    await click(selective,'Создать аккаунт');await selective.locator('#status').filter({hasText:'занят'}).waitFor();
-    assert.equal(await localRoom(selective),originalRoom);assert.equal(await toggle.isChecked(),false);
-    await selective.fill('#login','selective_206');await click(selective,'Создать аккаунт');
+    await wizard.identity(selective,'Выбор');await selective.fill('#login','mixed_200');await wizard.submit(selective);await selective.locator('#status').filter({hasText:'занят'}).waitFor();
+    assert.equal(await localRoom(selective),originalRoom);
+    await click(selective,'Назад');await click(selective,'Назад');await wizard.step(selective,'transfer');assert.equal(await toggle.isChecked(),false);
+    await wizard.identity(selective,'Выбор');await wizard.login(selective,'selective_206');await wizard.password(selective,pw);await wizard.question(selective,'Какая фраза?',answer);await click(selective,'Создать аккаунт');
     await selective.waitForURL(origin+'/');await ready(selective);
     await selective.reload();await ready(selective);
     assert.equal(await selective.evaluate(async()=>(await FPAccount200.sync()).localCount),1);

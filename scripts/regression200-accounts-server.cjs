@@ -186,12 +186,13 @@ async function test(){
     assert.equal((await checkLogin('demo',{principal:named})).status,'unverified');
     assert.equal((await checkLogin('demo',{principal:alias})).status,'taken');
     assert.equal((await checkLogin('root')).code,'USERNAME_INVALID');
-    assert.equal((await checkLogin('abc')).code,'USERNAME_INVALID');
+    assert.equal((await checkLogin('a')).status,'free');
+    assert.equal((await checkLogin('')).code,'USERNAME_INVALID');
     assert.equal((await checkLogin('abcd')).status,'free');
     const ticket2=(await request('fresh',{})).body;
     const form={...account,...ticket2,rooms:[],login:'@DeMo',source,password:'abc_42'};
     assert.equal((await request('register',{...form,password:'abc_4'})).body.code,'PASSWORD_LENGTH');
-    assert.equal((await request('register',{...form,login:'abc'})).body.code,'USERNAME_INVALID');
+    assert.equal((await request('register',{...form,login:'!'})).body.code,'USERNAME_INVALID');
     assert.equal((await request('register',{...form,source:{principal:named}})).body.code,'LOGIN_PROOF');
     db.prepare('UPDATE recovery SET revoked=1 WHERE recovery_verifier=?').run(firstKey);
     assert.equal((await request('register',form)).body.code,'LOGIN_PROOF');
@@ -206,7 +207,17 @@ async function test(){
     assert.equal((await request('password',{password:form.password,next:'short'},auth)).body.code,'PASSWORD_LENGTH');
     assert.equal((await request('password',{password:form.password,next:'pass_6'},auth)).status,200);
     assert.equal((await request('login',{login:'DEMO',password:'pass_6'})).status,200);
-    console.log('PASS 4-character login, 6-character password, prior username proof, revocation and conflict checks');
+    console.log('PASS 1-character login availability, 6-character password, prior username proof, revocation and conflict checks');
+    const shortTicket=(await request('fresh',{})).body;
+    const shortForm={...account,...shortTicket,rooms:[],login:'a',name:'A',password:'pass_6',challenge:{question:'Q',salt:token()}};
+    assert.equal((await request('register',{...shortForm,challenge:{...shortForm.challenge,question:' '}})).body.code,'INVALID_QUESTION');
+    const shortAccount=await request('register',shortForm);
+    assert.equal(shortAccount.status,200);assert.equal(shortAccount.body.login,'a');
+    const shortLogin=await request('login',{login:'a',password:shortForm.password});
+    assert.equal(shortLogin.status,200);assert.deepEqual(shortLogin.body.challenge,shortForm.challenge);
+    assert.equal((await checkLogin('a')).status,'taken');
+    console.log('PASS actual one-character account name, login and control question; empty question rejected');
+
   }finally{server.close();db.close();}
   const persisted=createDb(file);
   try{

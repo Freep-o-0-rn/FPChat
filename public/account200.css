@@ -25,15 +25,31 @@ details{font-size:14px}summary{color:var(--accent);cursor:pointer;margin:6px 0}
 
 [hidden]{display:none!important}form[aria-busy=true] button{opacity:.64;pointer-events:none}select{padding:12px 10px;font:inherit;max-width:100%;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--text)}
 
-/* Registration stays in one form at mobile widths. */
-section:has(.registration206){padding-block:16px}
-section:has(.registration206) #hero{display:none}
-section:has(.registration206) h1{margin-top:0;font-size:22px}
-.registration206{margin-top:14px;gap:9px}
-.registration206 label{gap:4px}
-.registration206 input{padding:10px 12px}
-.registration206 .alternate206{color:var(--accent);background:transparent;font-size:14px;padding:6px 0;min-height:36px}
+/* One compact registration task per screen; other account forms are unchanged. */
+section:has(.registration206){padding-block:26px}
+section:has(.registration206) #hero{display:flex;justify-content:center}
+section:has(.registration206) #hero img{width:52px;height:52px;border-radius:16px}
+section:has(.registration206) h1{margin-top:16px;font-size:24px}
+.registration206{margin-top:20px;gap:12px}
+.registration206 label{gap:6px}
+.registration206 input:not([type=checkbox]),.registration206 select{padding:12px 14px}
+.registration206 .alternate206{color:var(--accent);background:transparent;font-size:14px;padding:8px 0;min-height:40px}
 .registration206 summary{margin:3px 0}
+.registration-progress206{display:grid;gap:7px;margin-bottom:5px}
+.registration-progress206 small{text-align:center;font-size:12px}
+.registration-bar206{display:flex;gap:5px}
+.registration-bar206 span{flex:1;min-width:0;height:4px;border-radius:99px;background:var(--line)}
+.registration-bar206 .complete{background:var(--accent)}
+.registration-avatar206{margin:2px auto 6px;width:112px;height:112px;border-radius:50%;background:var(--soft);color:var(--accent);display:grid;place-items:center;font-size:44px;font-weight:650;overflow:hidden}
+.registration-avatar206 img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.registration206 select{width:100%;min-width:0}
+.registration206 select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.registration206 input[type=file]{font-size:13px}
+@media(prefers-reduced-motion:no-preference){
+  .registration206>*:not(.registration-progress206){animation:registrationEnter206 .18s ease-out both}
+  @keyframes registrationEnter206{from{opacity:.4;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+}
+@media(max-width:390px){section:has(.registration206){padding:20px 16px}}
 #status:not(:empty){position:sticky;bottom:10px;background:var(--card);border:1px solid currentColor;padding:10px;border-radius:12px}
 button.danger{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
 

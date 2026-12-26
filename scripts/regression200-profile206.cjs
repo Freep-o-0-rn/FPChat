@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 const Database=require('better-sqlite3');
@@ -32,9 +33,7 @@ run(async({newClient,origin,errors,temp})=>{
    await p.waitForLoadState('networkidle');
    await p.goto(origin+'/account?mode=register');
    await click(p,'Перенести данные');
-   await p.fill('#name',name);await p.fill('#login',login);
-   await p.fill('#newPassword','demo456');await p.fill('#repeat','demo456');
-   await p.fill('#question','Какая была первая игра?');await p.fill('#answer','отдельная тестовая фраза');
+   await wizard.fill(p,name,login,'demo456','Какая была первая игра?','отдельная тестовая фраза');
    await click(p,'Создать аккаунт');await p.waitForURL(origin+'/');await ready(p);
  };
  try{

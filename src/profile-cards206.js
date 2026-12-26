@@ -177,7 +177,7 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     const session=current(req);
     const viewer=session?.principal||(typeof b.viewer==='string'&&owns(req,b.viewer)?b.viewer:'');
     const username=typeof b.username==='string'?b.username.toLowerCase():'';
-    check(/^[a-z0-9_]{4,32}$/.test(username));
+    check(/^[a-z0-9_]{1,32}$/.test(username));
     findOwner??=db.prepare(`SELECT p.device_id AS id,a.id AS account,COALESCE(s.allow_username_search,1) AS visible
       FROM user_profiles p JOIN accounts200 a ON a.principal=p.device_id
       LEFT JOIN user_privacy_settings s ON s.device_id=p.device_id

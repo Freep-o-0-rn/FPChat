@@ -89,7 +89,7 @@
   }
 
   function validSyntax(username) {
-    return /^[a-z0-9_]{4,32}$/.test(username || '');
+    return /^[a-z0-9_]{1,32}$/.test(username || '');
   }
 
   // Build 200.6: единая реализация инициалов — FPChatAvatars206.
@@ -509,7 +509,7 @@
       return;
     }
     if (!validSyntax(username)) {
-      renderState('Для глобального поиска введите полный @username: 4–32 символа, латинские буквы, цифры и _.');
+      renderState('Для глобального поиска введите полный @username: 1–32 символа, латинские буквы, цифры и _.');
       return;
     }
 

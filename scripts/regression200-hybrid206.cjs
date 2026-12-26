@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 const {run}=require('./browser-harness174.cjs');
 const assert=require('node:assert/strict');
 const Database=require('better-sqlite3');
@@ -14,9 +15,7 @@ const has=(p,r)=>p.evaluate(r=>!!localStorage.getItem('fpchat:room:'+r),r);
 const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&
   [...document.querySelectorAll('.hybrid206,form')].every(el=>el.scrollWidth<=el.clientWidth+1)));
 const enter=async(p,user)=>{
-  await p.fill('#name','Тест 206');await p.fill('#login',user);
-  await p.fill('#newPassword',pw);await p.fill('#repeat',pw);
-  await p.fill('#question','Как вспомнить секретную фразу?');await p.fill('#answer',answer);
+  await wizard.fill(p,'Тест 206',user,pw,'Как вспомнить секретную фразу?',answer);
   await fit(p);
 };
 run(async({newClient,origin,errors,temp})=>{
@@ -115,10 +114,11 @@ run(async({newClient,origin,errors,temp})=>{
     await button(b,'Создать чистый аккаунт');await button(b,'Отмена');
     assert.equal(await id(b),before);assert(await has(b,x.room));
     await button(b,'Создать чистый аккаунт');await button(b,'Удалить и продолжить');
-    await enter(b,'hybrid_user');await button(b,'Создать аккаунт');
+    await wizard.identity(b,'Тест 206');await b.fill('#login','hybrid_user');await wizard.submit(b);
     await b.locator('#status').filter({hasText:'занят'}).waitFor();
     assert.equal(await id(b),before);assert(await has(b,d.room));
-    await b.fill('#login','clean_206');await finish(b);
+    await wizard.login(b,'clean_206');await wizard.password(b,pw);
+    await wizard.question(b,'Как вспомнить секретную фразу?',answer);await finish(b);
     assert.notEqual(await id(b),before);
     for(const row of [x,y,d])assert(!await has(b,row.room));
     assert.equal(await b.evaluate(()=>state.chats.length),0);

@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const Database=require('better-sqlite3');
@@ -61,11 +62,11 @@ run(async({newClient,origin,temp,errors})=>{
       // WebKit reports interrupted page loads as access-control errors.
       await first.waitForLoadState('networkidle');
       await first.goto(origin+'/account?mode=register');
-      await button(first,'Перенести данные');await first.locator('#newPassword').waitFor();
+      await button(first,'Перенести данные');await wizard.step(first,'transfer');
       const all=first.locator('#transferAll'),checked=first.locator('[data-transfer-room]:checked');
       assert.equal(await checked.count(),9);assert(await all.isChecked());
       assert.equal(await first.locator('#roomCode,#keepLocal,[href="/profile-transfer"]').count(),0);
-      assert.equal(await first.locator('input[type=file]').count(),1);
+      assert.equal(await first.locator('input[type=file]').count(),0);
       assert.equal(await first.innerText('#summary'),'Выбрано чатов — 9 из 9');
       for(const width of [320,393]){
         await first.setViewportSize({width,height:852});
@@ -77,22 +78,21 @@ run(async({newClient,origin,temp,errors})=>{
       for(const room of rooms.slice(0,skip))await first.locator('[data-transfer-room="'+room+'"]').uncheck();
       assert.equal(await all.isChecked(),!skip);
       assert.equal(await first.innerText('#summary'),'Выбрано чатов — '+(9-skip)+' из 9');
+      await wizard.identity(first,reuse?'Vi':'Тест');
       if(reuse){
         assert.equal(await first.inputValue('#login'),user);
         const info=first.locator('#loginStatus');
         await info.filter({hasText:'ваш текущий логин'}).waitFor();
         await first.fill('#login','nine_chats_0');await info.filter({hasText:'занят'}).waitFor();
-        await first.fill('#login','abc');await info.filter({hasText:'От 4'}).waitFor();
+        await first.fill('#login','a');await info.filter({hasText:'свободен'}).waitFor();
         await first.fill('#login','@TeSt');await info.filter({hasText:'ваш текущий логин'}).waitFor();
       }else await first.fill('#login',user);
-      await first.fill('#name',reuse?'Vi':'Тест');
-      await first.fill('#newPassword',password);await first.fill('#repeat',password);
-      await first.fill('#question','Какая фраза?');await first.fill('#answer',answer);
+      await wizard.submit(first);await wizard.step(first,'password');
       if(reuse){
         await first.fill('#newPassword','short');await first.fill('#repeat','short');
-        await button(first,'Создать аккаунт');await first.locator('#status').filter({hasText:'от 6 до 256'}).waitFor();
-        await first.fill('#newPassword',password);await first.fill('#repeat',password);
+        await wizard.submit(first);await first.locator('#status').filter({hasText:'от 6 до 256'}).waitFor();
       }
+      await wizard.password(first,password);await wizard.question(first,'Какая фраза?',answer);
       await button(first,'Создать аккаунт');await first.waitForURL(origin+'/');await ready(first);
       if(reuse){
         const row=db.prepare('SELECT device_id,display_name FROM user_profiles WHERE username_normalized=?').get(user);

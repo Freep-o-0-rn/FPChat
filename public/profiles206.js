@@ -267,7 +267,7 @@ function publicSheet({sheet,avatar,handle,user,info}){
   void window.FPChatAvatars206.getCard(username).then(applyCard);
 }
 async function openUsername(username){
-  if(!/^[a-z0-9_]{4,32}$/i.test(username))return;
+  if(!/^[a-z0-9_]{1,32}$/i.test(username))return;
   try{
     const params=new URLSearchParams({username,deviceId:getOrCreateDeviceId()});
     const r=await fetch('/api/users/by-username?'+params,{cache:'no-store'});

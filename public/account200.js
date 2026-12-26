@@ -12,6 +12,7 @@
     back.setAttribute('aria-label','Назад · '+title);
     back.querySelector('span').textContent=title;
   }
+  const backLink=$('back'),backLabel=backLink.querySelector('span').textContent,backAria=backLink.getAttribute('aria-label');
   let stop=()=>{},busy=false,guest,meta,submit;
   const messages={
     LAST_KEY:'Сначала добавьте второй ключ доступа для служебного аккаунта.',
@@ -20,11 +21,12 @@
     AUDIT_INTEGRITY:'Проверка журнала не пройдена. Результат недоступен.',NO_SESSION:'Этот сеанс уже завершён.',
     ALREADY_SIGNED_IN:'Устройство уже авторизовано. Вернитесь в настройки аккаунта.',
     PASSWORD_LENGTH:'Пароль должен содержать от 6 до 256 символов.',PASSWORD_MATCH:'Пароли не совпадают.',
-    USERNAME_INVALID:'Используйте от 4 до 32 латинских букв, цифр или знак подчёркивания. Некоторые имена зарезервированы.',
+    USERNAME_INVALID:'Используйте от 1 до 32 латинских букв, цифр или знак подчёркивания. Некоторые имена зарезервированы.',
     LOGIN_PROOF:'Это логин текущего гостя. На этом устройстве не удалось подтвердить право на него. Попробуйте исходный браузер или выберите другой логин.',
     USERNAME_TAKEN:'Этот логин занят.',PROFILE_MISMATCH:'Для переноса используйте текущий @username.',
-    INVALID_QUESTION:'Задайте вопрос от 3 до 100 символов. Не пишите в нём пароль или ответ.',
-    INVALID_ANSWER:'Придумайте отдельную секретную фразу от 12 символов. Не используйте пароль или текст вопроса.',
+    INVALID_NAME:'Введите имя.',
+    INVALID_QUESTION:'Задайте вопрос от 1 до 100 символов. Не пишите в нём пароль или ответ.',
+    INVALID_ANSWER:'Введите секретный ответ. Он не должен совпадать с паролем или вопросом.',
     ANSWER:'Ответ не подошёл. Проверьте фразу или подтвердите вход на другом устройстве.',
     GUEST_PROOF:'Повторите регистрацию с начала. Гостевой профиль не изменён.',
     LEGACY_CHANGED:'Во время регистрации изменились данные чатов. Вернитесь к началу регистрации и проверьте список ещё раз.',
@@ -59,8 +61,9 @@
   }
   function screen(title,summary){
     stop();stop=()=>{};submit=null;
-    $('title').textContent=title;$('summary').textContent=summary;
-    form.replaceChildren();form.classList.remove('registration206');foot.replaceChildren();notice('');
+    $('title').textContent=title;$('summary').textContent=summary;$('summary').removeAttribute('aria-live');
+    backLink.onclick=null;backLink.querySelector('span').textContent=backLabel;backLink.setAttribute('aria-label',backAria);
+    form.replaceChildren();form.classList.remove('registration206');delete form.dataset.registrationStep;foot.replaceChildren();notice('');
     const img=$('hero').querySelector('img');
     img.src=A.read(A.MARK)&&A.read(A.AVATAR)||'/icons/icon-192x192.png';
     window.scrollTo(0,0);
@@ -189,16 +192,29 @@
     choice();
   }
   const normalizedLogin=input=>input.value.trim().replace(/^@/,'').toLowerCase();
+  const validRegistrationLogin=user=>/^[a-z0-9_]{1,32}$/.test(user);
+  async function verifyRegistrationLogin(user,clean,detached){
+    if(!validRegistrationLogin(user))fail('USERNAME_INVALID');
+    const current=user===guest.username;
+    const source=current?await A.loginSource(guest,detached||clean):undefined;
+    const result=await A.api('check-login',{login:user,source});
+    if(result.status==='taken')fail('USERNAME_TAKEN');
+    if(result.status==='unverified')fail('LOGIN_PROOF');
+    if(result.status==='current')return {source,current:true};
+    if(result.status!=='free')fail('NETWORK');
+    if(current)fail('LEGACY_CHANGED');
+    return {source:undefined,current:false};
+  }
   function registrationLogin(input,clean,detached){
     const status=el('small');
     status.id='loginStatus';status.setAttribute('role','status');form.append(status);
     input.setAttribute('aria-describedby',status.id);
     input.maxLength=33;
     if(!clean&&guest.username){
-      input.value=guest.username;
+      if(!input.value)input.value=guest.username;
       input.readOnly=!detached;
     }
-    let timer,revision=0,credentials;
+    let timer,revision=0;
     function show(text,kind=''){
       status.textContent=text;
       status.dataset.state=kind;
@@ -206,28 +222,22 @@
     async function check(final=false){
       clearTimeout(timer);
       const seq=++revision,user=normalizedLogin(input);
-      if(!/^[a-z0-9_]{4,32}$/.test(user)){
-        show('От 4 до 32 символов. Латинские буквы, цифры и _.',user?'error':'');
+      if(!validRegistrationLogin(user)){
+        show('От 1 до 32 символов. Латинские буквы, цифры и _.',user?'error':'');
         if(final)fail('USERNAME_INVALID');
         return;
       }
       show('Проверяем логин…');
       try{
-        const current=user===guest.username;
-        const source=current?await (credentials??=A.loginSource(guest,detached||clean)):undefined;
-        const result=await A.api('check-login',{login:user,source});
+        const result=await verifyRegistrationLogin(user,clean,detached);
         if(seq!==revision||user!==normalizedLogin(input)||!input.isConnected){
           if(final)fail('LEGACY_CHANGED');
           return;
         }
-        if(result.status==='taken')fail('USERNAME_TAKEN');
-        if(result.status==='unverified')fail('LOGIN_PROOF');
-        if(result.status==='current'){
+        if(result.current){
           show('@'+user+' — ваш текущий логин. Он сохранится.','ok');
-          return source;
+          return result.source;
         }
-        if(result.status!=='free')fail('NETWORK');
-        if(current)fail('LEGACY_CHANGED');
         show('@'+user+' свободен','ok');
       }catch(e){
         if(seq===revision&&input.isConnected)show(messages[e.message]||messages.NETWORK,'error');
@@ -242,117 +252,211 @@
     check();
     return ()=>check(true);
   }
+  const registrationQuestions=[
+    'Кличка первого питомца',
+    'Название улицы, на которой вы выросли',
+    'Имя друга детства',
+    'Название первой школы',
+    'Любимая компьютерная игра'
+  ];
   function registrationForm({clean=false,empty=false,before,plan}){
     C.checkGuest(localStorage,before);
     const {data:preview,proof,retained,detached=false}=plan||{data:{nick:'',avatar:''},retained:[]};
     const available=new Set(Object.keys(preview).filter(k=>/^(room|pending)\//.test(k)).map(k=>k.split('/')[1]));
-    const choices=new Map();
-    screen('Создать аккаунт',clean&&!empty?'После регистрации гостевой профиль будет удалён с этого устройства.':
-      retained.length?'Чаты останутся на этом устройстве.':'Телефон и почта не нужны. По логину вас смогут найти, если разрешён поиск.');
-    if(available.size){
-      const selection=el('fieldset','','transfer-choices206'),list=el('div','','transfer-list206');
-      selection.setAttribute('aria-label','Перенос чатов');
-      const warning=el('small','Выключенные чаты останутся здесь до выхода из аккаунта.');
-      const summary=$('summary');summary.setAttribute('aria-live','polite');
-      function toggle(host,title){
-        const row=el('label'),input=el('input');
-        input.type='checkbox';input.setAttribute('role','switch');input.checked=true;
-        row.append(el('span',title),input);host.append(row);return input;
-      }
-      const all=toggle(selection,'Перенести все чаты');
-      all.id='transferAll';
-      function refresh(){
-        const n=[...choices.values()].filter(input=>input.checked).length;
-        all.checked=n===available.size;
-        summary.textContent='Выбрано чатов — '+n+' из '+available.size;
-        warning.hidden=all.checked;
-      }
-      all.onchange=()=>{for(const input of choices.values())input.checked=all.checked;refresh();};
-      const ordered=new Set([...A.json('fpchat:active-chats',[]).map(x=>x?.roomId),...available]);
-      for(const room of ordered){
-        if(!available.has(room))continue;
-        const input=toggle(list,preview['name/'+room]||'Чат '+room.slice(-6));
-        input.dataset.transferRoom=room;input.onchange=refresh;choices.set(room,input);
-      }
-      refresh();selection.append(list);form.append(selection,warning);
+    const initialAvatar=preview.avatar||'';
+    const draft={name:/^Гость-/.test(preview.nick)?'':preview.nick,login:clean?'':guest.username||'',
+      password:'',repeat:'',template:'',question:'',answer:'',useKey:false,avatar:initialAvatar,backup:'',excluded:new Set()};
+    const steps=()=>[...(available.size||retained.length?['transfer']:[]),'name','login','password','recovery','avatar',...(draft.useKey?['backup']:[])];
+    let step;
+    const text={
+      transfer:['Перенос чатов','Выберите чаты для синхронизации между устройствами.'],
+      name:['Как вас зовут?','Это имя будут видеть ваши собеседники.'],
+      login:['Придумайте логин','По логину вас смогут найти в FPChat, если разрешён поиск.'],
+      password:['Создайте пароль','Он нужен для входа в аккаунт.'],
+      recovery:['Защитите доступ','Выберите секретный вопрос или резервный ключ.'],
+      avatar:['Выберите аватар','Добавьте фотографию профиля или пропустите этот шаг.'],
+      backup:['Сохраните резервный ключ','Он нужен при потере всех устройств. Храните его отдельно от пароля и никому не отправляйте.']
+    };
+    function advance(){
+      const order=steps(),next=order[order.indexOf(step)+1];
+      return next?show(next):finish();
     }
-    if(retained.length){
-      const list=el('details');
-      list.append(el('summary','Только на этом устройстве — '+retained.length));
-      for(const item of retained)list.append(el('small',item.title+' · '+item.reason));
-      list.append(el('small','При выходе из аккаунта эти записи будут удалены.'));
-      list.id='keepLocal';form.append(list);
+    function previous(){
+      const order=steps(),prev=order[order.indexOf(step)-1];
+      return prev?show(prev):(empty?backFromGuest():register());
     }
-    form.classList.add('registration206');
-    const name=field('Имя','name','text','nickname',/^Гость-/.test(preview.nick)?'':preview.nick);
-    const login=loginField();
-    const checkLogin=registrationLogin(login,clean,detached);
-    name.required=true;login.required=true;
-    const password=newPassword(),avatar=avatarField();
-    const optional=el('details');optional.append(el('summary','Добавить аватар'),avatar.parentNode);
-    form.append(optional);
-    const question=field('Контрольный вопрос','question');
-    question.maxLength=100;question.required=true;
-    const answer=field('Секретный ответ','answer','password','off');
-    answer.required=true;
-    const help=el('small','Запомните отдельную фразу от 12 символов. На новом устройстве понадобятся пароль и ответ. Ответ сам по себе не сбрасывает пароль.');
-    form.append(help);
-    const alternate=button('Использовать резервный ключ',()=>{
-      for(const input of [question,answer]){
-        input.disabled=!input.disabled;input.required=!input.disabled;input.parentNode.hidden=input.disabled;
-      }
-      help.hidden=answer.disabled;
-      alternate.textContent=answer.disabled?'Использовать контрольный вопрос':'Использовать резервный ключ';
-      action.textContent=answer.disabled?'Продолжить':'Создать аккаунт';
-    });
-    primary('Создать аккаунт',async()=>{
-      const pass=password(),user=normalizedLogin(login);
-      if(!name.value.trim())return name.focus();
-      const phrase=answer.value.normalize('NFKC').trim().replace(/\s+/gu,' ');
-      const prompt=question.value.trim();
-      const challenge=answer.disabled?undefined:{question:prompt,salt:A.secret()};
-      if(challenge){
-        if(phrase.length<12||phrase===pass.normalize('NFKC').trim())fail('INVALID_ANSWER');
-        if(prompt.length<3||prompt.includes(pass)||prompt.toLowerCase().includes(phrase.toLowerCase()))fail('INVALID_QUESTION');
-      }
-      const source=await checkLogin();
-      const excluded=[...choices].filter(([,input])=>!input.checked).map(([room])=>room);
-      const {data,rooms,selected,localOnly}=A.selectRegistration(plan||{data:preview,rooms:[]},excluded);
-      data.nick=name.value.trim();data.avatar=await photo(avatar.files[0]);
-      const raw=A.secret(),backup=challenge?await A.answerKey(phrase,challenge.salt):A.secret();
-      const wrapped=await A.seal(backup,'recovery/'+user,raw);
-      async function finish(){
-        C.checkGuest(localStorage,before);
-        if(empty&&!await unused())fail('LEGACY_CHANGED');
-        const fresh=clean||detached?await A.api('fresh'):null;
-        if(fresh)data.id=fresh.principal;
-        const vault=await A.seal(raw,A.vaultContext(data.id),data);
-        if(vault.length>750000)fail('BIG');
-        const recovery=await A.proof(backup);
-        C.checkGuest(localStorage,before);
-        const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,login:user,name:data.nick,password:pass,
-          challenge,recovery,vault,wrapped,publishedPhoto:data.avatar,label:label()});
-        try{
-          C.checkGuest(localStorage,before);
-          await A.remember(result,raw,false,{before,clean,localOnly});
-        }catch(e){await A.api('logout').catch(()=>{});throw e;}
-        if(clean){
-          await Promise.all([clearGuestCaches(),A.api('finish-clean').catch(()=>{})]);
+    function bind(input,key){
+      input.addEventListener('input',()=>{draft[key]=input.value;notice('');});
+      return input;
+    }
+    function show(key){
+      step=key;
+      const order=steps(),i=order.indexOf(key);
+      screen(...text[key]);form.classList.add('registration206');
+      form.dataset.registrationStep=key;
+      const progress=el('div','','registration-progress206'),bar=el('div','','registration-bar206');
+      progress.setAttribute('role','progressbar');progress.setAttribute('aria-label','Регистрация');
+      progress.setAttribute('aria-valuemin','0');progress.setAttribute('aria-valuemax',String(order.length));
+      progress.setAttribute('aria-valuenow',String(i+1));
+      progress.append(el('small','Шаг '+(i+1)+' из '+order.length));
+      for(let n=0;n<order.length;n++)bar.append(el('span','',n<=i?'complete':''));
+      progress.append(bar);form.append(progress);
+      backLink.querySelector('span').textContent='Назад';backLink.setAttribute('aria-label','Назад');
+      backLink.onclick=e=>{e.preventDefault();run(previous);};
+      backTo(previous,i===0&&empty?'Отмена':'Назад');
+      if(key==='transfer'){
+        if(available.size){
+          const selection=el('fieldset','','transfer-choices206'),list=el('div','','transfer-list206'),choices=new Map();
+          selection.setAttribute('aria-label','Перенос чатов');
+          const warning=el('small','Выключенные чаты останутся здесь до выхода из аккаунта.');
+          const summary=$('summary');summary.setAttribute('aria-live','polite');
+          function toggle(host,title){
+            const row=el('label'),input=el('input');
+            input.type='checkbox';input.setAttribute('role','switch');input.checked=true;
+            row.append(el('span',title),input);host.append(row);return input;
+          }
+          const all=toggle(selection,'Перенести все чаты');all.id='transferAll';
+          function refresh(){
+            draft.excluded=new Set([...choices].filter(([,input])=>!input.checked).map(([room])=>room));
+            const n=available.size-draft.excluded.size;
+            all.checked=n===available.size;summary.textContent='Выбрано чатов — '+n+' из '+available.size;
+            warning.hidden=all.checked;
+          }
+          all.onchange=()=>{for(const input of choices.values())input.checked=all.checked;refresh();};
+          const ordered=new Set([...A.json('fpchat:active-chats',[]).map(x=>x?.roomId),...available]);
+          for(const room of ordered){
+            if(!available.has(room))continue;
+            const input=toggle(list,preview['name/'+room]||'Чат '+room.slice(-6));
+            input.dataset.transferRoom=room;input.checked=!draft.excluded.has(room);input.onchange=refresh;choices.set(room,input);
+          }
+          refresh();selection.append(list);form.append(selection,warning);
         }
-        location.replace('/');
+        if(retained.length){
+          const list=el('details');list.append(el('summary','Только на этом устройстве — '+retained.length));
+          for(const item of retained)list.append(el('small',item.title+' · '+item.reason));
+          list.append(el('small','При выходе из аккаунта эти записи будут удалены.'));list.id='keepLocal';form.append(list);
+        }
+        primary('Продолжить',advance);
+      }else if(key==='name'){
+        const name=bind(field('Имя','name','text','nickname',draft.name),'name');
+        name.required=true;
+        primary('Продолжить',()=>{draft.name=name.value.trim();if(!draft.name){name.focus();fail('INVALID_NAME');}advance();});
+      }else if(key==='login'){
+        const login=bind(loginField(),'login');login.value=draft.login;login.required=true;
+        const checkLogin=registrationLogin(login,clean,detached);
+        primary('Продолжить',async()=>{await checkLogin();draft.login=normalizedLogin(login);advance();});
+      }else if(key==='password'){
+        const one=bind(field('Пароль','newPassword','password','new-password',draft.password),'password');
+        const two=bind(field('Повторите пароль','repeat','password','new-password',draft.repeat),'repeat');
+        one.required=two.required=true;
+        note('От 6 символов. Лучше использовать длинную уникальную фразу.');
+        const l=el('label','','check'),visible=el('input');visible.type='checkbox';
+        l.append(visible,'Показать пароль');form.append(l);
+        visible.onchange=()=>{one.type=two.type=visible.checked?'text':'password';};
+        primary('Продолжить',()=>{
+          draft.password=one.value;draft.repeat=two.value;
+          if(Array.from(draft.password).length<6)fail('PASSWORD_LENGTH');
+          if(draft.password!==draft.repeat)fail('PASSWORD_MATCH');
+          advance();
+        });
+      }else if(key==='recovery'){
+        const l=el('label','Контрольный вопрос'),select=el('select');select.id='questionTemplate';
+        const placeholder=new Option('Выберите вопрос','');placeholder.disabled=true;select.add(placeholder);
+        for(const q of registrationQuestions)select.add(new Option(q,q));
+        select.add(new Option('Свой вопрос','custom'));select.value=draft.template;l.append(select);form.append(l);
+        const question=bind(field('Ваш вопрос','question','text','off',draft.question),'question');question.maxLength=100;
+        const answer=bind(field('Секретный ответ','answer','password','off',draft.answer),'answer');
+        const help=el('small','На новом устройстве понадобятся пароль и ответ. Короткий ответ ослабляет защиту переписки. Лучше длинная секретная фраза или резервный ключ.');
+        form.append(help);
+        const alternate=button('Использовать резервный ключ',()=>{draft.useKey=!draft.useKey;update();notice('');},'alternate206');
+        function update(){
+          select.disabled=draft.useKey;select.required=!draft.useKey;l.hidden=draft.useKey;
+          question.disabled=draft.useKey||select.value!=='custom';question.required=!question.disabled;question.parentNode.hidden=question.disabled;
+          answer.disabled=draft.useKey;answer.required=!draft.useKey;answer.parentNode.hidden=draft.useKey;
+          help.hidden=draft.useKey;
+          alternate.textContent=draft.useKey?'Использовать контрольный вопрос':'Использовать резервный ключ';
+          // The extra key-confirmation step changes the real total.
+          const order=steps(),i=order.indexOf(step);
+          progress.setAttribute('aria-valuemax',String(order.length));progress.firstChild.textContent='Шаг '+(i+1)+' из '+order.length;
+          bar.replaceChildren();for(let n=0;n<order.length;n++)bar.append(el('span','',n<=i?'complete':''));
+        }
+        select.onchange=()=>{draft.template=select.value;update();notice('');};
+        update();
+        primary('Продолжить',()=>{
+          draft.template=select.value;draft.question=question.value;draft.answer=answer.value;
+          if(!draft.useKey)validateChallenge();
+          advance();
+        });
+      }else if(key==='avatar'){
+        const holder=el('div','','registration-avatar206');
+        const img=el('img');img.alt='Предпросмотр аватара';img.width=112;img.height=112;
+        const initials=el('span',(Array.from(draft.name.trim())[0]||'?').toUpperCase());
+        holder.append(img,initials);form.append(holder);
+        const avatar=avatarField();avatar.parentNode.firstChild.textContent='Выбрать фотографию';
+        function refresh(){img.hidden=!draft.avatar;initials.hidden=!!draft.avatar;if(draft.avatar)img.src=draft.avatar;else img.removeAttribute('src');}
+        refresh();
+        avatar.onchange=()=>run(async()=>{
+          const file=avatar.files[0];if(!file)return;
+          try{draft.avatar=await photo(file);refresh();}catch(e){avatar.value='';throw e;}
+        });
+        primary(draft.useKey?'Продолжить':'Создать аккаунт',advance);
+        button('Пропустить',()=>{draft.avatar=initialAvatar;return advance();},'alternate206');
+      }else if(key==='backup'){
+        if(!draft.backup)draft.backup=A.secret();
+        const area=readOnly(draft.backup);area.setAttribute('aria-label','Резервный ключ');
+        button('Скопировать ключ',async()=>{await navigator.clipboard.writeText(draft.backup);notice('Ключ скопирован',true);});
+        const l=el('label','','check'),saved=el('input');saved.type='checkbox';saved.required=true;saved.id='keySaved';
+        l.append(saved,'Я сохранил ключ в безопасном месте');form.append(l);
+        primary('Создать аккаунт',finish);
       }
-      if(challenge)return finish();
-      screen('Сохраните резервный ключ','Он нужен при потере всех устройств. Сохраните его отдельно от пароля. Никому не отправляйте этот ключ.');
-      const area=readOnly(backup);area.setAttribute('aria-label','Резервный ключ');
-      button('Скопировать ключ',async()=>{await navigator.clipboard.writeText(backup);notice('Ключ скопирован',true);});
-      const l=el('label','','check'),saved=el('input');saved.type='checkbox';saved.required=true;
-      l.append(saved,'Я сохранил ключ в безопасном месте');form.append(l);
-      primary('Создать аккаунт',finish);
-      backTo(register,'Изменить данные');
-    });
-    const action=form.querySelector('[type=submit]');
-    alternate.classList.add('alternate206');
-    backTo(empty?backFromGuest:register);
+      const focus=form.querySelector('input:not([type=checkbox]):not([type=file]):not([readonly]):not([disabled]),select:not([disabled])');
+      if(focus)focus.focus({preventScroll:true});
+    }
+    function validateChallenge(){
+      const phrase=draft.answer.normalize('NFKC').trim().replace(/\s+/gu,' ');
+      const prompt=(draft.template==='custom'?draft.question:draft.template).trim();
+      if(!phrase||phrase===draft.password.normalize('NFKC').trim())fail('INVALID_ANSWER');
+      if(!prompt||prompt.length>100||/[\x00-\x1f]/.test(prompt)||prompt.toLowerCase()===phrase.toLowerCase()||
+          prompt.includes(draft.password)||(phrase.length>=3&&prompt.toLowerCase().includes(phrase.toLowerCase())))fail('INVALID_QUESTION');
+      return {phrase,prompt};
+    }
+    async function finish(){
+      C.checkGuest(localStorage,before);
+      const pass=draft.password,user=draft.login;
+      let source;
+      try{({source}=await verifyRegistrationLogin(user,clean,detached));}
+      catch(e){if(['USERNAME_TAKEN','LOGIN_PROOF','USERNAME_INVALID','LEGACY_CHANGED'].includes(e.message))show('login');throw e;}
+      const {data,rooms,selected,localOnly}=A.selectRegistration(plan||{data:preview,rooms:[]},[...draft.excluded]);
+      data.nick=draft.name;data.avatar=draft.avatar;
+      const raw=A.secret();
+      let challenge,backup=draft.backup;
+      if(!draft.useKey){
+        const {phrase,prompt}=validateChallenge();
+        challenge={question:prompt,salt:A.secret()};
+        backup=await A.answerKey(phrase,challenge.salt);
+      }
+      const wrapped=await A.seal(backup,'recovery/'+user,raw);
+      C.checkGuest(localStorage,before);
+      if(empty&&!await unused())fail('LEGACY_CHANGED');
+      const fresh=clean||detached?await A.api('fresh'):null;
+      if(fresh)data.id=fresh.principal;
+      const vault=await A.seal(raw,A.vaultContext(data.id),data);
+      if(vault.length>750000)fail('BIG');
+      const recovery=await A.proof(backup);
+      C.checkGuest(localStorage,before);
+      let result;
+      try{
+        result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,login:user,name:data.nick,password:pass,
+          challenge,recovery,vault,wrapped,publishedPhoto:data.avatar,label:label()});
+      }catch(e){if(['USERNAME_TAKEN','LOGIN_PROOF','USERNAME_INVALID','PROFILE_MISMATCH'].includes(e.message))show('login');throw e;}
+      try{
+        C.checkGuest(localStorage,before);
+        await A.remember(result,raw,false,{before,clean,localOnly});
+      }catch(e){await A.api('logout').catch(()=>{});throw e;}
+      if(clean)await Promise.all([clearGuestCaches(),A.api('finish-clean').catch(()=>{})]);
+      location.replace('/');
+    }
+    show(steps()[0]);
   }
   function ensureEmpty(){
     if(A.read(A.MARK)||guest?.registered)return;

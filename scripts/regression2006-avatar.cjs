@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 /* Build 200.6: единая система аватарок — переключатели видимости фотографии,
    кэш с дедупликацией, живая синхронизация, взаимоисключение, конфликты
    revision, блокировки и права доступа. */
@@ -42,9 +43,7 @@ run(async({newClient,origin,errors,temp})=>{
     // Новый гость сразу получает форму; гость с данными — экран переноса.
     const transfer=p.getByRole('button',{name:'Перенести данные',exact:true});
     if(await transfer.count())await transfer.first().click();
-    await p.fill('#name',name);await p.fill('#login',login);
-    await p.fill('#newPassword','demo456');await p.fill('#repeat','demo456');
-    await p.fill('#question','Какая была первая игра?');await p.fill('#answer','отдельная тестовая фраза');
+    await wizard.fill(p,name,login,'demo456','Какая была первая игра?','отдельная тестовая фраза');
     await p.click('button[type=submit]');await p.waitForURL(origin+'/',{timeout:30000});await ready(p);
   };
   const cardOf=async(p,username)=>p.evaluate(async u=>{

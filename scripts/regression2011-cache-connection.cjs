@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 const Database=require('better-sqlite3');
@@ -8,8 +9,7 @@ const api=(p,method,body)=>p.evaluate(({method,body})=>FPAccount200.api(method,b
 async function register(p,origin,name,login,transfer=false){
   await p.goto(origin+'/account?mode=register');
   if(transfer)await p.getByRole('button',{name:'Перенести данные',exact:true}).click();
-  await p.fill('#name',name);await p.fill('#login',login);await p.fill('#newPassword','demo456');await p.fill('#repeat','demo456');
-  await p.fill('#question','Какая была первая игра?');await p.fill('#answer','отдельная тестовая фраза');
+  await wizard.fill(p,name,login,'demo456','Какая была первая игра?','отдельная тестовая фраза');
   await p.click('button[type=submit]');await p.waitForURL(origin+'/',{timeout:30000});await ready(p);
 }
 function photo(color){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,64,64);return c.toDataURL('image/jpeg');}

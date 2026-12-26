@@ -317,7 +317,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     check(registrationOwner(req,b),'GUEST_PROOF',403);
     if(b.challenge!==undefined){
       const c=b.challenge;
-      check(c&&typeof c.question==='string'&&c.question.trim().length>=3&&c.question.length<=100&&
+      check(c&&typeof c.question==='string'&&c.question.trim().length>=1&&c.question.length<=100&&
             !/[\x00-\x1f]/.test(c.question)&&isToken(c.salt)&&c.question!==b.password,'INVALID_QUESTION');
     }
     const salt=token(),verifier=await derive(b.password,salt);

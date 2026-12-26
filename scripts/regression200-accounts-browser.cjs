@@ -1,4 +1,5 @@
 'use strict';
+const wizard=require('./account-registration-steps.cjs');
 const {run}=require('./browser-harness174.cjs');
 const assert=require('node:assert/strict');
 const Database=require('better-sqlite3');
@@ -81,9 +82,8 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.locator('#fpNick131').waitFor();
   await b(sender,'Создать аккаунт');await fit(sender);
   await b(sender,'Перенести данные');
-  await sender.fill('#login','private_test200');await sender.fill('#name','Тестовый профиль');
-  await sender.fill('#newPassword',pw);await sender.fill('#repeat',pw);
-  await b(sender,'Использовать резервный ключ');await b(sender,'Продолжить');
+  await wizard.identity(sender,'Тестовый профиль');await wizard.login(sender,'private_test200');
+  await wizard.password(sender,pw);await wizard.key(sender);
   const backup=await sender.locator('textarea').inputValue();
   await sender.locator('input[type=checkbox]').check();
   await b(sender,'Создать аккаунт');

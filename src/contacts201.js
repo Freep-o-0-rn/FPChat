@@ -105,7 +105,7 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
     }else if(op==='add'){
       let id;
       if(typeof b.roomId==='string')id=roomAccess(req,b.roomId,b.deviceId)?.peer?.device_id;
-      else if(typeof b.username==='string'&&/^[a-z0-9_]{4,32}$/i.test(b.username)){
+      else if(typeof b.username==='string'&&/^[a-z0-9_]{1,32}$/i.test(b.username)){
         const p=byUsername.get(b.username.toLowerCase());if(p&&profile.get(person(p.device_id))?.visible)id=p.device_id;
       }
       check(id&&add(me,id),'CONTACT_UNAVAILABLE',404);contactChanged(me,id);
