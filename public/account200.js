@@ -801,6 +801,7 @@
   async function init(){
     const theme=A.read('fpchat:theme');
     document.documentElement.classList.toggle('dark',theme==='dark'||(!theme||theme==='auto')&&matchMedia('(prefers-color-scheme:dark)').matches);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',document.documentElement.classList.contains('dark')?'#162337':'#f6f9fd');
     if(!await window.FPProfileLock195.acquire('exclusive')||window.FPProfileLock195.freezeRecord()){
       screen('Профиль занят','Закройте другие вкладки FPChat на этом устройстве и повторите попытку.');
       button('Повторить',()=>location.reload());return;

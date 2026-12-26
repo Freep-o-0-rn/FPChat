@@ -15,7 +15,11 @@
   --g202-active: #deebfa;
   --g202-in: #f8fbff;
   --g202-out: #d5e8fc;
-  --g202-out-edge: #b8d4ef;
+  --g202-out-edge: rgba(91,138,180,.20);
+  --g202-in-edge: rgba(92,127,161,.14);
+  --g202-separator: rgba(83,119,151,.15);
+  --g202-scroll-thumb: #b3c4d6;
+  --g202-bubble-glow: rgba(255,255,255,.42);
   --g202-chrome: linear-gradient(145deg,#fafcff,#e8f0fa);
   --g202-scene: radial-gradient(ellipse at 85% 5%,#dbe8fa 0%,transparent 55%), linear-gradient(145deg,#eef3fa,#e6edf6);
   --g202-shadow: 0 8px 24px rgba(37,68,104,.1);
@@ -39,15 +43,19 @@
   --g202-primary: #246bb7;
   --g202-active: #29425f;
   --g202-in: #24354b;
-  --g202-out: #285080;
-  --g202-out-edge: #476d9c;
+  --g202-out: #294969;
+  --g202-out-edge: rgba(140,184,231,.19);
+  --g202-in-edge: rgba(159,189,218,.12);
+  --g202-separator: rgba(154,179,210,.12);
+  --g202-scroll-thumb: #3d5069;
+  --g202-bubble-glow: rgba(197,222,255,.07);
   --g202-chrome: linear-gradient(145deg,#223249,#18263a);
   --g202-scene: radial-gradient(ellipse at 90% 0%,#253954 0%,transparent 56%), linear-gradient(145deg,#111b2c,#152438);
   --g202-shadow: 0 8px 24px rgba(3,9,20,.24);
   --g202-bubble-shadow: 0 1px 3px rgba(3,9,20,.16);
   --g202-glass: rgba(29,43,64,.91);
 }
-body:has(#appRoot) {
+:root:has(#appRoot) {
   --bg: var(--g202-bg);
   --panel: var(--g202-base);
   --text: var(--g202-text);
@@ -59,43 +67,77 @@ body:has(#appRoot) {
   --p-dim: var(--g202-muted);
   --p-line: var(--g202-edge);
   --p-field: var(--g202-field);
+  color: var(--text);
+  background: var(--panel);
+}
+:root[data-theme=dark]:has(#appRoot) { color-scheme: dark; }
+:root[data-theme=light]:has(#appRoot) { color-scheme: light; }
+body:has(#appRoot) {
   font-family: var(--g202-font);
   color: var(--text);
-  background: var(--bg);
+  background: var(--panel);
 }
 
 /* Rail, list, and search: no changes to drawer or responsive geometry. */
 #appRoot #sidebar {
   background: var(--g202-chrome);
-  box-shadow: inset -1px 0 var(--g202-edge);
+  box-shadow: inset -1px 0 var(--g202-separator);
 }
 #appRoot #sidebar .nav-btn { color: var(--g202-muted); border-radius: 14px; }
 #appRoot #sidebar .nav-btn:is(.active,:hover) { background: var(--g202-active); color: var(--g202-link); }
 #appRoot #sidebar :is(.sidebar-close,.p-icon206) { color: var(--g202-text); }
 #appRoot .chat-list, #appRoot .content {
   background: var(--g202-base);
-  border-color: var(--g202-edge);
+  border-color: var(--g202-separator);
 }
-#appRoot .chat-list-top { border-color: var(--g202-edge); }
+#appRoot .chat-list-top { border-color: var(--g202-separator); }
 #appRoot .chat-list-top input,
 #appRoot .contacts201-screen > input {
   background: var(--g202-field);
   color: var(--g202-text);
   border-radius: 15px;
   border-color: var(--g202-edge);
-  box-shadow: inset 0 1px 0 var(--g202-glint);
+  box-shadow: none;
 }
-#appRoot #chatRows .chat-row {
-  border-bottom-color: var(--g202-edge);
-  border-radius: 12px;
+/* One list surface, not a stack of outlined cards. Align the system row
+   with regular rows while preserving its existing action. */
+#appRoot :is(#chatRows,#fpSystemChatHost145) .chat-row {
+  position: relative;
+  border-bottom-color: transparent;
+  border-radius: 0;
 }
-#appRoot #chatRows .chat-row.active { background: var(--g202-active); }
+#appRoot :is(#chatRows,#fpSystemChatHost145) .chat-row::after {
+  content: "";
+  position: absolute;
+  left: 73px;
+  right: 12px;
+  bottom: 0;
+  height: 1px;
+  background: var(--g202-separator);
+  pointer-events: none;
+}
+#appRoot #fpSystemChatHost145 .chat-row {
+  min-height: 72px;
+  padding-left: 73px;
+}
+#appRoot #fpSystemChatHost145 .fp-system145-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 49px;
+  height: 49px;
+  margin: 0;
+  font-size: 18px;
+}
+#appRoot :is(#chatRows,#fpSystemChatHost145) .row-top > div:first-child { min-width: 0; }
+#appRoot :is(#chatRows,#fpSystemChatHost145) .chat-row.active { background: var(--g202-active); }
 @media (hover:hover) {
-  #appRoot #chatRows .chat-row:hover { background: var(--g202-active); }
+  #appRoot :is(#chatRows,#fpSystemChatHost145) .chat-row:hover { background: var(--g202-active); }
 }
-#appRoot #chatRows .chat-row .row-top strong { font-weight: 620; }
-#appRoot #chatRows :is(.last,.sys,.chat-time) { color: var(--g202-muted); }
-#appRoot #chatRows .unread .last { color: var(--g202-text); }
+#appRoot :is(#chatRows,#fpSystemChatHost145) .chat-row .row-top strong { font-weight: 620; }
+#appRoot :is(#chatRows,#fpSystemChatHost145) :is(.last,.sys,.chat-time) { color: var(--g202-muted); }
+#appRoot :is(#chatRows,#fpSystemChatHost145) .unread .last { color: var(--g202-text); }
 #appRoot #accountFilters200 button[aria-pressed=true] { background: var(--g202-primary); color: white; }
 #appRoot #chatRows .chat-unread-badge, #fpTabUnread201 {
   background: var(--g202-primary);
@@ -104,53 +146,133 @@ body:has(#appRoot) {
 
 /* Chat has an opaque paint surface: it must not expose another chat while
    swiping back. Bubbles are tinted, not individually blurred. */
-#appRoot .content.chat-content { background: var(--g202-scene); }
+#appRoot .content.chat-content {
+  background: var(--g202-scene);
+  padding: 0;
+}
 body #appRoot[data-pane] .chat-view .chat-header {
   background: var(--g202-chrome);
-  border-bottom-color: var(--g202-edge);
-  border-radius: 14px;
-  box-shadow: 0 2px 8px rgba(22,39,65,.05);
+  min-height: 68px;
+  padding: 8px 14px;
+  border-bottom-color: var(--g202-separator);
+  border-radius: 0;
+  box-shadow: none;
 }
+#appRoot .chat-view .messages {
+  padding: 10px clamp(10px, 2vw, 18px);
+}
+#appRoot #newMessagesPill.hidden { display: none; }
+#messages > .bubble-wrap.msg.mine { padding-right: 0; padding-left: 0; }
 #messages > .bubble-wrap.msg > .bubble,
 body .message-context-copy > .bubble {
-  background: var(--g202-in);
+  background-color: var(--g202-in);
+  background-image: linear-gradient(155deg,var(--g202-bubble-glow),transparent 70%);
   color: var(--g202-text);
-  border-radius: 17px 17px 17px 6px;
-  box-shadow: inset 0 0 0 1px var(--g202-edge), var(--g202-bubble-shadow);
+  border-radius: 16px 16px 16px 10px;
+  box-shadow: inset 0 0 0 1px var(--g202-in-edge), var(--g202-bubble-shadow);
 }
 #messages > .bubble-wrap.msg.mine > .bubble,
 body .message-context-copy.mine > .bubble {
-  background: var(--g202-out);
-  border-radius: 17px 17px 6px 17px;
+  background-color: var(--g202-out);
+  border-radius: 16px 16px 10px 16px;
   box-shadow: inset 0 0 0 1px var(--g202-out-edge), var(--g202-bubble-shadow);
 }
-/* Preserve every author, including in private and legacy rooms. */
-#messages > .bubble-wrap.msg > .bubble > div:first-child > b:only-child,
-body .message-context-copy > .bubble > div:first-child > b:only-child {
+/* Only explicitly known direct chats omit the redundant name visually.
+   Keep it in the DOM/accessibility tree, and in legacy/private rooms. */
+#messages > .bubble-wrap.msg > .bubble > .message-author2021 > b,
+body .message-context-copy > .bubble > .message-author2021 > b {
   font-size: .79em;
   font-weight: 600;
   color: var(--g202-link);
 }
-#messages > .bubble-wrap.msg > .bubble > .message-text {
-  line-height: 1.42;
+#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg > .bubble > .message-author2021,
+body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy > .bubble > .message-author2021 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
+#messages > .bubble-wrap.msg[data-message-type=text] { margin-block: 5px; }
+#messages > .bubble-wrap.msg[data-message-type=text] > .bubble {
+  padding: 7px 10px;
+  max-width: min(82%, 520px);
+}
+#messages > .bubble-wrap.msg > .bubble > .message-text { line-height: 1.36; }
 #messages > .bubble-wrap.msg > .bubble > .meta,
 body .message-context-copy > .bubble > .meta {
   font-size: 11px;
+  line-height: 1.25;
   color: var(--g202-muted);
+  white-space: nowrap;
 }
-#messages .reply-block {
+/* Text + timestamp may share a line. Replies, reactions, media and special
+   messages retain their block layout and their existing controls. */
+#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child),
+body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 3px 8px;
+}
+#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta,
+body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta { margin-inline-start: auto; }
+#messages .reply-block, body .message-context-copy .reply-block {
   background: rgba(110,150,196,.12);
+  border: 1px solid var(--g202-in-edge);
+  border-inline-start: 3px solid var(--g202-link);
   border-radius: 10px;
 }
 #messages .reply-block-author { color: var(--g202-link); }
 #messages .date-sep {
   background: var(--g202-surface);
   color: var(--g202-muted);
-  box-shadow: inset 0 0 0 1px var(--g202-edge);
+  box-shadow: none;
+  font-weight: 550;
 }
-#messages .media-tile { border-radius: 10px; }
+/* Reduce empty frames around photo/album previews. Leave encoding, viewer,
+   and voice/location/list geometry to the existing components. */
+#messages > .bubble-wrap.msg[data-message-type=media]:not(.fp-voice-message) > .bubble:has(> .media-grid),
+body .message-context-copy[data-message-type=media]:not(.fp-voice-message) > .bubble:has(> .media-grid) { padding: 5px; }
+#messages .media-grid.one, body .message-context-copy .media-grid.one { width: min(68vw, 340px); margin: 0; }
+#messages .media-grid:is(.few,.many), body .message-context-copy .media-grid:is(.few,.many) { width: min(76vw, 440px); margin: 0; }
+#messages .bubble:has(> .media-grid) > :is(.message-author2021,.message-text,.meta),
+body .message-context-copy .bubble:has(> .media-grid) > :is(.message-author2021,.message-text,.meta) { padding-inline: 5px; }
+#messages .bubble:has(> .media-grid) > .meta,
+body .message-context-copy .bubble:has(> .media-grid) > .meta { margin-top: 4px; }
+#messages .bubble:has(> .media-grid) > .message-text,
+body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-top: 5px; }
+#messages .media-tile { border-radius: 12px; }
 
+/* Native scrollbar remains usable without a bright track in dark mode. */
+#appRoot :is(#messages,#chatRows,.content:not(.chat-content)) {
+  scrollbar-color: var(--g202-scroll-thumb) transparent;
+  scrollbar-width: thin;
+}
+#appRoot :is(#messages,#chatRows,.content:not(.chat-content))::-webkit-scrollbar { width: 6px; height: 6px; }
+#appRoot :is(#messages,#chatRows,.content:not(.chat-content))::-webkit-scrollbar-track { background: transparent; }
+#appRoot :is(#messages,#chatRows,.content:not(.chat-content))::-webkit-scrollbar-thumb { background: var(--g202-scroll-thumb); border-radius: 9px; }
+@media (max-width: 900px) {
+  #appRoot .content.chat-content { border-left: 0; }
+  body #appRoot[data-pane] .chat-view .chat-header {
+    min-height: 58px;
+    padding: 8px max(10px,env(safe-area-inset-right)) 8px max(52px,calc(44px + env(safe-area-inset-left)));
+    border-radius: 0 0 16px 16px;
+  }
+  body #appRoot[data-pane] .chat-view .chat-header #backMob {
+    left: max(4px,env(safe-area-inset-left));
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+  }
+  #appRoot .chat-view .messages {
+    padding-inline: max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right));
+  }
+  #messages > .bubble-wrap.msg[data-message-type=text] > .bubble { max-width: 85%; }
+  #messages > .bubble-wrap.msg[data-message-type=media]:not(.fp-voice-message) > .bubble:has(> .media-grid) { max-width: 82%; }
+}
 /* Controls keep existing dimensions/hit areas, including on compact screens. */
 #appRoot .btn-icon {
   border-color: transparent;
@@ -159,6 +281,7 @@ body .message-context-copy > .bubble > .meta {
   border-radius: 13px;
 }
 #appRoot .btn-icon:hover { background: var(--g202-active); }
+#appRoot .chat-header .btn-icon { transition-property: background-color,transform; }
 #appRoot .btn-primary,
 #appRoot .composer-send:not(:disabled) {
   background: var(--g202-primary);
@@ -167,8 +290,9 @@ body .message-context-copy > .bubble > .meta {
 }
 #appRoot .btn-secondary { color: var(--g202-link); border-color: var(--g202-line); }
 #appRoot .composer-input-wrap {
-  background: var(--g202-surface);
-  box-shadow: inset 0 0 0 1px var(--g202-edge), var(--g202-bubble-shadow);
+  background-color: var(--g202-surface);
+  background-image: linear-gradient(155deg,var(--g202-bubble-glow),transparent 70%);
+  box-shadow: inset 0 0 0 1px var(--g202-in-edge), var(--g202-bubble-shadow);
   border-radius: 23px;
 }
 #appRoot .composer #msgInput { background: transparent; color: var(--g202-text); }
@@ -183,7 +307,9 @@ body .message-context-copy > .bubble > .meta {
   border-color: var(--g202-edge);
   box-shadow: 0 -3px 16px rgba(18,33,54,.08);
 }
-#appRoot #fpBottomNav201 button[aria-current=page] { color: var(--g202-link); background: var(--g202-active); }
+#appRoot #fpBottomNav201 button[aria-current=page] { color: var(--g202-link); background: transparent; }
+#appRoot #fpBottomNav201 .fp-tab-icon201 { width: 48px; height: 26px; border-radius: 999px; }
+#appRoot #fpBottomNav201 button[aria-current=page] .fp-tab-icon201 { background: var(--g202-active); }
 #appRoot #fpBottomNav201 svg { width: var(--g202-icon); height: var(--g202-icon); }
 
 /* Shared surface treatment for existing settings, profiles and overlays. */
@@ -294,13 +420,4 @@ body.fp-migration-page195 .fp-migration-card195 {
   border-color: var(--g202-edge);
   box-shadow: var(--g202-shadow);
   border-radius: 24px;
-}
-
-@media (max-width:480px) {
-  #messages > .bubble-wrap.msg[data-message-type=text] {
-    margin-block: 5px;
-  }
-  #messages > .bubble-wrap.msg[data-message-type=text] > .bubble {
-    padding-block: 7px;
-  }
 }
