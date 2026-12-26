@@ -312,12 +312,15 @@ function createMessageReactions188({
     const privacyAllows = Number(row?.allow_username_search ?? 1) !== 0;
     const blockedByPeer = Number(row?.blocked_by_peer || 0) !== 0;
     if (!username || (!isSelf && (!privacyAllows || blockedByPeer))) return null;
+    // Build 200.6: resolve the published photo with the same access rules as
+    // the card endpoint instead of hard-coding null.
+    const photoAccess = require('./profile-cards206').createPhotoAccess(db);
     return {
       username,
       displayName: String(row?.profile_display_name || row?.display_name || 'Пользователь FPChat'),
       role: row?.profile_role === 'service' ? 'service' : 'user',
       isSelf,
-      avatarUrl: null
+      avatarUrl: photoAccess.photoFor(viewer, subject) || null
     };
   }
 

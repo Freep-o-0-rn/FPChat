@@ -146,7 +146,7 @@ function createUserBlocks165(db, { presenceProjector = null } = {}) {
 
   // A verified legacy guest belongs to its account everywhere. Importing
   // a single conversation never turns its participant into an account alias.
-  let canonical,searchable;
+  let canonical,searchable,photoAccess;
   function visibleProfile(viewer,subject,fallbackName){
     if(canonical===undefined){
       const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
@@ -157,7 +157,10 @@ function createUserBlocks165(db, { presenceProjector = null } = {}) {
     const isSelf=actor===id;
     if(!isSelf&&(searchable?.get(id)?.visible===0||q.blockPair.get(subject,viewer)||q.blockPair.get(id,actor)))return null;
     const {displayName,username,role}=currentIdentity(id,fallbackName);
-    return username?{displayName,username,role,isSelf,avatarUrl:null}:null;
+    // Build 200.6: the published photo is resolved with the same scope, search
+    // privacy and block rules as the public card endpoint (never bypassed).
+    if(photoAccess===undefined)photoAccess=require('./profile-cards206').createPhotoAccess(db);
+    return username?{displayName,username,role,isSelf,avatarUrl:photoAccess.photoFor(viewer,subject)||null}:null;
   }
 
   function relationship(a, b) {

@@ -51,12 +51,8 @@
     }
 
     function settingsInitials(value) {
-      const clean = String(value || '').trim().replace(/\s+/g, ' ');
-      const parts = clean.split(' ').filter(Boolean);
-      const raw = parts.length > 1
-        ? `${parts[0][0] || ''}${parts[1][0] || ''}`
-        : (parts[0] || 'FP').slice(0, 2);
-      return raw.toUpperCase() || 'FP';
+      // Build 200.6: единственная реализация инициалов — FPChatAvatars206.
+      return window.FPChatAvatars206 ? window.FPChatAvatars206.initials(value) : String(value || 'FP').slice(0, 2).toUpperCase();
     }
 
     function header(title) {
@@ -151,6 +147,12 @@
 
     function renderPrivacy() {
       currentPage = 'privacy';
+      const signedIn = Boolean(localStorage.getItem('fpchat:account200'));
+      const photoScopeRow = (value, title, hint) => `
+        <label class="fp-privacy155-option" for="fpPrivacyPhotoScope206-${value}">
+          <span class="fp-privacy155-copy"><b>${safeText(title)}</b><small>${safeText(hint)}</small></span>
+          <span class="fp-privacy155-switch"><input id="fpPrivacyPhotoScope206-${value}" type="radio" name="fpPrivacyPhotoScope206" value="${value}" disabled><span class="fp-privacy155-track"></span></span>
+        </label>`;
       const root = mount('Конфиденциальность', `<div class="fp-settings131-card fp-privacy155-card">
         <label class="fp-privacy155-option" for="fpPrivacySearch155">
           <span class="fp-privacy155-copy"><b>Разрешить поиск по @username</b><small>Другие пользователи смогут находить ваш профиль по точному @username.</small></span>
@@ -169,6 +171,14 @@
           <span class="fp-privacy155-switch"><input id="fpPrivacyLastSeen187" type="checkbox" checked disabled><span class="fp-privacy155-track"></span></span>
         </label>
       </div>
+      <div class="fp-settings131-card fp-privacy155-card fp-photoscope206">
+        <div class="fp-privacy155-option fp-photoscope206-head">
+          <span class="fp-privacy155-copy"><b>Фотография профиля</b><small>${signedIn ? 'Кому видна ваша фотография. Изменения сохраняются автоматически.' : 'Управление видимостью фотографии доступно после входа в аккаунт.'}</small></span>
+        </div>
+        ${photoScopeRow('all', 'Все', 'Фотография профиля видна всем пользователям.')}
+        ${photoScopeRow('peers', 'Собеседники', 'Фотография профиля видна только собеседникам — пользователям с общим чатом.')}
+        ${photoScopeRow('none', 'Никто', 'Фотография профиля скрыта от всех. Отображаются только инициалы.')}
+      </div>
       <div class="fp-settings131-group fp-privacy162-nav">
         ${row('blacklist', 'blocked', 'Чёрный список', 'Заблокированные пользователи')}
       </div>
@@ -181,6 +191,76 @@
       const status = root.querySelector('#fpPrivacyStatus155');
       const deviceId = settingsDeviceId();
       let statusTimer = 0;
+
+      // Build 200.6: три взаимоисключающих переключателя одного значения
+      // (all|peers|none). Радио-группа физически не позволяет отключить все
+      // варианты; сервер хранит одно значение photo_scope.
+      const photoRadios = [...root.querySelectorAll('input[name="fpPrivacyPhotoScope206"]')];
+      let confirmedPhotoScope = null;
+      let photoSaveChain = Promise.resolve();
+      const setPhotoRadios = scope => { for (const radio of photoRadios) radio.checked = radio.value === scope; };
+      const localPhoto = () => {
+        try {
+          const account = window.FPAccount200;
+          if (account && typeof account.read === 'function') return String(account.read(account.AVATAR) || '');
+        } catch {}
+        try { return String(localStorage.getItem('fpchat:avatar200') || ''); } catch { return ''; }
+      };
+      const savePhotoScope = scope => {
+        if (!signedIn || !photoRadios.length) return;
+        if (scope !== 'none' && !localPhoto()) {
+          setPhotoRadios(confirmedPhotoScope);
+          setStatus('Сначала добавьте фотографию в профиле.', 'error');
+          return;
+        }
+        setStatus('Сохраняем…');
+        // Последовательная очередь: быстрые переключения не теряются и не
+        // противоречат друг другу; подтверждённое значение откатывается при ошибке.
+        photoSaveChain = photoSaveChain.then(async () => {
+          try {
+            const publish = async card => {
+              let photo = card.photo || '';
+              if (scope === 'none') photo = '';
+              else if (!photo) photo = localPhoto();
+              return window.FPAccount200.api('card-settings', {
+                save: true, revision: card.revision, bio: card.bio, bioScope: card.bioScope, photoScope: scope, photo
+              });
+            };
+            const initial = (await window.FPAccount200.api('card-settings')).card;
+            let result;
+            try {
+              result = await publish(initial);
+            } catch (error) {
+              if (error?.message !== 'CARD_CHANGED') throw error;
+              // Конфликт revision: перечитать и повторить одну попытку.
+              result = await publish((await window.FPAccount200.api('card-settings')).card);
+            }
+            confirmedPhotoScope = result.card.photoScope;
+            setPhotoRadios(confirmedPhotoScope);
+            setStatus('Сохранено', 'success');
+            statusTimer = setTimeout(() => {
+              if (status.isConnected && status.textContent === 'Сохранено') setStatus('');
+            }, 1200);
+          } catch {
+            setPhotoRadios(confirmedPhotoScope);
+            setStatus('Не удалось сохранить настройку.', 'error');
+          }
+        });
+        return photoSaveChain;
+      };
+      for (const radio of photoRadios) {
+        radio.addEventListener('change', () => { if (radio.checked) void savePhotoScope(radio.value); });
+      }
+      if (signedIn) {
+        window.FPAccount200.api('card-settings').then(({ card }) => {
+          if (!root.isConnected) return;
+          confirmedPhotoScope = ['all', 'peers', 'none'].includes(card.photoScope) ? card.photoScope : 'none';
+          setPhotoRadios(confirmedPhotoScope);
+          for (const radio of photoRadios) radio.disabled = false;
+        }).catch(() => {
+          if (root.isConnected) setStatus('Не удалось загрузить видимость фотографии.', 'error');
+        });
+      }
 
       root.querySelector('[data-open="blacklist"]').onclick = () => openPage('blacklist');
 

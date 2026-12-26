@@ -57,7 +57,7 @@ const socketsByDevice = new Map();
 app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
 const accounts200 = require('./src/accounts200').installAccounts({
-  app,db,sockets:socketsByDevice,origin:require('./src/account-origin200').accountOrigin(process.env,domainMigration195?.config)
+  app,db,sockets:socketsByDevice,userBlocks:fpUserBlocks165,origin:require('./src/account-origin200').accountOrigin(process.env,domainMigration195?.config)
 });
 app.use('/api',accounts200.guard);
 for (const [name,file] of Object.entries({

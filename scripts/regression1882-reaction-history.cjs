@@ -53,7 +53,7 @@ assert(handlerStart >= 0 && handlerEnd > handlerStart, 'reaction WS handler miss
 const handler = app.slice(handlerStart, handlerEnd);
 assert(!handler.includes('noteUnreadEvent'), 'reaction WS changes unread state');
 assert(!handler.includes('upsertChat('), 'reaction WS changes chat list activity');
-assert(app.includes("if(handleWsPresenceUpdate(payload)||handleWsMessageAck(payload)||handleWsMessageStatus(payload)||handleWsUnreadState(payload)||handleWsReactionUpdate188(payload))"), 'reaction WS event is not routed through existing socket worker');
+assert(app.includes("if(handleWsPresenceUpdate(payload)||handleWsMessageAck(payload)||handleWsMessageStatus(payload)||handleWsUnreadState(payload)||handleWsReactionUpdate188(payload)||handleWsProfileCard(payload))"), 'reaction WS event is not routed through existing socket worker');
 assert(app.includes('/reactions/summary'), 'reconnect current-window reaction reconciliation missing');
 assert(app.includes('.slice(0,300)'), 'reconnect reaction batch must remain bounded to history window');
 

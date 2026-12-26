@@ -69,13 +69,9 @@
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
+  // Build 200.6: единая реализация инициалов — FPChatAvatars206.
   function initials(value) {
-    const clean = String(value || '').trim().replace(/\s+/g, ' ');
-    const parts = clean.split(' ').filter(Boolean);
-    const raw = parts.length > 1
-      ? `${parts[0][0] || ''}${parts[1][0] || ''}`
-      : (parts[0] || 'FP').slice(0, 2);
-    return raw.toUpperCase() || 'FP';
+    return window.FPChatAvatars206 ? window.FPChatAvatars206.initials(value) : String(value || 'FP').slice(0, 2).toUpperCase();
   }
 
   async function getRequests() {
@@ -395,7 +391,9 @@
     head.className = 'fp-system145-request-head';
     const avatar = document.createElement('div');
     avatar.className = 'fp-system145-avatar';
-    avatar.textContent = initials(profile?.displayName || profile?.username);
+    // Build 200.6: единый механизм аватарок — инициалы сразу, фото при доступе.
+    if (window.FPChatAvatars206) window.FPChatAvatars206.decorate(avatar, profile?.displayName || profile?.username, profile?.username);
+    else avatar.textContent = initials(profile?.displayName || profile?.username);
     const copy = document.createElement('div');
     copy.className = 'fp-system145-request-copy';
     const name = document.createElement('b');

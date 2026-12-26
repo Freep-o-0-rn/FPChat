@@ -642,7 +642,7 @@
   }
   function avatarSettings(){
     const done=fromProfile?returnToProfile:home;
-    screen('Аватар','После смены фото его увидите только вы. В профиле можно выбрать, кому его показывать.');
+    screen('Аватар','После смены фото его увидите только вы. Кому показывать фото, выбирается в Настройках → Конфиденциальность → Фотография профиля.');
     const file=avatarField();
     primary('Сохранить',async()=>{
       if(!file.files[0])return;

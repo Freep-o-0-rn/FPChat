@@ -70,10 +70,9 @@
     return String(value || '').trim().replace(/\s+/g, ' ').slice(0, 64);
   }
 
+  // Build 200.6: единая реализация инициалов — FPChatAvatars206.
   function initials(value) {
-    const parts = cleanDisplayName(value).split(' ').filter(Boolean);
-    const text = parts.length > 1 ? `${parts[0][0] || ''}${parts[1][0] || ''}` : (parts[0] || 'FP').slice(0, 2);
-    return text.toUpperCase() || 'FP';
+    return window.FPChatAvatars206 ? window.FPChatAvatars206.initials(value) : String(value || 'FP').slice(0, 2).toUpperCase();
   }
 
   function localValidation(value) {

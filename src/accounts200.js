@@ -15,7 +15,7 @@ const nameOf=s=>typeof s==='string'?s.trim().slice(0,48):'';
 const loginOf=s=>nameOf(s).replace(/^@/,'').toLowerCase();
 const lifetime=90*86400000;
 const encrypted=(text,max=750000)=>typeof text==='string'&&text.length<=max&&/^[a-zA-Z0-9_-]{16}\.[a-zA-Z0-9_-]{24,}$/.test(text);
-function installAccounts({app,db,origin,sockets}){
+function installAccounts({app,db,origin,sockets,userBlocks=null}){
   require('./username-server').ensureUsernameProfileSchema(db);
   const sql=s=>db.prepare(s);
   db.exec(`
@@ -234,7 +234,8 @@ function installAccounts({app,db,origin,sockets}){
     if(!row||!row.proof)return false;
     return row.room?same(row.proof,proof):!!cookie(req,'guest')&&same(row.proof,hash(cookie(req,'guest')));
   }
-  require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check});
+  require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,
+    ownerDevices:accountId=>{const row=byId.get(accountId);return row?[row.principal,...linked(accountId)]:[];}});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
     const row=legacy.get(id);

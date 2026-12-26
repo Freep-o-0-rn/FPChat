@@ -63,18 +63,8 @@ async function copy(text){
   try{await navigator.clipboard.writeText(text);toast('Скопировано');}
   catch{const d=dialog('Скопируйте вручную'),input=el('input');input.value=text;input.readOnly=true;d.append(input);input.select();}
 }
-function initials(name){
-  const words=String(name||'FP').trim().split(/\s+/);
-  return (words.length>1?words.slice(0,2).map(s=>Array.from(s)[0]).join(''):Array.from(words[0]).slice(0,2).join('')).toUpperCase();
-}
-function paint(n,name,src=''){
-  n.classList.add('p-face206');
-  let hue=0;for(const c of String(name))hue=(hue*31+c.codePointAt(0))%360;
-  n.style.setProperty('--face-hue',String(hue));n.textContent=initials(name);
-  if(src&&/^data:image\/jpeg;base64,/.test(src)){
-    const img=el('img');img.alt='';img.src=src;n.replaceChildren(img);
-  }
-}
+// Build 200.6: инициалы и отрисовка лица имеют единственного владельца — FPChatAvatars206.
+const paint=(n,name,src='')=>window.FPChatAvatars206.paint(n,name,src);
 function zoom(n,label){
   const src=n.querySelector('img')?.src;if(!src)return;
   const d=dialog(label),image=el('img','p-large206');image.alt=label;image.src=src;
@@ -120,23 +110,24 @@ async function publication(host,avatar){
       };
       host.replaceChildren(label,bio,counter);
       const bs=field('Кто видит описание',card.bioScope,'bioScope206');
-      const ps=field('Кто видит фото',card.photoScope,'photoScope206');
+      // Build 200.6: видимость фотографии управляется только в разделе
+      // «Настройки → Конфиденциальность → Фотография профиля». Здесь остаются
+      // установка, замена и удаление фотографии.
       const photo=A.read(A.AVATAR)||'';
-      ps.disabled=!photo&&card.photoScope==='none';
       const help=el('small','p-hint206','Один профиль для всех чатов и комнат. Видимые другим фото и описание хранятся на сервере.');
       const note=el('small','p-result206');note.setAttribute('role','status');
       const save=button('check','Сохранить',async()=>{
         if(bs.value==='none'&&bio.value.trim()&&!card.bio){
           note.textContent='Выберите, кто увидит описание.';return;
         }
-        if(ps.value!=='none'&&!photo){note.textContent='Сначала добавьте фото.';return;}
-        for(const input of [save,bio,bs,ps])input.disabled=true;
+        if(card.photoScope!=='none'&&!photo){note.textContent='Сначала добавьте фото.';return;}
+        for(const input of [save,bio,bs])input.disabled=true;
         try{
           const result=await A.api('card-settings',{save:true,revision:card.revision,bio:bs.value==='none'?'':bio.value.trim(),
-            bioScope:bs.value,photoScope:ps.value,photo:ps.value==='none'?'':photo});
+            bioScope:bs.value,photoScope:card.photoScope,photo:card.photoScope==='none'?'':photo});
           Object.assign(card,result.card);bio.value=card.bio;measure();note.textContent='Изменения сохранены';save.hidden=true;
         }catch(e){note.textContent=e.message==='CARD_CHANGED'?'Профиль изменён на другом устройстве. Откройте его заново.':'Не удалось сохранить. Попробуйте ещё раз.';}
-        finally{save.disabled=bio.disabled=bs.disabled=false;ps.disabled=!photo&&card.photoScope==='none';}
+        finally{save.disabled=bio.disabled=bs.disabled=false;}
       });
       save.hidden=true;
       function measure(){
@@ -145,7 +136,7 @@ async function publication(host,avatar){
         counter.textContent=Array.from(bio.value).length+' / 150';
       }
       measure();
-      for(const input of [bio,bs,ps])input.oninput=()=>{
+      for(const input of [bio,bs])input.oninput=()=>{
         measure();save.hidden=false;
         note.textContent=bs.value==='none'&&card.bio?'После сохранения описание будет удалено.':'';
       };
@@ -177,7 +168,6 @@ function owner({body,hero,avatar,nickCard,card,signedIn,nickInput}){
     });
   };
 }
-const cardFor=username=>FPAccount200.api('card',{username,viewer:getOrCreateDeviceId()});
 async function openRoom(id){
   const trigger=document.getElementById('roomInfo191');
   const blocks=window.FPRoomBlocks165;
@@ -260,15 +250,24 @@ function publicSheet({sheet,avatar,handle,user,info}){
   clickable(handle,'Скопировать логин',()=>copy('@'+user.username));
   paint(avatar,user.displayName);
   info.textContent=user.isSelf?'Это ваш профиль':'Переписка начнётся, когда собеседник примет запрос.';
-  cardFor(user.username).then(card=>{
+  // Build 200.6: единственный кэш карточки и живое обновление открытого экрана.
+  const applyCard=card=>{
     if(!sheet.isConnected)return;
-    if(card.photo){
+    if(card?.photo){
       paint(avatar,user.displayName,card.photo);
       clickable(avatar,'Открыть аватар',()=>zoom(avatar,user.displayName));
+    }else if(avatar.querySelector('img')){
+      paint(avatar,user.displayName);
     }
-    if(card.bio)info.replaceChildren(el('small','','О себе'),el('div','p-bio206',card.bio));
+    if(card?.bio)info.replaceChildren(el('small','','О себе'),el('div','p-bio206',card.bio));
     else if(!user.isSelf)info.hidden=true;
-  }).catch(()=>{});
+  };
+  const username=String(user.username||'').trim().toLowerCase();
+  const unwatch=window.FPChatAvatars206.watch((changed,entry)=>{
+    if(sheet.isConnected&&changed===username)void window.FPChatAvatars206.getCard(username).then(applyCard);
+  });
+  sheet._fpUnwatch206=()=>{unwatch();sheet._fpUnwatch206=null;};
+  void window.FPChatAvatars206.getCard(username).then(applyCard);
 }
 async function openUsername(username){
   if(!/^[a-z0-9_]{4,32}$/i.test(username))return;

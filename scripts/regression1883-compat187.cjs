@@ -108,7 +108,9 @@ const originalSearch=usernameSearch.replace(profileApi,'')
   .replace("    const response = rooms.length>100\n      ? await fetch('/api/chat-requests/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,targetUsername:user.username,listedRooms:rooms})})\n      : await fetch(`/api/chat-requests/status?${params.toString()}`, { cache: 'no-store' });","    const response = await fetch(`/api/chat-requests/status?${params.toString()}`, { cache: 'no-store' });")
   .replace('/^[a-z0-9_]{4,32}$/','/^[a-z0-9_]{5,32}$/')
   .replace('4–32 символа','5–32 символа');
-assert.equal(fnv1a(originalSearch),'87f4353d',
+// Build 200.6: базовая линия обновлена — единые инициалы, фотография в
+// результатах поиска и снятие подписки кэша при закрытии профиля.
+assert.equal(fnv1a(originalSearch),'140f3389',
   'Unexpected change outside the public profile opener and 200.6 username bounds');
 assert.equal((usernameSearch.match(/window\.FPUsernameSearch143 = Object\.freeze/g) || []).length, 1, 'username-search must expose exactly one additive profile opener');
 

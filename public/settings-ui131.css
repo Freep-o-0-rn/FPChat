@@ -45,6 +45,10 @@
 .fp-privacy155-track::after{content:'';position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.24);transition:transform .16s ease}
 .fp-privacy155-switch input:checked+.fp-privacy155-track{background:#3390ec}.fp-privacy155-switch input:checked+.fp-privacy155-track::after{transform:translateX(20px)}.fp-privacy155-switch input:disabled+.fp-privacy155-track{opacity:.55}
 .fp-privacy155-status{min-height:20px;padding:8px 4px 0;color:var(--muted);font-size:12px;line-height:1.35}.fp-privacy155-status.success{color:#3bc47d}.fp-privacy155-status.error{color:var(--danger)}
+/* Build 200.6: подраздел «Фотография профиля» — три взаимоисключающих переключателя одного значения. */
+.fp-photoscope206{margin-top:12px}
+.fp-settings131-card .fp-photoscope206-head{cursor:default;min-height:0;padding:12px 14px 9px 16px}
+.fp-settings131-card .fp-photoscope206-head .fp-privacy155-copy b{font-size:15px}
 .fp-privacy162-nav{margin-top:12px}
 .fp-blacklist162{min-height:140px}
 .fp-blacklist162-loading,.fp-blacklist162-empty{min-height:160px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 18px;box-sizing:border-box;border:1px solid var(--s-border);border-radius:18px;background:var(--panel);color:var(--muted)}

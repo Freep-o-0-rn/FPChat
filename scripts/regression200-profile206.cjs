@@ -131,9 +131,22 @@ run(async({newClient,origin,errors,temp})=>{
   await a.waitForFunction(()=>document.querySelector('.fp-profile142-handle')?.textContent==='@anna206');
   await a.fill('#profileBio206','Собираю фильмы и фотографии');
   await a.selectOption('#bioScope206','peers');
-  await a.selectOption('#photoScope206','peers');
   await a.click('.p-about206 .p-btn206');
   await a.getByText('Изменения сохранены',{exact:true}).waitFor();
+  // Build 200.6: видимость фотографии управляется только в разделе
+  // «Настройки → Конфиденциальность → Фотография профиля».
+  await a.evaluate(()=>document.querySelector('.fp-settings131-back')?.click());
+  await a.waitForSelector('[data-open="privacy"]');
+  await a.click('[data-open="privacy"]');
+  await a.waitForSelector('#fpPrivacyPhotoScope206-peers');
+  await a.waitForFunction(()=>!document.getElementById('fpPrivacyPhotoScope206-peers').disabled,null,{timeout:16000});
+  await a.evaluate(()=>document.getElementById('fpPrivacyPhotoScope206-peers').click());
+  await a.waitForFunction(()=>document.getElementById('fpPrivacyStatus155')?.textContent==='Сохранено');
+  assert.equal(db.prepare("SELECT photo_scope FROM profile_cards206 WHERE account=(SELECT id FROM accounts200 WHERE login='anna206')").get().photo_scope,'peers');
+  await a.evaluate(()=>document.querySelector('.fp-settings131-back')?.click());
+  await a.waitForSelector('[data-open="profile"]');
+  await a.click('[data-open="profile"]');
+  await a.waitForSelector('#profileBio206');
   await snap(a,'profile206-owner');
   await a.click('.p-quick206 [aria-label="Поделиться"]');
   await a.waitForSelector('.p-qr206 img');await snap(a,'profile206-qr');await a.click('.p-x206');

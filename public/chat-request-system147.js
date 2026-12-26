@@ -50,9 +50,9 @@
     const date = dateOf(value); if (!date) return '';
     return date.toDateString() === new Date().toDateString() ? timeText(value) : `${String(date.getDate()).padStart(2,'0')}.${String(date.getMonth()+1).padStart(2,'0')}`;
   }
+  // Build 200.6: единая реализация инициалов — FPChatAvatars206.
   function initials(value) {
-    const p = String(value || '').trim().split(/\s+/).filter(Boolean);
-    return (p.length > 1 ? `${p[0][0] || ''}${p[1][0] || ''}` : (p[0] || 'FP').slice(0,2)).toUpperCase() || 'FP';
+    return window.FPChatAvatars206 ? window.FPChatAvatars206.initials(value) : String(value || 'FP').slice(0,2).toUpperCase();
   }
   function russianAttempts(count) {
     const n = Math.max(1, Number(count) || 1);
@@ -168,7 +168,11 @@
   const statusText = (status) => ({ accepted:'Запрос принят', rejected:'Запрос отклонён', blocked:'Пользователь заблокирован', expired:'Срок запроса истёк', pending:'Ожидает решения' }[status] || 'Ожидает решения');
   function head(profile) {
     const root = document.createElement('div'); root.className = 'fp-system145-request-head';
-    const avatar = document.createElement('div'); avatar.className = 'fp-system145-avatar'; avatar.textContent = initials(profile?.displayName || profile?.username);
+    const avatar = document.createElement('div'); avatar.className = 'fp-system145-avatar';
+    // Build 200.6: единый механизм аватарок — инициалы сразу, фото при доступе.
+    window.FPChatAvatars206
+      ? window.FPChatAvatars206.decorate(avatar, profile?.displayName || profile?.username, profile?.username)
+      : (avatar.textContent = initials(profile?.displayName || profile?.username));
     const copy = document.createElement('div'); copy.className = 'fp-system145-request-copy';
     const name = document.createElement('b'); name.textContent = profile?.displayName || 'Пользователь FPChat';
     const handle = document.createElement('span'); handle.textContent = profile?.username ? `@${profile.username}` : 'Пользователь FPChat';

@@ -92,13 +92,9 @@
     return /^[a-z0-9_]{4,32}$/.test(username || '');
   }
 
+  // Build 200.6: единая реализация инициалов — FPChatAvatars206.
   function initials(value) {
-    const clean = String(value || '').trim().replace(/\s+/g, ' ');
-    const parts = clean.split(' ').filter(Boolean);
-    const raw = parts.length > 1
-      ? `${parts[0][0] || ''}${parts[1][0] || ''}`
-      : (parts[0] || 'FP').slice(0, 2);
-    return raw.toUpperCase() || 'FP';
+    return window.FPChatAvatars206 ? window.FPChatAvatars206.initials(value) : String(value || 'FP').slice(0, 2).toUpperCase();
   }
 
   async function getRequestStatus(user) {
@@ -150,6 +146,9 @@
   function closeProfile() {
     if (!profileOverlay) return;
     document.removeEventListener('keydown', onProfileKey, true);
+    // Build 200.6: снять подписку живого обновления карточки единого кэша.
+    const sheet = profileOverlay.querySelector('.fp-profile144-sheet');
+    if (sheet && typeof sheet._fpUnwatch206 === 'function') sheet._fpUnwatch206();
     profileOverlay.remove();
     profileOverlay = null;
   }
@@ -434,7 +433,8 @@
 
     const avatar = document.createElement('div');
     avatar.className = 'fp-username-search143-avatar';
-    avatar.textContent = initials(user.displayName);
+    // Build 200.6: инициалы сразу, фотография — из единого кэша, если доступ разрешён.
+    window.FPChatAvatars206 ? window.FPChatAvatars206.decorate(avatar, user.displayName, user.username) : (avatar.textContent = initials(user.displayName));
 
     const copy = document.createElement('div');
     copy.className = 'fp-username-search143-copy';
