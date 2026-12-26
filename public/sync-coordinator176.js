@@ -8,7 +8,7 @@
   }
 
   function syncAfterResume() {
-    return startAppSessionSync();
+    return startAppSessionSync({resume:true});
   }
 
   window.FPSyncCoordinator176 = Object.freeze({

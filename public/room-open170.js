@@ -141,7 +141,7 @@
 
     try {
       diagnostic186?.step(trace186,'key-start');
-      key = await deriveKey(secret);
+      key = await getRoomKey(normalizedRoomId,secret);
       diagnostic186?.step(trace186,'key-ready');
       if (!isLatest(context)) {
         dispatch('stale-after-key', context);

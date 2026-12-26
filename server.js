@@ -783,6 +783,22 @@ app.get('/api/rooms/:publicId/messages', (req, res) => {
   return res.json({ ok: true, ...history, unreadCount: unread.unreadCount, firstUnreadMessageId: unread.firstUnreadMessageId, ...roomStatePayload(room) });
 });
 
+// Background delivery acknowledgements must not steal the active chat's
+// WebSocket when a restored conversation has another participant identity.
+// Same membership/session checks as history; idempotent existing delivery writer.
+app.post('/api/rooms/:publicId/received', (req,res)=>{
+  const room=q.findRoomByPublicId.get(req.params.publicId);
+  if(!room)return res.status(404).json({ok:false,error:'room not found'});
+  const {deviceId,messageIds}=req.body||{};
+  if(typeof deviceId!=='string'||!Array.isArray(messageIds)||messageIds.length>500)
+    return res.status(400).json({ok:false,error:'invalid receipt'});
+  const participant=q.findParticipant.get(room.id,deviceId);
+  if(!participant)return res.status(403).json({ok:false,code:'ACCESS_REVOKED'});
+  const ids=[...new Set(messageIds.map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  for(const id of ids)markMessageReceived(room,participant.id,id);
+  return res.json({ok:true});
+});
+
 app.get('/api/rooms/:publicId/view-state', (req, res) => {
   const room = q.findRoomByPublicId.get(req.params.publicId);
   if (!room) return res.status(404).json({ ok: false, error: 'room not found' });

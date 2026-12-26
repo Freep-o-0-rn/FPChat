@@ -80,7 +80,7 @@ assert(blocks.includes('for (const ws of sockets) sendWsJson(ws, payload);'),'bl
 assert(client.includes("const data = await apiJson(`/api/user-blocks/room-status?${params.toString()}`, { cache: 'no-store' });"),'client room-status refresh changed');
 // Build 200.6: блокировка ограничивает доступ к фотографии — клиентский кэш
 // аватарок очищается тем же событием; контракт расширения зафиксирован точно.
-assert(client.includes("if (payload?.type === 'user-block:changed' && payload.roomId) {\n        // Build 200.6: блокировка ограничивает доступ к фото — очищаем кэш аватарок.\n        try { window.FPChatAvatars206?.resync(); } catch {}\n        await refreshRoomStatus(payload.roomId, true);"),'client block WS refresh changed');
+assert(client.includes("if (payload?.type === 'user-block:changed' && payload.roomId) {\n        // Build 200.6: блокировка ограничивает доступ к фото — очищаем кэш аватарок.\n        try { if(!STORAGE.get(STORAGE.roomState(payload.roomId))?.mode206?.startsWith('private'))window.FPChatAvatars206?.invalidateRoom(payload.roomId,{hard:true}); } catch {}\n        await refreshRoomStatus(payload.roomId, true);"),'client block WS refresh changed');
 assert(client.includes("if (!status?.communicationBlocked) return;"),'client blocked composer interception changed');
 assert(client.includes('setInterval(() => {\n    const id = currentRoomId();\n    if (id && document.visibilityState === \'visible\') void refreshRoomStatus(id, true);\n  }, 10000);'),'client room-status fallback polling changed');
 

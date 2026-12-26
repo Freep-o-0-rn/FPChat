@@ -41,8 +41,9 @@ assert(flush.includes('if(!entry){entry={row:createChatRow174(c),signature:null}
 assert(flush.includes('if(entry.signature!==signature){updateChatRow174(entry.row,c);entry.signature=signature;}'),'existing row update path changed');
 assert(flush.includes('if(next!==entry.row)els.rows.insertBefore(entry.row,next||null);'),'existing row reorder no longer preserves the row object');
 
-assert(flush.includes("JSON.stringify([state.roomNames[c.roomId],c.lastMessage,c.lastSender,c.unread,formatChatListTime(c.lastActivity),state.roomMute[c.roomId],c.roomId===state.roomId,state.nick,draft?.text,Boolean(draft?.replyTo)])"),'preview/draft/unread render signature changed');
+assert(flush.includes("JSON.stringify([c.mode206,c.expires206,state.roomNames[c.roomId],c.lastMessage,c.lastSender,c.unread,formatChatListTime(c.lastActivity),state.roomMute[c.roomId],c.roomId===state.roomId,state.nick,draft?.text,Boolean(draft?.replyTo)])"),'preview/draft/unread render signature changed');
 assert(updateRow.includes('const draft=state.drafts[c.roomId];'),'draft rendering changed');
+assert(updateRow.includes("row.querySelector(':scope > .p-row206')")&&updateRow.includes('if(child!==avatar)child.remove()'),'avatar DOM must survive row updates');
 assert(updateRow.includes("c.unread>0?"),'unread badge rendering changed');
 assert(updateRow.includes("displayLastMessage=safeText(c.lastMessage||'')"),'last-message preview rendering changed');
 

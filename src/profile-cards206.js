@@ -129,7 +129,8 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
       for(const id of targets){
         const bucket=sockets.get(id);
         if(!bucket)continue;
-        const raw=JSON.stringify(photoAccess.relation(id,principal).searchable||id===principal?payload:{type:'profile:access201'});
+        const rel=photoAccess.relation(id,principal);
+        const raw=JSON.stringify(rel.searchable||id===principal?{...payload,photoVisible:!!photoAccess.photoFor(id,principal),bioVisible:!!card?.bio&&rel.searchable&&!rel.blocked&&(card.bioScope==='all'||card.bioScope==='peers'&&rel.peer)}:{type:'profile:access201'});
         for(const ws of bucket){try{if(ws.readyState===1)ws.send(raw);}catch{}}
       }
     }catch(error){console.error('Profile card broadcast failed',error?.code||error?.name||'error');}

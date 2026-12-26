@@ -18,6 +18,9 @@
   const MAX_MESSAGES_PER_ROOM = 10000;
 
   const rooms = new Map();
+  // A proof of successful decryption belongs to the existing canonical record.
+  // Weak ownership: no second message store, no persistent plaintext copy.
+  const decoded2011=new WeakMap();
   let sequence = 0;
   let compatibilityClears = 0;
 
@@ -165,7 +168,7 @@
       if (!collision.clientMessageId && record.clientMessageId) collision.clientMessageId = record.clientMessageId;
       collision.status = strongerStatus(collision.status, record.status);
       if (!collision.deleted && !collision.contentClock) {
-        if (!collision.text && record.text) collision.text = record.text;
+        if (!collision.text && record.text) {decoded2011.delete(collision);collision.text = record.text;}
         if (!collision.preview && record.preview) collision.preview = record.preview;
         if (!collision.raw && record.raw) collision.raw = record.raw;
       }
@@ -336,6 +339,7 @@
       const nextKind = String(options.kind || message.type || record.kind || 'text');
       const nextRaw = { ...(record.raw || {}), ...message };
 
+      if(record.text!==nextText||record.raw?.iv!==nextRaw.iv||record.raw?.ciphertext!==nextRaw.ciphertext)decoded2011.delete(record);
       if (record.text !== nextText || record.preview !== nextPreview || record.author !== nextAuthor || record.kind !== nextKind) {
         record.text = nextText;
         record.preview = nextPreview;
@@ -397,6 +401,7 @@
       changed = true;
     }
     if ((canFill || isEnrichment) && value.text !== undefined && String(value.text ?? '') !== record.text) {
+      decoded2011.delete(record);
       record.text = String(value.text ?? '');
       changed = true;
     }
@@ -431,6 +436,7 @@
     if (!record) return null;
 
     const wasDeleted = record.deleted;
+    decoded2011.delete(record);
     record.deleted = true;
     record.deletedForAll = record.deletedForAll || scope === 'all';
     record.hiddenSelf = record.hiddenSelf || scope === 'self';
@@ -550,6 +556,20 @@
     return room ? recordByAny(room, idOrClient) : null;
   }
 
+  function rememberPlaintext(roomId,message,key,text){
+    if(!key||!message?.id||typeof message.iv!=='string'||typeof message.ciphertext!=='string'||text==='[cannot decrypt]')return;
+    const record=get(roomId,message.id);
+    if(!record||record.deleted||record.raw?.iv!==message.iv||record.raw?.ciphertext!==message.ciphertext||record.text!==text)return;
+    decoded2011.set(record,{key,iv:message.iv,ciphertext:message.ciphertext});
+  }
+  function cachedPlaintext(roomId,message,key){
+    if(!key||!message?.id)return null;
+    const record=get(roomId,message.id),proof=record&&decoded2011.get(record);
+    return record&&!record.deleted&&proof?.key===key&&proof.iv===message.iv&&proof.ciphertext===message.ciphertext&&
+      record.raw?.iv===message.iv&&record.raw?.ciphertext===message.ciphertext?record.text:null;
+  }
+  function releaseRoom(roomId){return rooms.delete(normalizeRoomId(roomId));}
+
   function roomSnapshot(roomId) {
     const room = roomFor(roomId, false);
     if (!room) return { messages: 0, deleted: 0, optimistic: 0, replySources: 0, version: 0 };
@@ -647,7 +667,7 @@
     markDeleted,
     updateStatus,
     promote,
-    get,
+    get, cachedPlaintext, rememberPlaintext, releaseRoom,
     pending: (roomId) => [...(roomFor(roomId, false)?.messages.values() || [])]
       .filter(record => !record.id && record.clientMessageId && !record.deleted),
     resolveReply,

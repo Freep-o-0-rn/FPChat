@@ -160,14 +160,17 @@ run(async({newClient,origin,errors,temp})=>{
    // 7. Взаимоисключающие переключатели: быстрый SERIES переключений даёт
    //    согласованное финальное состояние; отключить все невозможно.
    await b.evaluate(()=>window.FPUsernameSearch143.closeProfile());
-   let saves=0;
+   let saves=0,confirmed=0;
+   const countSaved=async r=>{try{const body=JSON.parse(r.request().postData()||'{}');if(body.save===true&&r.url().includes('card-settings')&&r.ok()){await r.finished();confirmed++;}}catch{}};
+   a.on('response',countSaved);
    const countSave=r=>{try{const body=JSON.parse(r.postData()||'{}');if(body.save===true&&r.url().includes('card-settings'))saves++;}catch{}};
    a.on('request',countSave);
    for(const value of ['all','peers','none','all'])await clickRadio(a)(value);
    const deadline=Date.now()+16000;
-   while(saves<4&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
-   a.off('request',countSave);
-   assert.equal(saves,4);
+   while(confirmed<4&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
+   a.off('request',countSave);a.off('response',countSaved);
+   assert.equal(saves,4);assert.equal(confirmed,4);
+   await a.waitForFunction(()=>document.getElementById('fpPrivacyPhotoScope206-all')?.checked);
    assert.deepEqual(await radio(a),['all']);
    assert.equal(scopeInDb('anna_av'),'all');
    console.log('PASS toggles stay mutually exclusive under rapid switching');

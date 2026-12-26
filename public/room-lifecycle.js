@@ -17,9 +17,11 @@
   function noteRoomState(roomId, status, closedAt = null) {
     if (!roomId || !status) return;
     const next = { status: normalizeRoomStatus(status), closedAt: closedAt || null };
+    const previous=roomLifecycle.get(String(roomId));
     roomLifecycle.set(String(roomId), next);
+    if(next.status==='closed'&&previous?.status!=='closed')window.FPChatAvatars206?.forgetRoom(roomId);
     const chat = state.chats.find((item) => item.roomId === roomId);
-    if (chat) {
+    if (chat&&(chat.closed!==(next.status==='closed')||chat.closedAt!==next.closedAt)) {
       chat.closed = next.status === 'closed';
       chat.closedAt = next.closedAt;
       saveChats();

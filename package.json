@@ -173,7 +173,7 @@
     "test:195": "npm run test:195:core && npm run test:195:browser",
     "test:200": "node scripts/regression200-transfer-choice.cjs && node scripts/regression200-accounts-server.cjs && node scripts/regression200-accounts-browser.cjs && node scripts/regression200-legacy-rooms.cjs && node scripts/regression200-transfer-nine.cjs && node scripts/regression200-hybrid206.cjs && node scripts/regression200-profile206.cjs && node scripts/regression2006-avatar.cjs",
     "test:2006:avatar": "node scripts/regression2006-avatar.cjs",
-    "test:201": "node scripts/regression201-contacts-avatars.cjs"
+    "test:201": "node scripts/regression201-contacts-avatars.cjs && node scripts/regression2011-cache-connection.cjs"
   },
   "license": "MIT",
   "dependencies": {

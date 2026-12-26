@@ -254,15 +254,16 @@ function publicSheet({sheet,avatar,handle,user,info}){
     }else if(avatar.querySelector('img')){
       paint(avatar,user.displayName);
     }
-    if(card?.bio)info.replaceChildren(el('small','','О себе'),el('div','p-bio206',card.bio));
+    if(card?.bio){info.hidden=false;info.replaceChildren(el('small','','О себе'),el('div','p-bio206',card.bio));}
     else if(!user.isSelf)info.hidden=true;
   };
   const username=String(user.username||'').trim().toLowerCase();
   const unwatch=window.FPChatAvatars206.watch((changed,entry)=>{
-    if(sheet.isConnected&&!changed){applyCard(null);void window.FPChatAvatars206.getCard(username).then(applyCard);}
-    else if(sheet.isConnected&&changed===username)void window.FPChatAvatars206.getCard(username).then(applyCard);
-  });
+    if(sheet.isConnected&&!changed)applyCard(null);
+    else if(sheet.isConnected&&changed===username)applyCard(entry);
+  },username);
   sheet._fpUnwatch206=()=>{unwatch();sheet._fpUnwatch206=null;};
+  applyCard(window.FPChatAvatars206.peek(username));
   void window.FPChatAvatars206.getCard(username).then(applyCard);
 }
 async function openUsername(username){
@@ -380,7 +381,7 @@ function room({room:id,info,title,policy,close,signal}){
   });
 }
 function row(node,chat,label,privateRoom){
-  const avatar=el('button','p-row206');avatar.type='button';
+  const avatar=node.querySelector(':scope > .p-row206')||el('button','p-row206');avatar.type='button';
   avatar.setAttribute('aria-label','Профиль собеседника');
   window.FPChatAvatars206.mountRoom(avatar,chat.roomId,label||'',privateRoom);
   avatar.onclick=async e=>{
@@ -389,7 +390,7 @@ function row(node,chat,label,privateRoom){
     if(state.roomId!==chat.roomId||!document.getElementById('roomInfo191'))await openChat(chat.roomId);
     if(state.roomId===chat.roomId)void openRoom(chat.roomId);
   };
-  node.prepend(avatar);
+  if(avatar.parentNode!==node)node.prepend(avatar);
 }
 function header(node,id){
   const face=el('button','p-header206');face.type='button';face.setAttribute('aria-label','Профиль собеседника');

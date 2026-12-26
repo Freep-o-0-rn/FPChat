@@ -21,7 +21,7 @@ const baseline = Object.freeze({
   'public/gesture-manager135.js': 'b8e4c028',
   'public/layer-manager173.js': '4924241b',
   'public/network171.js': '0ec10078',
-  'public/message-store172.js': '19496bd3',
+  'public/message-store172.js': 'fafcbc55', // 201.1: exact-ciphertext/key proof for cached plaintext, room cleanup
   'public/connection170.js': '6dd51ca3',
   'public/dom-lifecycle173.js': '82120fa6',
   'public/room-context170.js': 'dc664849',

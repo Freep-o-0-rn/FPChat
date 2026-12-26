@@ -332,7 +332,9 @@
     localStorage.setItem(FAVORITES,JSON.stringify(favorites));
     localStorage.setItem(CONTACTS,JSON.stringify(contacts));
     if(typeof state!=='undefined'){
+      const previousRooms=state.chats.map(c=>c.roomId);
       state.nick=data.nick;state.roomNames=json(NAMES,{});state.roomMute=json(MUTE,{});state.chats=json(LIST,[]);
+      for(const roomId of previousRooms)if(!read(ROOM+roomId)){window.FPChatAvatars206?.forgetRoom(roomId);window.FPMessageStore172?.releaseRoom(roomId);if(typeof roomKeyCache!=='undefined')roomKeyCache.delete(roomId);}
       renderChats();
       if(state.ws?.catalog206)window.sendClientState?.();
     }
@@ -409,7 +411,9 @@
     try{await sync();}
     catch(e){
       if(['SESSION_REQUIRED','LOCKED','DECRYPT'].includes(e.message)){location.replace('/account?mode=locked');return false;}
-      if(!navigator.onLine||['TimeoutError','TypeError'].includes(e.name))return true;
+      // A transient API failure is not a logged-out account. Keep the last
+      // local vault and retry on the existing resume/update path.
+      if(!navigator.onLine||['TimeoutError','TypeError'].includes(e.name)||['NETWORK','RATE_LIMIT','SYNC_CONFLICT'].includes(e.message))return true;
       location.replace('/account');return false;
     }
     return true;

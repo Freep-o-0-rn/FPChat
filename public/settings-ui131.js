@@ -3,7 +3,7 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '201';
+  const BUILD = '201.1';
   let attempts = 0;
 
   const boot = () => {
@@ -199,6 +199,7 @@
       const photoRadios = [...root.querySelectorAll('input[name="fpPrivacyPhotoScope206"]')];
       let confirmedPhotoScope = null;
       let photoSaveChain = Promise.resolve();
+      let photoSaveRevision=0;
       const setPhotoRadios = scope => { for (const radio of photoRadios) radio.checked = radio.value === scope; };
       const localPhoto = () => {
         try {
@@ -214,6 +215,7 @@
           setStatus('Сначала добавьте фотографию в профиле.', 'error');
           return;
         }
+        const ticket=++photoSaveRevision;
         setStatus('Сохраняем…');
         // Последовательная очередь: быстрые переключения не теряются и не
         // противоречат друг другу; подтверждённое значение откатывается при ошибке.
@@ -237,12 +239,15 @@
               result = await publish((await window.FPAccount200.api('card-settings')).card);
             }
             confirmedPhotoScope = result.card.photoScope;
+            // Do not briefly restore a prior setting over the user's newer click.
+            if(ticket!==photoSaveRevision)return;
             setPhotoRadios(confirmedPhotoScope);
             setStatus('Сохранено', 'success');
             statusTimer = setTimeout(() => {
               if (status.isConnected && status.textContent === 'Сохранено') setStatus('');
             }, 1200);
           } catch {
+            if(ticket!==photoSaveRevision)return;
             setPhotoRadios(confirmedPhotoScope);
             setStatus('Не удалось сохранить настройку.', 'error');
           }

@@ -156,10 +156,11 @@
       await FPWork174.each(messages,async message=>{
         const record=window.FPMessageStore172?.get(view.roomId,message.id);
         if(record?.deleted)return;
-        const text=await decryptText(message.iv,message.ciphertext,view.key).catch(()=>'[cannot decrypt]');
+        const text=await decryptMessage2011(view.roomId,message,view.key).catch(()=>'[cannot decrypt]');
         if(!current())return;
         if(window.FPMessageStore172?.get(view.roomId,message.id)?.deleted)return;
         const node=appendMessage(scratch,{...message,status:getEffectiveMessageStatus(view.roomId,message)},text,message.sender_device_id===deviceId,false);
+        if(node)window.FPMessageStore172?.rememberPlaintext(view.roomId,message,view.key,text);
         if(node)node.dataset.fpStoreVersion174=String(window.FPMessageStore172?.get(view.roomId,message.id)?.version||0);
       },{current});
       if(!current())throw new DOMException('Stale history window','AbortError');

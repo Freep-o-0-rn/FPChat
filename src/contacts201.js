@@ -54,7 +54,9 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
   function contactChanged(me,subject){
     changed(me);
     const account=sql('SELECT id FROM accounts200 WHERE principal=?').get(person(subject));
-    if(account)notify(ownerDevices(account.id),{type:'profile:access201'});
+    if(account){const p=profile.get(me.principal);
+      notify(ownerDevices(account.id),p?.visible&&p.username?{type:'profile:access201',username:p.username,photoVisible:!!access().photoFor(person(subject),me.principal)}:{type:'profile:access201'});
+    }
   }
   function add(me,subject){
     const id=person(subject),p=profile.get(id);
@@ -115,7 +117,7 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
         check(typeof b.alias==='string'&&Array.from(b.alias.trim()).length<=48,'CONTACT_NAME');
         sql('UPDATE contacts201 SET alias=? WHERE owner=? AND id=?').run(b.alias.trim(),me.account,r.id);
       }
-      contactChanged(me,r.subject);
+      if(op==='remove')contactChanged(me,r.subject);else changed(me);
     }else check(false,'CONTACT_ACTION');
     return {contacts:list(me)};
   });
@@ -145,7 +147,7 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
     const empty=b.iv===''&&b.ciphertext==='';
     check(empty||typeof b.iv==='string'&&/^[A-Za-z0-9+/]{16}$/.test(b.iv)&&typeof b.ciphertext==='string'&&b.ciphertext.length<=125000&&/^[A-Za-z0-9+/]+={0,2}$/.test(b.ciphertext),'ROOM_AVATAR');
     sql('UPDATE rooms SET avatar201_iv=?,avatar201_ciphertext=?,avatar201_revision=avatar201_revision+1 WHERE id=?').run(b.iv,b.ciphertext,d.room.id);
-    notify(d.members.filter(m=>!m.access_revoked).map(m=>m.device_id),{type:'room:avatar201',roomId:d.room.public_id});
+    notify(d.members.filter(m=>!m.access_revoked).map(m=>m.device_id),{type:'room:avatar201',roomId:d.room.public_id,hasPhoto:!empty,revision:b.revision+1});
     return {revision:b.revision+1};
   });
 }

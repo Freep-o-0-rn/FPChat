@@ -369,7 +369,7 @@
     const wrapped = async function handleStableWsPayloadWithBlocks165(payload, dev) {
       if (payload?.type === 'user-block:changed' && payload.roomId) {
         // Build 200.6: блокировка ограничивает доступ к фото — очищаем кэш аватарок.
-        try { window.FPChatAvatars206?.resync(); } catch {}
+        try { if(!STORAGE.get(STORAGE.roomState(payload.roomId))?.mode206?.startsWith('private'))window.FPChatAvatars206?.invalidateRoom(payload.roomId,{hard:true}); } catch {}
         await refreshRoomStatus(payload.roomId, true);
         return;
       }
