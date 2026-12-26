@@ -40,9 +40,7 @@ run(async({newClient,origin,errors,temp})=>{
   const register=async(p,name,login)=>{
     await p.waitForLoadState('networkidle');
     await p.goto(origin+'/account?mode=register');
-    // Новый гость сразу получает форму; гость с данными — экран переноса.
-    const transfer=p.getByRole('button',{name:'Перенести данные',exact:true});
-    if(await transfer.count())await transfer.first().click();
+    // The shared wizard handles both new guests and guests with data.
     await wizard.fill(p,name,login,'demo456','Какая была первая игра?','отдельная тестовая фраза');
     await p.click('button[type=submit]');await p.waitForURL(origin+'/',{timeout:30000});await ready(p);
   };

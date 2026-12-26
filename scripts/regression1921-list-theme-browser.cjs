@@ -21,7 +21,7 @@ run(async({newClient,errors})=>{
  const rgb=(s)=>s.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number);
  const luminance=s=>rgb(s).map(n=>{const c=n/255;return c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4)}).reduce((v,n,i)=>v+n*[.2126,.7152,.0722][i],0);
  const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
- for(const [theme,background,text] of [['light','rgb(255, 255, 255)','rgb(29, 39, 51)'],['dark','rgb(21, 32, 43)','rgb(231, 237, 244)']]){
+ for(const [theme,background,text] of [['light','rgb(248, 251, 255)','rgb(35, 51, 74)'],['dark','rgb(30, 45, 67)','rgb(231, 238, 249)']]){
   await page.evaluate(theme=>document.documentElement.setAttribute('data-theme',theme),theme);
   const c=await d.evaluate(root=>{
    const style=n=>{const s=getComputedStyle(n);return {background:s.backgroundColor,color:s.color,scheme:s.colorScheme};};

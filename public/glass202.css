@@ -1,0 +1,306 @@
+/* FPChat 202 — presentation only. Existing components keep their own layout,
+   visibility, interaction, focus, scrolling and lifecycle contracts. */
+:root {
+  --g202-bg: #edf3fa;
+  --g202-base: #f6f9fd;
+  --g202-surface: #f8fbff;
+  --g202-field: #eaf1f8;
+  --g202-line: #c6d5e5;
+  --g202-edge: #cfdfef;
+  --g202-glint: rgba(255,255,255,.72);
+  --g202-text: #23334a;
+  --g202-muted: #51677f;
+  --g202-link: #215e9d;
+  --g202-primary: #246bb7;
+  --g202-active: #deebfa;
+  --g202-in: #f8fbff;
+  --g202-out: #d5e8fc;
+  --g202-out-edge: #b8d4ef;
+  --g202-chrome: linear-gradient(145deg,#fafcff,#e8f0fa);
+  --g202-scene: radial-gradient(ellipse at 85% 5%,#dbe8fa 0%,transparent 55%), linear-gradient(145deg,#eef3fa,#e6edf6);
+  --g202-shadow: 0 8px 24px rgba(37,68,104,.1);
+  --g202-bubble-shadow: 0 1px 3px rgba(31,58,88,.08);
+  --g202-glass: rgba(247,250,255,.90);
+  --g202-radius: 18px;
+  --g202-icon: clamp(19px,2.4vw,23px);
+  --g202-font: system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+:root:is([data-theme=dark],.dark) {
+  --g202-bg: #101a2b;
+  --g202-base: #162337;
+  --g202-surface: #1e2d43;
+  --g202-field: #18273b;
+  --g202-line: #3b506b;
+  --g202-edge: #344760;
+  --g202-glint: rgba(175,207,255,.10);
+  --g202-text: #e7eef9;
+  --g202-muted: #aebfd4;
+  --g202-link: #a4d3ff;
+  --g202-primary: #246bb7;
+  --g202-active: #29425f;
+  --g202-in: #24354b;
+  --g202-out: #285080;
+  --g202-out-edge: #476d9c;
+  --g202-chrome: linear-gradient(145deg,#223249,#18263a);
+  --g202-scene: radial-gradient(ellipse at 90% 0%,#253954 0%,transparent 56%), linear-gradient(145deg,#111b2c,#152438);
+  --g202-shadow: 0 8px 24px rgba(3,9,20,.24);
+  --g202-bubble-shadow: 0 1px 3px rgba(3,9,20,.16);
+  --g202-glass: rgba(29,43,64,.91);
+}
+body:has(#appRoot) {
+  --bg: var(--g202-bg);
+  --panel: var(--g202-base);
+  --text: var(--g202-text);
+  --muted: var(--g202-muted);
+  --accent-strong: var(--g202-link);
+  --accent-soft: var(--g202-active);
+  --composer-input-bg: var(--g202-field);
+  --p-ink: var(--g202-link);
+  --p-dim: var(--g202-muted);
+  --p-line: var(--g202-edge);
+  --p-field: var(--g202-field);
+  font-family: var(--g202-font);
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* Rail, list, and search: no changes to drawer or responsive geometry. */
+#appRoot #sidebar {
+  background: var(--g202-chrome);
+  box-shadow: inset -1px 0 var(--g202-edge);
+}
+#appRoot #sidebar .nav-btn { color: var(--g202-muted); border-radius: 14px; }
+#appRoot #sidebar .nav-btn:is(.active,:hover) { background: var(--g202-active); color: var(--g202-link); }
+#appRoot #sidebar :is(.sidebar-close,.p-icon206) { color: var(--g202-text); }
+#appRoot .chat-list, #appRoot .content {
+  background: var(--g202-base);
+  border-color: var(--g202-edge);
+}
+#appRoot .chat-list-top { border-color: var(--g202-edge); }
+#appRoot .chat-list-top input,
+#appRoot .contacts201-screen > input {
+  background: var(--g202-field);
+  color: var(--g202-text);
+  border-radius: 15px;
+  border-color: var(--g202-edge);
+  box-shadow: inset 0 1px 0 var(--g202-glint);
+}
+#appRoot #chatRows .chat-row {
+  border-bottom-color: var(--g202-edge);
+  border-radius: 12px;
+}
+#appRoot #chatRows .chat-row.active { background: var(--g202-active); }
+@media (hover:hover) {
+  #appRoot #chatRows .chat-row:hover { background: var(--g202-active); }
+}
+#appRoot #chatRows .chat-row .row-top strong { font-weight: 620; }
+#appRoot #chatRows :is(.last,.sys,.chat-time) { color: var(--g202-muted); }
+#appRoot #chatRows .unread .last { color: var(--g202-text); }
+#appRoot #accountFilters200 button[aria-pressed=true] { background: var(--g202-primary); color: white; }
+#appRoot #chatRows .chat-unread-badge, #fpTabUnread201 {
+  background: var(--g202-primary);
+  color: white;
+}
+
+/* Chat has an opaque paint surface: it must not expose another chat while
+   swiping back. Bubbles are tinted, not individually blurred. */
+#appRoot .content.chat-content { background: var(--g202-scene); }
+body #appRoot[data-pane] .chat-view .chat-header {
+  background: var(--g202-chrome);
+  border-bottom-color: var(--g202-edge);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(22,39,65,.05);
+}
+#messages > .bubble-wrap.msg > .bubble,
+body .message-context-copy > .bubble {
+  background: var(--g202-in);
+  color: var(--g202-text);
+  border-radius: 17px 17px 17px 6px;
+  box-shadow: inset 0 0 0 1px var(--g202-edge), var(--g202-bubble-shadow);
+}
+#messages > .bubble-wrap.msg.mine > .bubble,
+body .message-context-copy.mine > .bubble {
+  background: var(--g202-out);
+  border-radius: 17px 17px 6px 17px;
+  box-shadow: inset 0 0 0 1px var(--g202-out-edge), var(--g202-bubble-shadow);
+}
+/* Preserve every author, including in private and legacy rooms. */
+#messages > .bubble-wrap.msg > .bubble > div:first-child > b:only-child,
+body .message-context-copy > .bubble > div:first-child > b:only-child {
+  font-size: .79em;
+  font-weight: 600;
+  color: var(--g202-link);
+}
+#messages > .bubble-wrap.msg > .bubble > .message-text {
+  line-height: 1.42;
+}
+#messages > .bubble-wrap.msg > .bubble > .meta,
+body .message-context-copy > .bubble > .meta {
+  font-size: 11px;
+  color: var(--g202-muted);
+}
+#messages .reply-block {
+  background: rgba(110,150,196,.12);
+  border-radius: 10px;
+}
+#messages .reply-block-author { color: var(--g202-link); }
+#messages .date-sep {
+  background: var(--g202-surface);
+  color: var(--g202-muted);
+  box-shadow: inset 0 0 0 1px var(--g202-edge);
+}
+#messages .media-tile { border-radius: 10px; }
+
+/* Controls keep existing dimensions/hit areas, including on compact screens. */
+#appRoot .btn-icon {
+  border-color: transparent;
+  background: transparent;
+  color: var(--g202-text);
+  border-radius: 13px;
+}
+#appRoot .btn-icon:hover { background: var(--g202-active); }
+#appRoot .btn-primary,
+#appRoot .composer-send:not(:disabled) {
+  background: var(--g202-primary);
+  border-color: var(--g202-primary);
+  color: white;
+}
+#appRoot .btn-secondary { color: var(--g202-link); border-color: var(--g202-line); }
+#appRoot .composer-input-wrap {
+  background: var(--g202-surface);
+  box-shadow: inset 0 0 0 1px var(--g202-edge), var(--g202-bubble-shadow);
+  border-radius: 23px;
+}
+#appRoot .composer #msgInput { background: transparent; color: var(--g202-text); }
+#appRoot .composer #msgInput::placeholder { color: var(--g202-muted); }
+#appRoot .composer-attach { background: var(--g202-surface); border-color: var(--g202-edge); color: var(--g202-muted); }
+#appRoot .composer-emoji { color: var(--g202-muted); }
+#appRoot .composer :is(.composer-attach,.composer-emoji) svg,
+#appRoot #sidebar .p-icon206 { width: var(--g202-icon); height: var(--g202-icon); }
+#appRoot .reply-composer-bar { background: var(--g202-surface); border-color: var(--g202-edge); }
+#appRoot #fpBottomNav201 {
+  background: var(--g202-surface);
+  border-color: var(--g202-edge);
+  box-shadow: 0 -3px 16px rgba(18,33,54,.08);
+}
+#appRoot #fpBottomNav201 button[aria-current=page] { color: var(--g202-link); background: var(--g202-active); }
+#appRoot #fpBottomNav201 svg { width: var(--g202-icon); height: var(--g202-icon); }
+
+/* Shared surface treatment for existing settings, profiles and overlays. */
+#appRoot :is(.panel,.empty-state-card),
+body .fp-settings131 :is(.fp-settings131-card,.fp-settings131-group,.notification-settings),
+body .contacts201-list,
+body .fp-profile144-sheet,
+body .profile-dialog206,
+body .fp-room-media191 .fp-media191-head,
+body .fp-room-media191 .fp-media191-tabs {
+  background: var(--g202-surface);
+  color: var(--g202-text);
+  border-color: var(--g202-edge);
+  box-shadow: inset 0 0 0 1px var(--g202-edge);
+}
+body .fp-settings131 :is(.fp-settings131-card,.fp-settings131-group,.notification-settings) {
+  --p-round: var(--g202-radius);
+}
+body .contacts201-list { border-radius: var(--g202-radius); }
+body .contacts201-row { border-color: var(--g202-edge); }
+body .contacts201-row:last-child { border-bottom-color: transparent; }
+body .p-quick206 .p-btn206 { background: var(--g202-field); color: var(--g202-link); }
+body .p-quick206 .p-btn206:is(:hover,[aria-pressed=true]) { background: var(--g202-active); }
+body .fp-privacy155-switch input:checked + .fp-privacy155-track { background: var(--g202-primary); }
+
+body:has(#appRoot) :is(.context-menu,.message-reply-menu,.message-context-menu,.media-preview-sheet,
+  .destructive-modal,.fp-reaction-details188-sheet,.fp-reaction-picker188,
+  .fp-reaction-quick188,.fp-migrate-dialog195,.fp-toast,.back-exit-toast,.p-toast206,
+  .fp-checklist-dialog189,.fp-checklist-dock189,.fp-loc-dialog194:not(.fp-loc-fullscreen194),
+  .fp-system145-event,.fp-system145-sheet) {
+  background: var(--g202-surface);
+  color: var(--g202-text);
+  border-color: var(--g202-edge);
+  box-shadow: inset 0 0 0 1px var(--g202-edge), var(--g202-shadow);
+}
+body:has(#appRoot) :is(.context-menu,.message-reply-menu,.message-context-menu,.destructive-modal,.fp-reaction-picker188) {
+  border-radius: var(--g202-radius);
+}
+body .context-item:hover, body .message-context-action:hover { background: var(--g202-active); }
+body .context-item.danger { color: var(--danger); }
+body:has(#appRoot) .fp-room-media191 {
+  background: var(--g202-bg);
+  color: var(--g202-text);
+}
+body .fp-room-media191 .fp-media191-tile { border-radius: 5px; }
+body .media-viewer-overlay :is(.media-viewer-close,.media-viewer-nav) {
+  background: rgba(29,43,64,.91);
+  color: #fff;
+  border-color: rgba(255,255,255,.18);
+}
+
+/* Use physical blur only on small, already-positioned surfaces; never on the
+   message list, rail, app root, or media viewer, which own gestures/layers. */
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  #appRoot #fpBottomNav201,
+  body:has(#appRoot) :is(.context-menu,.message-context-menu,.message-reply-menu,.fp-reaction-quick188) {
+    background: var(--g202-glass);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #appRoot #fpBottomNav201,
+  body:has(#appRoot) :is(.context-menu,.message-context-menu,.message-reply-menu,.fp-reaction-quick188) {
+    background: var(--g202-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Standalone account/registration uses its existing .dark theme owner. */
+body.fp-account-glass202 {
+  --bg: var(--g202-bg);
+  --card: var(--g202-surface);
+  --field: var(--g202-field);
+  --text: var(--g202-text);
+  --muted: var(--g202-muted);
+  --line: var(--g202-edge);
+  --accent: var(--g202-link);
+  --soft: var(--g202-active);
+  background: var(--g202-scene);
+  color: var(--text);
+  font-family: var(--g202-font);
+}
+body.fp-account-glass202 section {
+  background: var(--g202-chrome);
+  box-shadow: inset 0 0 0 1px var(--g202-edge), var(--g202-shadow);
+  border-radius: 24px;
+}
+body.fp-account-glass202 button.primary,
+body.fp-account-glass202 .transfer-choices206 input[role=switch]:checked {
+  background: var(--g202-primary);
+}
+body.fp-account-glass202 .registration-bar206 .complete { background: var(--g202-primary); }
+
+/* Existing standalone migration/backup pages choose system color scheme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]):not(.dark):has(body.fp-migration-page195) {
+    --g202-chrome: linear-gradient(145deg,#223249,#18263a);
+    --g202-scene: linear-gradient(145deg,#111b2c,#152438);
+    --g202-edge: #344760;
+    --g202-text: #e7eef9;
+  }
+}
+body.fp-migration-page195 { background: var(--g202-scene); color: var(--g202-text); }
+body.fp-migration-page195 .fp-migration-card195 {
+  background: var(--g202-chrome);
+  border-color: var(--g202-edge);
+  box-shadow: var(--g202-shadow);
+  border-radius: 24px;
+}
+
+@media (max-width:480px) {
+  #messages > .bubble-wrap.msg[data-message-type=text] {
+    margin-block: 5px;
+  }
+  #messages > .bubble-wrap.msg[data-message-type=text] > .bubble {
+    padding-block: 7px;
+  }
+}

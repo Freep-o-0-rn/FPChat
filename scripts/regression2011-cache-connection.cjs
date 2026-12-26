@@ -6,9 +6,8 @@ const Database=require('better-sqlite3');
 const path=require('node:path');
 const ready=p=>p.waitForFunction(()=>window.FPContacts201&&window.FPAccount200&&window.FPChatAvatars206&&!document.getElementById('bootHold152'));
 const api=(p,method,body)=>p.evaluate(({method,body})=>FPAccount200.api(method,body),{method,body});
-async function register(p,origin,name,login,transfer=false){
+async function register(p,origin,name,login){
   await p.goto(origin+'/account?mode=register');
-  if(transfer)await p.getByRole('button',{name:'Перенести данные',exact:true}).click();
   await wizard.fill(p,name,login,'demo456','Какая была первая игра?','отдельная тестовая фраза');
   await p.click('button[type=submit]');await p.waitForURL(origin+'/',{timeout:30000});await ready(p);
 }
@@ -36,7 +35,7 @@ run(async({newClient,origin,temp,errors})=>{
   const b=await newClient(p=>p.setViewportSize({width:390,height:844}));
   const c=await newClient(p=>p.setViewportSize({width:390,height:844}));
   const legacy=await makeRoom(c,b,undefined,true);
-  await register(b,origin,'Иван','ivan201one',true);
+  await register(b,origin,'Иван','ivan201one');
   await register(a,origin,'Александр','alex201one');
   const direct=await makeRoom(a,b,'direct');
   const priv=await makeRoom(a,b,'private-sync');

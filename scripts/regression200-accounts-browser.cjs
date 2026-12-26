@@ -81,7 +81,7 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.locator(main+' [data-open=profile]').click();
   await sender.locator('#fpNick131').waitFor();
   await b(sender,'Создать аккаунт');await fit(sender);
-  await b(sender,'Перенести данные');
+  // The wizard owns the transfer choice; do not click the disappearing button twice.
   await wizard.identity(sender,'Тестовый профиль');await wizard.login(sender,'private_test200');
   await wizard.password(sender,pw);await wizard.key(sender);
   const backup=await sender.locator('textarea').inputValue();
@@ -116,14 +116,18 @@ run(async({newClient,origin,errors,temp})=>{
   for(const page of [sender,peer,second])await page.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
   await sender.evaluate(async id=>{
     state.roomNames[id]='Семья 200';saveRoomNames();
-    FPAccount200.roomActions(id)[0][1]();FPAccount200.roomActions(id)[1][1]();
+    const favorite=FPAccount200.roomActions(id).find(([label])=>label==='Добавить в избранное');
+    if(!favorite)throw Error('Favorite action absent');
+    favorite[1]();
     await FPAccount200.sync();
   },room.room);
   await second.evaluate(()=>FPAccount200.sync().then(()=>true));
-  assert.deepEqual(await second.evaluate(id=>[state.roomNames[id],...['favorites','contacts'].map(k=>JSON.parse(localStorage.getItem('fpchat:'+k+'200')).includes(id))],room.room),['Семья 200',true,true]);
+  assert.deepEqual(await second.evaluate(id=>[state.roomNames[id],FPAccount200.json(FPAccount200.FAVORITES,[]).includes(id)],room.room),['Семья 200',true]);
   await second.evaluate(()=>{showChatsList();renderChats();});
-  await second.locator('#accountFilters200 [data-group=contacts]').click();
-  await second.locator('#accountFilters200 [data-group=contacts][aria-pressed=true]').waitFor();
+  await second.locator('#accountFilters200 [data-group=favorites]').click();
+  await second.locator('#accountFilters200 [data-group=favorites][aria-pressed=true]').waitFor();
+  await second.locator('#chatRows [data-room-id='+room.room+']').waitFor();
+  assert.equal(await second.locator('#chatRows [data-room-id='+room.room+']').count(),1);
   await second.locator('#accountFilters200 [data-group=all]').click();
   await open(second);
   const db=new Database(path.join(temp,'test.sqlite'),{readonly:true});
@@ -132,7 +136,25 @@ run(async({newClient,origin,errors,temp})=>{
   const a=db.prepare('SELECT * FROM accounts200').get();
   for(const value of [pw,backup,'Семья 200','До регистрации'])assert(!JSON.stringify(a).includes(value));
   db.close();
-  console.log('PASS password, independent recovery key, simultaneous guest and account chats, encrypted sync');
+  console.log('PASS password, independent recovery key, simultaneous guest and account chats, encrypted sync and favorites');
+  // Build 201 replaced room-contact flags with the account phone book.
+  // Keep the guest peer above and test a real registered contact independently.
+  const contact=await client(390);
+  await contact.goto(origin+'/account?mode=register');
+  await wizard.fill(contact,'Контакт 200','contact_test200',pw,'Контрольный вопрос','контрольный ответ');
+  await b(contact,'Создать аккаунт');await contact.waitForURL(origin+'/');await ready(contact);
+  const phonebook=await sender.evaluate(()=>FPAccount200.api('contacts201',{action:'add',username:'contact_test200'}));
+  assert.equal(phonebook.contacts.length,1);
+  const contactId=phonebook.contacts[0].id;
+  const renamed=await sender.evaluate(id=>FPAccount200.api('contacts201',{action:'rename',id,alias:'Друг 200'}),contactId);
+  assert.equal(renamed.contacts[0].alias,'Друг 200');
+  await second.evaluate(()=>setView('contacts'));
+  await second.locator('.contacts201-row').filter({hasText:'Друг 200'}).waitFor();
+  await sender.evaluate(id=>FPAccount200.api('contacts201',{action:'remove',id}),contactId);
+  await second.waitForFunction(()=>!document.querySelector('.contacts201-row'));
+  assert.equal((await second.evaluate(()=>FPAccount200.api('contacts201',{action:'list'}))).contacts.length,0);
+  await contact.close();
+  console.log('PASS 201 account phone book: add, rename, sync to second device and remove');
   await settings(sender);
   await sender.locator(main+' [data-open=profile]').click();
   await sender.locator('#fpUsername140[readonly]').waitFor();await fit(sender);

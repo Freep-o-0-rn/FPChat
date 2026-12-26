@@ -37,7 +37,7 @@ const server=http.createServer(async(req,res)=>{
     }};`);
   }
   if(url==='/account-assets/webauthn.js'||url==='/icons/icon-192x192.png'||url==='/'){res.end('');return;}
-  const name=url.slice(1);if(!['account200.js','account200.css','account-core200.js','domain-migration-contract195.js','profile-lock195.js'].includes(name)){res.writeHead(404);return res.end();}
+  const name=url.slice(1);if(!['account200.js','account200.css','glass202.css','account-core200.js','domain-migration-contract195.js','profile-lock195.js'].includes(name)){res.writeHead(404);return res.end();}
   res.setHeader('content-type',name.endsWith('.css')?'text/css':'application/javascript');res.end(fs.readFileSync(path.join(root,name)));
 });
 (async()=>{

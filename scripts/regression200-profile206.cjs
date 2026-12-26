@@ -32,7 +32,7 @@ run(async({newClient,origin,errors,temp})=>{
  const register=async(p,name,login)=>{
    await p.waitForLoadState('networkidle');
    await p.goto(origin+'/account?mode=register');
-   await click(p,'Перенести данные');
+   // The shared wizard handles the transfer choice and waits for its result.
    await wizard.fill(p,name,login,'demo456','Какая была первая игра?','отдельная тестовая фраза');
    await click(p,'Создать аккаунт');await p.waitForURL(origin+'/');await ready(p);
  };
