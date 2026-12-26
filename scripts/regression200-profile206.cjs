@@ -183,7 +183,7 @@ run(async({newClient,origin,errors,temp})=>{
   await snap(b,'profile206-sheet');
   await b.click(sheet+' .p-face206');await b.waitForSelector('.p-large206');await b.click('.p-x206');
   await b.click(sheet+' [aria-label="Добавить в контакты"]');
-  assert(await b.evaluate(r=>FPAccount200.json(FPAccount200.CONTACTS,[]).includes(r),rid));
+  await b.waitForFunction(async()=> (await FPAccount200.api('contacts201')).contacts.some(c=>c.username==='anna206'));
   await b.click(sheet+' [aria-label="Звук"]');
   assert(await b.evaluate(r=>state.roomMute[r],rid));
   await b.click(sheet+' [aria-label="Медиа"]');
@@ -201,7 +201,7 @@ run(async({newClient,origin,errors,temp})=>{
   const searchAllowed=allowUsernameSearch=>a.evaluate(async allowUsernameSearch=>(await fetch('/api/profile/privacy',{
     method:'PATCH',headers:{'content-type':'application/json'},
     body:JSON.stringify({deviceId:getOrCreateDeviceId(),allowUsernameSearch})})).ok,allowUsernameSearch);
-  assert(await searchAllowed(false));assert.deepEqual(await fields(b),['',false]);
+  assert(await searchAllowed(false));assert.deepEqual(await fields(b),['',true]); // existing peer keeps photo permission; public search and bio stay hidden
   assert.equal(await b.evaluate(args=>FPReactionDetails188.openParticipantProfile(args),reaction),false);
   await b.click('#roomInfo191');await b.waitForSelector('.fp-media191-tabs');
   assert.equal(await b.locator(sheet).count(),0);

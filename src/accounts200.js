@@ -17,6 +17,7 @@ const lifetime=90*86400000;
 const encrypted=(text,max=750000)=>typeof text==='string'&&text.length<=max&&/^[a-zA-Z0-9_-]{16}\.[a-zA-Z0-9_-]{24,}$/.test(text);
 function installAccounts({app,db,origin,sockets,userBlocks=null}){
   require('./username-server').ensureUsernameProfileSchema(db);
+  require('./username-server').ensureUserPrivacySchema(db);
   const sql=s=>db.prepare(s);
   db.exec(`
     CREATE TABLE IF NOT EXISTS accounts200(
@@ -234,8 +235,9 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     if(!row||!row.proof)return false;
     return row.room?same(row.proof,proof):!!cookie(req,'guest')&&same(row.proof,hash(cookie(req,'guest')));
   }
-  require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,
-    ownerDevices:accountId=>{const row=byId.get(accountId);return row?[row.principal,...linked(accountId)]:[];}});
+  const ownerDevices=accountId=>{const row=byId.get(accountId);return row?[row.principal,...linked(accountId)]:[];};
+  require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
+  require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
     const row=legacy.get(id);
@@ -311,6 +313,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     const id=b.principal,login=loginOf(b.login),name=nameOf(b.name);
     check(isId(id)&&name&&isToken(b.recovery)&&encrypted(b.wrapped,250)&&encrypted(b.vault));
     check(validatePublicUsername(login).ok,'USERNAME_INVALID');
+    check(b.publishedPhoto===undefined||typeof b.publishedPhoto==='string'&&b.publishedPhoto.length<=90100&&(!b.publishedPhoto||/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(b.publishedPhoto)),'PHOTO_INVALID');
     check(registrationOwner(req,b),'GUEST_PROOF',403);
     if(b.challenge!==undefined){
       const c=b.challenge;
@@ -342,6 +345,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       }
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
+      if(b.publishedPhoto)sql("INSERT INTO profile_cards206(account,photo,photo_scope) VALUES(?,?,'peers')").run(aid,b.publishedPhoto);
       if(b.challenge)sql('INSERT INTO account_questions206 VALUES (?,?,?)').run(aid,b.challenge.question.trim(),b.challenge.salt);
       sql(`INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,login,login,name);

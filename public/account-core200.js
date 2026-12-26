@@ -466,7 +466,7 @@
   let selected='all';
   function filterChats(){
     const groups={all:null,direct:[],private:[],favorites:[],contacts:[]};
-    if(read(MARK)){groups.favorites=json(FAVORITES,[]);groups.contacts=json(CONTACTS,[]);}
+    if(read(MARK)){groups.favorites=json(FAVORITES,[]);}
     for(const chat of state.chats){
       const mode=chat.mode206;
       if(mode==='private'||mode==='private-sync')groups.private.push(chat.roomId);
@@ -494,7 +494,7 @@
   }
   function roomActions(room){
     if(!read(MARK))return [];
-    return [[FAVORITES,'избранное','избранного'],[CONTACTS,'контакты','контактов']].map(([key,add,remove])=>{
+    return [[FAVORITES,'избранное','избранного']].map(([key,add,remove])=>{
       const has=json(key,[]).includes(room);
       return [has?'Убрать из '+remove:'Добавить в '+add,()=>{
         const set=new Set(json(key,[]));if(has)set.delete(room);else set.add(room);

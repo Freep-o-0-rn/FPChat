@@ -335,6 +335,18 @@ function installUserBlocks165Server({ app, db, q: roomQ, socketsByDevice, sendWs
     const first = safeDeviceId(a);
     const second = safeDeviceId(b);
     if (!first || !second) return;
+    // Account-wide avatar access invalidation also covers contacts without a room.
+    // No blocked-user identity or local-only room ID is disclosed by this event.
+    const hasAccounts=db.prepare("SELECT 1 FROM sqlite_master WHERE name='accounts200'").get();
+    const targets=new Set([first,second]);
+    if(hasAccounts&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='account_guests200'").get()){
+      const identity=db.prepare('SELECT a.principal,a.id FROM accounts200 a WHERE a.principal=? UNION SELECT a.principal,a.id FROM account_guests200 g JOIN accounts200 a ON a.id=g.account WHERE g.principal=?');
+      for(const id of [first,second]){
+        const account=identity.get(id,id);if(!account)continue;targets.add(account.principal);
+        for(const row of db.prepare('SELECT principal FROM account_guests200 WHERE account=?').all(account.id))targets.add(row.principal);
+      }
+    }
+    for(const id of targets)for(const ws of socketsByDevice.get(id)||[])sendWsJson(ws,{type:'profile:access201'});
     for (const room of blocks.q.sharedRooms.all(first, second)) {
       const payload = { type: 'user-block:changed', roomId: room.public_id };
       for (const id of [first, second]) {

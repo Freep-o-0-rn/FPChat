@@ -1,6 +1,6 @@
 'use strict';
-// Public fields are an explicit, revocable publication. The account vault and
-// the contact list are never read by this service. Room imports grant no rights.
+// Public fields are revocable publications. The encrypted account vault is never read.
+// Audience checks use only verified identities, explicit contacts and open shared rooms.
 
 // Build 200.6: viewer-safe photo resolution shared with the block module.
 // The scope rules mirror the public `card` endpoint exactly: one stored value
@@ -32,40 +32,37 @@ function createPhotoAccess(db){
       searchVisible: has('user_privacy_settings')?db.prepare('SELECT allow_username_search AS visible FROM user_privacy_settings WHERE device_id=?'):null,
       card: has('profile_cards206')?db.prepare('SELECT photo,photo_scope AS photoScope FROM profile_cards206 WHERE account=?'):null,
       guestsOfAccount: has('account_guests200')?db.prepare('SELECT principal FROM account_guests200 WHERE account=?'):null,
-      blocked: has('chat_request_blocks')?db.prepare('SELECT 1 AS yes FROM chat_request_blocks WHERE blocker_device_id=? AND blocked_device_id=? LIMIT 1'):null,
+      blocked: has('chat_request_blocks')?db.prepare(`SELECT 1 FROM chat_request_blocks WHERE
+        (blocker_device_id IN (SELECT value FROM json_each(@owners)) AND blocked_device_id IN (SELECT value FROM json_each(@viewers))) OR
+        (blocked_device_id IN (SELECT value FROM json_each(@owners)) AND blocker_device_id IN (SELECT value FROM json_each(@viewers))) LIMIT 1`):null,
+      contacts: has('contacts201')?db.prepare('SELECT 1 FROM contacts201 WHERE owner=? AND subject IN (SELECT value FROM json_each(?)) LIMIT 1'):null,
       sharedOpenRoom
     };
     return statements;
   }
   const json=list=>JSON.stringify([...new Set(list.filter(Boolean))]);
-  // viewerDeviceId, subjectDeviceId -> published photo string (possibly '').
-  function photoFor(viewerDeviceId,subjectDeviceId){
-    const s=stmts();
-    const subject=String(subjectDeviceId||'').trim();
-    if(!subject||!s.card)return '';
-    const canonical=id=>{const v=s.canonical?.get(String(id||'').trim());return v||String(id||'').trim();};
-    const subjectId=canonical(subject);
-    const viewer=String(viewerDeviceId||'').trim();
-    const viewerId=viewer?canonical(viewer):'';
-    const card=s.card.get(s.accountOfPrincipal?.get(subjectId)?.id ?? '');
-    if(!card||!card.photo)return '';
-    if(viewerId===subjectId)return card.photo;
-    if(s.searchVisible&&Number(s.searchVisible.get(subjectId)?.visible??1)===0)return '';
-    if(s.blocked&&(s.blocked.get(subject,viewer)||s.blocked.get(viewer,subject)))return '';
-    if(card.photoScope==='all')return card.photo;
-    if(card.photoScope==='peers'){
-      // Mirror the public card endpoint: owner side and viewer side each also
-      // include the guest principals linked to their accounts.
-      const guestsOfAccount=aid=>aid&&s.guestsOfAccount?s.guestsOfAccount.all(aid).map(row=>row.principal):[];
-      const subjectAccount=s.accountOfPrincipal?.get(subjectId)?.id||'';
-      const viewerAccount=s.accountOfPrincipal?.get(viewerId)?.id||'';
-      const owners=json([subject,subjectId,...guestsOfAccount(subjectAccount)]);
-      const viewers=json([viewer,viewerId,...guestsOfAccount(viewerAccount)]);
-      return s.sharedOpenRoom&&s.sharedOpenRoom.get({owners,viewers,now:Date.now()})?card.photo:'';
-    }
-    return '';
+  function relation(viewerDeviceId,subjectDeviceId){
+    const s=stmts(),subject=String(subjectDeviceId||'').trim(),viewer=String(viewerDeviceId||'').trim();
+    const canonical=id=>s.canonical?.get(id)?.principal||id;
+    const subjectId=canonical(subject),viewerId=canonical(viewer);
+    const subjectAccount=s.accountOfPrincipal?.get(subjectId)?.id||'',viewerAccount=s.accountOfPrincipal?.get(viewerId)?.id||'';
+    const aliases=id=>id&&s.guestsOfAccount?s.guestsOfAccount.all(id).map(row=>row.principal):[];
+    const owners=json([subject,subjectId,...aliases(subjectAccount)]),viewers=json([viewer,viewerId,...aliases(viewerAccount)]);
+    const self=!!viewerId&&viewerId===subjectId,blocked=!self&&!!s.blocked?.get({owners,viewers});
+    const peer=self||(!blocked&&!!viewer&&!!s.sharedOpenRoom?.get({owners,viewers,now:Date.now()}));
+    const contact=!blocked&&!!viewer&&!!subjectAccount&&!!s.contacts?.get(subjectAccount,viewers);
+    const knownContact=!blocked&&!!viewerAccount&&!!s.contacts?.get(viewerAccount,owners);
+    const searchable=Number(s.searchVisible?.get(subjectId)?.visible??1)!==0;
+    return {subjectAccount,self,blocked,peer,contact,knownContact,searchable};
   }
-  return {photoFor};
+  function photoFor(viewer,subject,{roomKnown=false}={}){
+    const s=stmts(),r=relation(viewer,subject);
+    if(!r.subjectAccount||r.blocked||(!r.searchable&&!r.peer&&!r.knownContact&&!roomKnown))return '';
+    const card=s.card?.get(r.subjectAccount);
+    if(!card?.photo)return '';
+    return r.self||card.photoScope==='all'||(card.photoScope==='peers'&&(r.peer||roomKnown))||(card.photoScope==='contacts'&&r.contact)?card.photo:'';
+  }
+  return {photoFor,relation};
 }
 
 function installProfileCards({db,post,authorized,current,owns,check,sockets=null,userBlocks=null,ownerDevices=null}){
@@ -80,11 +77,22 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     VALUES(@account,@bio,@photo,@bioScope,@photoScope)
     ON CONFLICT(account) DO UPDATE SET bio=excluded.bio,photo=excluded.photo,
       bio_scope=excluded.bio_scope,photo_scope=excluded.photo_scope,revision=revision+1`);
-  const scopes=new Set(['none','peers','all']);
-  // Build 200.6: real-time invalidation of the public card. Only metadata is
-  // pushed (username, revision, hasPhoto, photoScope); the photo bytes stay
+  const scopes=new Set(['none','peers','all','contacts']);
+  const bioScopes=new Set(['none','peers','all']);
+  const photoAccess=createPhotoAccess(db);
+  const validPhoto=value=>typeof value==='string'&&value.length<=90100&&(!value||/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(value));
+  // Build 201: real-time invalidation of the public card. Only metadata is
+  // pushed (username, revision); the photo bytes stay
   // behind the access-controlled `card` endpoint. Owners and room peers of the
   // subject receive the event; blocked pairs are excluded.
+  // Bounded, short-lived subscriptions for verified viewers of public cards.
+  // This is not a contact or friendship relation and gives no additional access.
+  const observed=new Map();
+  function observe(account,viewer){
+    if(!viewer)return;const key=account+'/'+viewer;
+    observed.delete(key);observed.set(key,{account,viewer,expires:Date.now()+5*60*1000});
+    while(observed.size>5000)observed.delete(observed.keys().next().value);
+  }
   const usernameByPrincipal=db.prepare('SELECT username_normalized AS username FROM user_profiles WHERE device_id=?');
   const peerDeviceIds=db.prepare(`SELECT DISTINCT p2.device_id AS device FROM participants p1
     JOIN participants p2 ON p2.room_id=p1.room_id AND p2.device_id<>p1.device_id AND p2.access_revoked=0
@@ -100,18 +108,28 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
       const username=usernameByPrincipal.get(principal)?.username;
       if(!username)return;
       const card=read.get(accountId);
-      const payload={type:'profile:card',username:String(username).toLowerCase(),revision:card?.revision??0,hasPhoto:Boolean(card?.photo),photoScope:card?.photoScope||'none'};
+      const payload={type:'profile:card',username:String(username).toLowerCase(),revision:card?.revision??0};
       const targets=new Set(devices.filter(Boolean));
       for(const row of peerDeviceIds.all({ids:JSON.stringify([...targets]),now:Date.now()})){
         const peer=String(row.device||'').trim();
         if(!peer||targets.has(peer))continue;
-        if(userBlocks&&userBlocks.relationship(peer,principal).communicationBlocked)continue;
+        if(photoAccess.relation(peer,principal).blocked)continue;
         targets.add(peer);
+        const logical=db.prepare('SELECT id FROM accounts200 WHERE principal=? UNION SELECT account AS id FROM account_guests200 WHERE principal=?').get(peer,peer);
+        if(logical)for(const device of ownerDevices(logical.id))targets.add(device);
       }
-      const raw=JSON.stringify(payload);
+      // Contacts who have saved this user also need revocation/refresh events.
+      const savedBy=db.prepare("SELECT 1 FROM sqlite_master WHERE name='contacts201'").get()?db.prepare(`SELECT a.principal FROM contacts201 c JOIN accounts200 a ON a.id=c.owner
+        WHERE c.subject IN (SELECT value FROM json_each(?))`).all(JSON.stringify(devices)):[];
+      for(const row of savedBy)if(!photoAccess.relation(row.principal,principal).blocked)for(const device of ownerDevices(db.prepare('SELECT id FROM accounts200 WHERE principal=?').get(row.principal)?.id)||[])targets.add(device);
+      for(const [key,entry] of observed){
+        if(entry.expires<=Date.now()){observed.delete(key);continue;}
+        if(entry.account===accountId&&!photoAccess.relation(entry.viewer,principal).blocked)targets.add(entry.viewer);
+      }
       for(const id of targets){
         const bucket=sockets.get(id);
         if(!bucket)continue;
+        const raw=JSON.stringify(photoAccess.relation(id,principal).searchable||id===principal?payload:{type:'profile:access201'});
         for(const ws of bucket){try{if(ws.readyState===1)ws.send(raw);}catch{}}
       }
     }catch(error){console.error('Profile card broadcast failed',error?.code||error?.name||'error');}
@@ -122,10 +140,28 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     if(b.save===undefined)return {card:saved};
     check(b.save===true&&b.revision===saved.revision,'CARD_CHANGED',409);
     const {bio,photo,bioScope,photoScope}=b;
-    check(scopes.has(bioScope)&&scopes.has(photoScope)&&typeof bio==='string'&&Array.from(bio).length<=150);
-    check(typeof photo==='string'&&photo.length<=90100&&
-      (photoScope==='none'?photo==='':/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(photo)));
+    check(bioScopes.has(bioScope)&&scopes.has(photoScope)&&typeof bio==='string'&&Array.from(bio).length<=150);
+    check(validPhoto(photo)&&(photoScope!=='none'||photo===''));
     write.run({account,bio:bioScope==='none'?'':bio.trim(),photo,bioScope,photoScope});
+    broadcastCardChange(account);
+    return {card:read.get(account)};
+  });
+  // First photo is shared with established peers; later changes keep the
+  // explicitly saved audience, including 'none'. Removing a photo preserves it.
+  post('avatar-bootstrap201',(req,res,b)=>{
+    const {account}=authorized(req);
+    check(validPhoto(b.photo),'PHOTO_INVALID');
+    if(b.photo&&!read.get(account)){
+      write.run({account,bio:'',bioScope:'none',photoScope:'peers',photo:b.photo});
+      broadcastCardChange(account);
+    }
+    return {card:read.get(account)||blank};
+  });
+  post('avatar-photo201',(req,res,b)=>{
+    const {account}=authorized(req),saved=read.get(account);
+    check(validPhoto(b.photo),'PHOTO_INVALID');
+    const photoScope=saved?.photoScope??'peers';
+    write.run({account,bio:saved?.bio||'',bioScope:saved?.bioScope||'none',photoScope,photo:photoScope==='none'?'':b.photo});
     broadcastCardChange(account);
     return {card:read.get(account)};
   });
@@ -135,7 +171,7 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     broadcastCardChange(account);
   });
   // Username privacy and block tables are installed by their respective modules.
-  let findOwner,audience;
+  let findOwner;
   post('card',(req,res,b)=>{
     const session=current(req);
     const viewer=session?.principal||(typeof b.viewer==='string'&&owns(req,b.viewer)?b.viewer:'');
@@ -145,29 +181,15 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
       FROM user_profiles p JOIN accounts200 a ON a.principal=p.device_id
       LEFT JOIN user_privacy_settings s ON s.device_id=p.device_id
       WHERE p.username_normalized=?`);
-    // Only a verified linked participant counts for peer visibility. Check
-    // blocks in both directions, including the original pair of guest IDs.
-    audience??=db.prepare(`WITH owner(id) AS (
-        SELECT @owner UNION SELECT principal FROM account_guests200 WHERE account=@account
-      ), viewer(id) AS (
-        SELECT @viewer UNION SELECT principal FROM account_guests200 WHERE account=@session
-      )
-      SELECT EXISTS(SELECT 1 FROM chat_request_blocks WHERE
-        (blocker_device_id IN owner AND blocked_device_id IN viewer) OR
-        (blocker_device_id IN viewer AND blocked_device_id IN owner)) AS blocked,
-      EXISTS(SELECT 1 FROM participants p JOIN participants v ON p.room_id=v.room_id AND p.id<>v.id
-        JOIN rooms r ON p.room_id=r.id WHERE p.device_id IN owner AND v.device_id IN viewer
-        AND p.access_revoked=0 AND v.access_revoked=0 AND r.status='open'
-        AND (r.expires206 IS NULL OR r.expires206>@now)) AS peer`);
     const owner=findOwner.get(username),empty={bio:'',photo:''};
-    if(!owner||!owner.visible)return empty;
+    if(!owner)return empty;
     const card=read.get(owner.account);
     if(!card)return empty;
-    const access=viewer&&audience.get({owner:owner.id,account:owner.account,viewer,session:session?.account||'',now:Date.now()});
-    if(access?.blocked)return empty;
-    const peer=viewer===owner.id||access?.peer;
-    const allows=scope=>scope==='all'||(scope==='peers'&&peer);
-    return {bio:allows(card.bioScope)?card.bio:'',photo:allows(card.photoScope)?card.photo:''};
+    const rel=photoAccess.relation(viewer,owner.id);
+    if(rel.blocked||(!owner.visible&&!rel.peer&&!rel.knownContact))return empty;
+    observe(owner.account,viewer);
+    const allows=scope=>scope==='all'||(scope==='peers'&&rel.peer);
+    return {bio:owner.visible&&allows(card.bioScope)?card.bio:'',photo:photoAccess.photoFor(viewer,owner.id)};
   });
 }
 module.exports={installProfileCards,createPhotoAccess};

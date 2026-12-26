@@ -3,7 +3,7 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '200.6';
+  const BUILD = '201';
   let attempts = 0;
 
   const boot = () => {
@@ -177,6 +177,7 @@
         </div>
         ${photoScopeRow('all', 'Все', 'Фотография профиля видна всем пользователям.')}
         ${photoScopeRow('peers', 'Собеседники', 'Фотография профиля видна только собеседникам — пользователям с общим чатом.')}
+        ${photoScopeRow('contacts', 'Мои контакты', 'Фотография видна пользователям, которых вы добавили в контакты.')}
         ${photoScopeRow('none', 'Никто', 'Фотография профиля скрыта от всех. Отображаются только инициалы.')}
       </div>
       <div class="fp-settings131-group fp-privacy162-nav">
@@ -254,7 +255,7 @@
       if (signedIn) {
         window.FPAccount200.api('card-settings').then(({ card }) => {
           if (!root.isConnected) return;
-          confirmedPhotoScope = ['all', 'peers', 'none'].includes(card.photoScope) ? card.photoScope : 'none';
+          confirmedPhotoScope = ['all', 'peers', 'contacts', 'none'].includes(card.photoScope) ? card.photoScope : 'none';
           setPhotoRadios(confirmedPhotoScope);
           for (const radio of photoRadios) radio.disabled = false;
         }).catch(() => {

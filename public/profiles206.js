@@ -197,18 +197,12 @@ function chatButtons(sheet,actions,info,id,peer){
   }
   sheet.querySelector('.fp-profile144-head').append(activity);
   function redraw(){
-    const saved=FPAccount200.roomActions(id)[1];
     const muted=!!state.roomMute[id];
     actions.replaceChildren(button('chat','Написать',()=>show(false)),button('media','Медиа',()=>show(true)),
       button(muted?'muted':'bell',muted?'Без звука':'Звук',()=>{
         toggleRoomMute206(id);redraw();toast(state.roomMute[id]?'Уведомления выключены':'Уведомления включены');
       }),button('qr','Поделиться',()=>share(sheet.dataset.username)));
-    if(saved){
-      const added=saved[0].startsWith('Убрать');
-      const b=button(added?'check':'person',saved[0],()=>{saved[1]();redraw();},'p-btn206 p-contact206');
-      b.setAttribute('aria-pressed',String(added));
-      sheet.querySelector('.p-contact206')?.remove();info.after(b);
-    }
+
   }
   redraw();
   const request=sheet.querySelector('.fp-profile145-request');
@@ -220,6 +214,7 @@ function publicSheet({sheet,avatar,handle,user,info}){
   const actions=el('div','p-quick206');
   actions.append(button('copy','Логин',()=>copy('@'+user.username)),button('qr','Поделиться',()=>share(user.username)));
   info.before(actions);
+  const contact=window.FPContacts201?.profileButton(user);if(contact)info.after(contact);
   sheet.dataset.username=user.username;
   const currentId=user.room206||state.roomId;
   const current=window.FPRoomBlocks165?.cached(currentId);
@@ -264,7 +259,8 @@ function publicSheet({sheet,avatar,handle,user,info}){
   };
   const username=String(user.username||'').trim().toLowerCase();
   const unwatch=window.FPChatAvatars206.watch((changed,entry)=>{
-    if(sheet.isConnected&&changed===username)void window.FPChatAvatars206.getCard(username).then(applyCard);
+    if(sheet.isConnected&&!changed){applyCard(null);void window.FPChatAvatars206.getCard(username).then(applyCard);}
+    else if(sheet.isConnected&&changed===username)void window.FPChatAvatars206.getCard(username).then(applyCard);
   });
   sheet._fpUnwatch206=()=>{unwatch();sheet._fpUnwatch206=null;};
   void window.FPChatAvatars206.getCard(username).then(applyCard);
@@ -297,7 +293,7 @@ function room({room:id,info,title,policy,close,signal}){
   function refreshName(){
     const value=state.roomNames[id]||peer?.displayName||(privateRoom?'Приватная комната':'Чат '+shortId(id));
     name.textContent=value;title.textContent=privateRoom?'О комнате':'О чате';
-    if(!avatar.querySelector('img'))paint(avatar,value);
+    window.FPChatAvatars206.mountRoom(avatar,id,value,privateRoom);
   }
   refreshName();
   function rename(){
@@ -347,15 +343,28 @@ function room({room:id,info,title,policy,close,signal}){
         window.toggleRoomMute206(id);renderTools();
         toast(state.roomMute[id]?'Уведомления выключены':'Уведомления включены');
       }));
-    const contact=FPAccount200.roomActions(id)[1];
-    if(contact){
-      const saved=contact[0].startsWith('Убрать');
-      const b=button(saved?'check':'person',saved?'В контактах':'Добавить',()=>{contact[1]();renderTools();});
-      b.setAttribute('aria-label',contact[0]);b.setAttribute('aria-pressed',String(saved));tools.append(b);
-    }
+    const contact=window.FPContacts201?.roomAction(id);
+    if(contact)tools.append(button('person',contact[0],()=>contact[1]()));
     tools.append(button('more','Ещё',more));
   }
   renderTools();
+  if(privateRoom)void window.FPChatAvatars206.roomCard(id).then(card=>{
+    if(!live()||!card?.creator)return;
+    const edit=button('pen','Фото комнаты',()=>{
+      const d=dialog('Фотография комнаты'),file=el('input');
+      file.type='file';file.accept='image/jpeg,image/png,image/webp';d.append(file);
+      const note=el('small','','');d.append(note);
+      const save=button('check','Сохранить',async()=>{
+        if(!file.files[0])return;save.disabled=true;
+        try{await window.FPChatAvatars206.setRoomPhoto(id,file.files[0]);d.close();}catch{note.textContent='Не удалось сохранить фото комнаты';save.disabled=false;}
+      });
+      const remove=button('close','Удалить фотографию',async()=>{
+        remove.disabled=true;try{await window.FPChatAvatars206.setRoomPhoto(id,null);d.close();}catch{note.textContent='Не удалось удалить фото';remove.disabled=false;}
+      });
+      d.append(save,remove);signal.addEventListener('abort',()=>d.close(),{once:true});
+    });
+    extra.append(edit);
+  }).catch(()=>{});
   const blocks=window.FPRoomBlocks165;
   if(!blocks)return;
   void blocks.status(id,true).then(async data=>{
@@ -373,8 +382,7 @@ function room({room:id,info,title,policy,close,signal}){
 function row(node,chat,label,privateRoom){
   const avatar=el('button','p-row206');avatar.type='button';
   avatar.setAttribute('aria-label','Профиль собеседника');
-  paint(avatar,label||shortId(chat.roomId));
-  if(privateRoom)avatar.replaceChildren(icon('lock'));
+  window.FPChatAvatars206.mountRoom(avatar,chat.roomId,label||'',privateRoom);
   avatar.onclick=async e=>{
     e.stopPropagation();
     if(!hasLocalRoomState(chat.roomId))return toast('Доступ к чату на этом устройстве отсутствует');
@@ -385,15 +393,14 @@ function row(node,chat,label,privateRoom){
 }
 function header(node,id){
   const face=el('button','p-header206');face.type='button';face.setAttribute('aria-label','Профиль собеседника');
-  paint(face,state.roomNames[id]||shortId(id));
-  if(node.querySelector('.lock206'))face.replaceChildren(icon('lock'));
+  window.FPChatAvatars206.mountRoom(face,id,state.roomNames[id]||'',!!node.querySelector('.lock206'));
   face.onclick=()=>openRoom(id);
   node.parentElement.classList.add('p-header-box206');node.before(face);
   const back=document.getElementById('backMob');
   if(back)back.replaceChildren(icon('back'));
 }
 function navigation(){
-  for(const [view,code] of Object.entries({chats:'chat',create:'plus',join:'link',restore:'key',settings:'settings'})){
+  for(const [view,code] of Object.entries({contacts:'person',chats:'chat',create:'plus',join:'link',restore:'key',settings:'settings'})){
     document.querySelector('#sidebar [data-view="'+view+'"] span')?.replaceChildren(icon(code));
   }
   const menu=document.getElementById('mobileMenuBtn');

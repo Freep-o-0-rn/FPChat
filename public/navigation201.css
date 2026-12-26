@@ -1,0 +1,39 @@
+/* FPChat's own compact navigation: three destinations, no call tab. */
+#fpBottomNav201{display:none}
+.contacts201-screen{width:min(100%,680px);margin:0 auto;color:var(--text)}
+.contacts201-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 14px}
+.contacts201-top h2{margin:0;font-size:24px;letter-spacing:-.4px}
+.contacts201-top button{border-radius:12px}
+.contacts201-screen>input{box-sizing:border-box;background:var(--bg);border:0;border-radius:14px;padding:12px 14px}
+.contacts201-status{font-size:13px;color:var(--muted);margin:12px 4px}
+.contacts201-status:empty{display:none}
+.contacts201-list{margin-top:12px}
+.contacts201-row{display:flex;align-items:center;gap:4px;border-bottom:1px solid color-mix(in srgb,var(--muted) 17%,transparent)}
+.contacts201-open{border:0;background:transparent;color:inherit;display:flex;align-items:center;gap:12px;text-align:left;flex:1;min-width:0;padding:12px 4px;cursor:pointer}
+.contacts201-face.p-face206{width:48px;height:48px;flex:0 0 48px;font-size:18px}
+.contacts201-copy{display:grid;gap:4px;min-width:0}
+.contacts201-copy strong,.contacts201-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contacts201-copy small,.contacts201-empty{color:var(--muted)}
+.contacts201-options{border:0;background:transparent;color:var(--muted);font-size:24px;width:44px;height:44px;cursor:pointer;flex:none}
+.fp-private-face201{position:relative}
+.fp-room-lock201{position:absolute;bottom:-1px;right:-1px;width:18px;height:18px;display:grid;place-items:center;background:var(--panel);border-radius:50%;color:var(--text)}
+.fp-room-lock201.full{inset:0;width:100%;height:100%;background:transparent;color:#fff}
+.fp-room-lock201 svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fp-room-lock201.full svg{width:54%;height:54%}
+@media (max-width:900px){
+  #appRoot[data-main-tab201]:not(.mobile-chat) #fpBottomNav201{display:flex}
+  #fpBottomNav201{position:absolute;bottom:0;left:0;right:0;z-index:21;padding:8px max(10px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));gap:6px;background:color-mix(in srgb,var(--panel) 90%,transparent);border-top:1px solid color-mix(in srgb,var(--muted) 22%,transparent);backdrop-filter:blur(16px);box-shadow:0 -4px 22px rgba(0,0,0,.07)}
+  #fpBottomNav201 button{flex:1;border:0;border-radius:14px;min-height:48px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;padding:5px 2px;cursor:pointer;transition:background .16s ease,color .16s ease}
+  #fpBottomNav201 button[aria-current=page]{background:var(--accent-soft);color:var(--accent-strong);font-weight:650}
+  #fpBottomNav201 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+  #fpBottomNav201 span{font-size:11px}
+  #fpBottomNav201 .fp-tab-icon201{position:relative;display:grid;place-items:center}
+  #fpTabUnread201{position:absolute;right:-11px;top:-5px;background:var(--accent);color:white;border-radius:99px;min-width:16px;padding:1px 4px;font-size:10px;font-weight:700}
+  #fpTabUnread201[hidden]{display:none}
+  #appRoot[data-main-tab201]:not(.mobile-chat){padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  #appRoot[data-main-tab201=list] .chat-list{min-height:0;overflow:hidden}
+  #appRoot[data-main-tab201=list][data-pane=list] .chat-list{display:flex;flex-direction:column}
+  #appRoot[data-main-tab201=list] #chatRows{flex:1;min-height:0;overflow:auto;padding-bottom:12px}
+  #appRoot[data-main-tab201=contacts] .content,#appRoot[data-main-tab201=settings] .content{min-height:0;overflow:auto}
+}
+@media(prefers-reduced-motion:reduce){#fpBottomNav201 button{transition:none}}

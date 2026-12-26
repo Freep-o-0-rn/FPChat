@@ -331,7 +331,7 @@
         const recovery=await A.proof(backup);
         C.checkGuest(localStorage,before);
         const result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,login:user,name:data.nick,password:pass,
-          challenge,recovery,vault,wrapped,label:label()});
+          challenge,recovery,vault,wrapped,publishedPhoto:data.avatar,label:label()});
         try{
           C.checkGuest(localStorage,before);
           await A.remember(result,raw,false,{before,clean,localOnly});
@@ -642,17 +642,17 @@
   }
   function avatarSettings(){
     const done=fromProfile?returnToProfile:home;
-    screen('Аватар','После смены фото его увидите только вы. Кому показывать фото, выбирается в Настройках → Конфиденциальность → Фотография профиля.');
+    screen('Аватар','Первое фото видят собеседники. При замене сохраняются выбранные настройки конфиденциальности.');
     const file=avatarField();
     primary('Сохранить',async()=>{
       if(!file.files[0])return;
       const image=await photo(file.files[0]);
-      await A.api('unpublish-photo');
+      await A.api('avatar-photo201',{photo:image});
       localStorage.setItem(A.AVATAR,image);
       await A.sync();await done();
     });
     if(A.read(A.AVATAR))button('Удалить аватар',async()=>{
-      await A.api('unpublish-photo');
+      await A.api('avatar-photo201',{photo:''});
       localStorage.removeItem(A.AVATAR);await A.sync();await done();
     },'danger');
     backTo(done);
