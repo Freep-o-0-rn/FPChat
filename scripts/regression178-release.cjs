@@ -7,20 +7,13 @@ const root=process.env.FPCHAT_TEST_ROOT||path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8').replace(/\r\n/g,'\n');
 
 const version=JSON.parse(read('public/version.json'));
-const settings=read('public/settings-ui131.js');
-const bridge=read('public/build165-ui.js');
 const updater=read('update.bat');
 const start=read('start_chat.bat');
 
 assert.equal(version.version,'1.0.0');
 assert.match(version.build,/^\d+(?:\.\d+)*$/,'invalid build metadata');
 assert(Number(version.build.split('.')[0])>=178,'unexpected older build');
-assert(settings.includes(`const BUILD = '${version.build}';`),'settings fallback build is stale');
-assert(bridge.includes(`const BUILD_LABEL = 'Build ${version.build}';`),'presentation bridge build label is stale');
-assert(bridge.includes(`'?v=${version.build}'`),'presentation bridge fallback cache suffix is stale');
-assert(bridge.includes('/^Build\\s+\\d+(?:\\.\\d+)*$/i'),'build label matcher does not support multi-part dotted build numbers');
-assert(bridge.includes('/Build\\s+\\d+(?:\\.\\d+)*/i'),'about label matcher does not support multi-part dotted build numbers');
-
+require('./regression182-build-label.cjs');
 assert(updater.includes(`set "EXPECTED_BUILD=${version.build}"`),'updater expected build is stale');
 assert(updater.includes('Source build verified: %SOURCE_BUILD%'),'updater does not verify source version');
 assert(updater.includes('ConvertFrom-Json).build'),'updater source build check does not read version.json');

@@ -176,7 +176,8 @@
     "test:201": "node scripts/regression201-contacts-avatars.cjs && node scripts/regression2011-cache-connection.cjs && npm run test:2012",
     "test:2012": "node scripts/regression2012-registration-wizard.cjs",
     "test:202": "node scripts/regression202-glass.cjs",
-    "test:2022": "node scripts/regression2022-room-entry.cjs && node scripts/regression2022-viewport.cjs"
+    "test:2022": "node scripts/regression2022-room-entry.cjs && node scripts/regression2022-viewport.cjs",
+    "test:2023": "node scripts/regression182-build-label.cjs && node scripts/regression2023-settings-browser.cjs"
   },
   "license": "MIT",
   "dependencies": {

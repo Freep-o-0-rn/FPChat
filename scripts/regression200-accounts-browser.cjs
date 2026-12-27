@@ -43,7 +43,7 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.getByText('Текущее устройство',{exact:true}).waitFor();
   await sender.getByText('Гостевой профиль',{exact:true}).waitFor();
   assert.equal(await sender.getByRole('button',{name:'Подключить новое устройство'}).count(),0);
-  await fit(sender);await sender.click('#back');await sender.locator(main).waitFor();
+  await fit(sender);await sender.locator('.fp-settings131-back').click();await sender.locator(main).waitFor();
   await sender.locator('[data-open=profile]').click();
   await sender.locator('#fpUsername140').waitFor();
   assert(!await sender.locator('#fpUsernameDelete140').isVisible());
@@ -168,9 +168,14 @@ run(async({newClient,origin,errors,temp})=>{
   assert.equal(await sender.getByRole('button',{name:/Устройства/}).count(),0);
   await sender.click('#back');await sender.locator(profile).waitFor();
   await sender.locator(profile+' .fp-settings131-back').click();
+  const settingsDocument=await sender.evaluate(()=>performance.timeOrigin);
   await sender.locator(main+' [data-open=devices200]').click();await fit(sender);
   await sender.getByRole('button',{name:'Подключить новое устройство'}).waitFor();
-  assert.equal(await sender.locator('#content button').first().textContent(),'Подключить новое устройство');
+  await sender.locator('.fp-settings131-back').click();await sender.locator(main).waitFor();
+  assert.equal(await sender.evaluate(()=>performance.timeOrigin),settingsDocument);
+  await sender.locator(main+' [data-open=devices200]').click();
+  await sender.getByRole('button',{name:'Подключить новое устройство'}).waitFor();
+  assert.equal(await sender.locator('.fp-devices200 button').first().textContent(),'Подключить новое устройство');
   await b(sender,'Подключить новое устройство');
   const linked=await client(390);await linked.goto(origin+'/account?mode=login');
   await b(linked,'Войти по QR-коду');
@@ -178,9 +183,15 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.fill('#pairCode',code);await sender.fill('#password',pw);await b(sender,'Разрешить доступ');
   await linked.waitForURL(origin+'/');await ready(linked);await open(linked);
   await linked.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
-  await sender.getByText('Устройства',{exact:true}).waitFor();
+  await sender.locator('#title').filter({hasText:'Устройства'}).waitFor();
+  await sender.click('#back');
+  await sender.locator('.fp-settings131[data-page=devices200]').waitFor();
+  await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor();
+  const revokeDocument=await sender.evaluate(()=>performance.timeOrigin);
   await b(sender,'Завершить все остальные сеансы');
   await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor({state:'detached'});
+  await sender.getByText('Текущее устройство',{exact:true}).waitFor();
+  assert.equal(await sender.evaluate(()=>performance.timeOrigin),revokeDocument);
   await Promise.all([linked,second].map(async p=>{
     // Let the live session check finish redirecting before testing a cold re-entry.
     await p.waitForFunction(()=>location.pathname==='/account'||(typeof state!=='undefined'&&(!state.ws||state.ws.readyState!==1)));

@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180x180.png">
   <link rel="manifest" href="/manifest.webmanifest" />
-  <script src="/pwa-install195.js?v=202.2"></script>
+  <script src="/pwa-install195.js?v=202.3"></script>
     <style>
     html, body {
       margin: 0;
@@ -171,24 +171,24 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=202.2">
-  <script src="/checklist189.js?v=202.2"></script>
-  <link rel="stylesheet" href="/location194.css?v=202.2&amp;r=themes">
-  <script src="/location-contract194.js?v=202.2"></script>
-  <script src="/location194.js?v=202.2&amp;r=themes"></script>
-  <script src="/scroll-state190.js?v=202.2"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=202.2">
-  <link rel="stylesheet" href="/profiles206.css?v=202.2&amp;r=7">
-  <script src="/avatars206.js?v=202.2"></script>
-  <link rel="stylesheet" href="/navigation201.css?v=202.2">
-  <script src="/contacts201.js?v=202.2"></script>
-  <script src="/profiles206.js?v=202.2&amp;r=7"></script>
-  <script src="/room-media191.js?v=202.2&amp;r=profile7"></script>
-  <script src="/profile-lock195.js?v=202.2"></script>
-  <script src="/domain-migration-contract195.js?v=202.2&amp;r=login5"></script>
-  <script src="/account-core200.js?v=202.2&amp;r=profile7"></script>
-  <script defer src="/domain-migration-notice195.js?v=202.2"></script>
-  <script defer src="/domain-migration-setup195.js?v=202.2"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=202.3">
+  <script src="/checklist189.js?v=202.3"></script>
+  <link rel="stylesheet" href="/location194.css?v=202.3&amp;r=themes">
+  <script src="/location-contract194.js?v=202.3"></script>
+  <script src="/location194.js?v=202.3&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=202.3"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=202.3">
+  <link rel="stylesheet" href="/profiles206.css?v=202.3&amp;r=7">
+  <script src="/avatars206.js?v=202.3"></script>
+  <link rel="stylesheet" href="/navigation201.css?v=202.3">
+  <script src="/contacts201.js?v=202.3"></script>
+  <script src="/profiles206.js?v=202.3&amp;r=7"></script>
+  <script src="/room-media191.js?v=202.3&amp;r=profile7"></script>
+  <script src="/profile-lock195.js?v=202.3"></script>
+  <script src="/domain-migration-contract195.js?v=202.3&amp;r=login5"></script>
+  <script src="/account-core200.js?v=202.3&amp;r=profile7"></script>
+  <script defer src="/domain-migration-notice195.js?v=202.3"></script>
+  <script defer src="/domain-migration-setup195.js?v=202.3"></script>
   <script>
     (async () => {
       try {
@@ -328,7 +328,11 @@
       }
 
       bootObserver.observe(document.documentElement, { childList: true, subtree: true });
+      // The label must describe the build selected by this boot, not a later server response.
+      const staticBuild = new URL(document.querySelector('script[src^="/pwa-install195.js"]').src).searchParams.get('v');
+      let bootVersion = Object.freeze({version: '1.0.0', build: /^\d+(?:\.\d+)*$/.test(staticBuild || '') ? staticBuild : ''});
       window.FPBoot152 = Object.freeze({
+        version: () => bootVersion,
         mark186: (name, completed) => {
           if (!bootPhases186.has(name) || bootTimings186[name] !== undefined) return;
           bootTimings186[name] = performance.now();
@@ -360,7 +364,7 @@
         }
       }, 15000);
 
-      let buildSuffix = '';
+      let buildSuffix = bootVersion.build ? `?v=${encodeURIComponent(bootVersion.build)}` : '';
       let reactionBuildSuffix188 = '';
       try {
         window.FPBoot152.mark186('version-start');
@@ -370,6 +374,7 @@
           const buildId = String(data?.build ?? '').trim();
           if (/^\d+(?:\.\d+)*$/.test(buildId)) {
             buildSuffix = `?v=${encodeURIComponent(buildId)}`;
+            bootVersion = Object.freeze({version: typeof data.version === 'string' && data.version.trim() ? data.version.trim() : bootVersion.version, build: buildId});
           }
           const reactionRevision = String(data?.updatedAt ?? '').trim();
           if (reactionRevision) {

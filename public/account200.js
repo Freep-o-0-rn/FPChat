@@ -4,13 +4,14 @@
   const $=id=>document.getElementById(id),form=$('content'),foot=$('footer'),status=$('status');
   const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
   const params=new URLSearchParams(location.search),mode=params.get('mode');
-  const fromProfile=params.get('from')==='profile';
+  const fromProfile=params.get('from')==='profile',fromDevices=params.get('from')==='devices';
+  const returnToDevices=()=>location.replace('/?settings=devices200');
   const returnToProfile=()=>location.replace('/?settings=profile');
-  if(mode==='devices'||fromProfile){
-    const back=$('back'),title=mode==='devices'?'Настройки':'Профиль';
-    back.href=mode==='devices'?'/?settings=main':'/?settings=profile';
+  if(mode==='devices'||fromProfile||fromDevices){
+    const back=$('back'),title=fromDevices?'Устройства':mode==='devices'?'Настройки':'Профиль';
+    back.href=fromDevices?'/?settings=devices200':mode==='devices'?'/?settings=main':'/?settings=profile';
     back.setAttribute('aria-label','Назад · '+title);
-    back.querySelector('span').textContent=title;
+    back.querySelector('span').textContent=fromDevices?'Назад':title;
   }
   const backLink=$('back'),backLabel=backLink.querySelector('span').textContent,backAria=backLink.getAttribute('aria-label');
   let stop=()=>{},busy=false,guest,meta,submit;
@@ -99,7 +100,11 @@
     const r=el('div','','row'),copy=el('div');
     copy.append(el('b',title),el('small',detail));r.append(copy);form.append(r);return r;
   }
-  const backTo=(fn,label='Назад')=>button(label,fn,'',foot);
+  const backTo=(fn,label='Назад')=>{
+    backLink.onclick=e=>{e.preventDefault();run(fn);};
+    backLink.querySelector('span').textContent='Назад';backLink.setAttribute('aria-label','Назад');
+    return button(label,fn,'',foot);
+  };
   function link(label,href){const a=el('a',label);a.href=href;foot.append(a);}
   async function library(path){
     if(document.querySelector('script[data-lib="'+path+'"]'))return;
@@ -109,7 +114,7 @@
     });
   }
   const stamp=ts=>new Date(ts).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
-  const label=()=>A.platform()+' · '+(/Edg\//.test(navigator.userAgent)?'Edge':/Firefox/.test(navigator.userAgent)?'Firefox':/Chrome|CriOS/.test(navigator.userAgent)?'Chrome':'Safari');
+  const label=A.deviceLabel;
   async function photo(file){
     if(!file)return '';
     if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>12*1024*1024)fail('BIG');
@@ -136,6 +141,7 @@
   }
   function backFromGuest(){
     if(mode==='devices')return guestDevices();
+    if(fromDevices)return returnToDevices();
     if(fromProfile)return returnToProfile();
     guestHome();
   }
@@ -681,24 +687,11 @@
   async function devices(){
     const info=await A.sync();
     screen('Устройства','Завершение сеанса отключит устройство от сервера. Уже сохранённые на нём данные могут остаться.');
-    button('Подключить новое устройство',authorize,'primary');
-    if(info.localCount)note('Только на этом устройстве — '+info.localCount+'. На новое устройство эти записи не перенесутся.');
-    form.append(el('h2','Текущее устройство'));
-    const ordered=info.devices.slice().sort((a,b)=>Number(b.id===info.session)-Number(a.id===info.session));
-    for(const [i,d] of ordered.entries()){
-      if(i===1)form.append(el('h2','Другие активные сеансы'));
-      const here=info.session===d.id;
-      const r=row(d.label,'Вход · '+stamp(d.created));
-      r.firstChild.append(el('small','Активность · '+stamp(d.seen)));
-      if(!here)button('Отключить',async()=>{
-        if(!confirm('Завершить сеанс «'+d.label+'»?'))return;
-        await A.api('revoke',{session:d.id});await devices();
-      },'danger',r);
-    }
-    if(ordered.length>1)button('Завершить все остальные сеансы',async()=>{
-      if(!confirm('Отключить все устройства, кроме текущего?'))return;
-      await A.api('revoke-others');await devices();
-    },'danger');
+    A.presentDevices(info,{
+      heading:text=>form.append(el('h2',text)),note,
+      row:(title,detail,activity)=>{const r=row(title,detail);r.firstChild.append(el('small',activity));return r;},
+      button,authorize,reload:devices
+    });
   }
   async function security(){
     const info=await A.sync();
@@ -809,7 +802,7 @@
     if(localStorage.getItem(C.JOURNAL)!==null)C.rollback(localStorage);
     if(A.read(A.MARK)){
       try{
-        if(mode==='devices')await devices();
+        if(mode==='devices'){if(params.get('action')==='authorize'){await A.sync();authorize();}else await devices();}
         else if(mode==='security')await security();
         else if(mode==='avatar'){await A.sync();avatarSettings();}
         else await home();
@@ -825,7 +818,7 @@
     try{guest=await A.api('guest',{principal:A.read(A.ID),savedRooms:[...A.savedCodes().keys()]});}
     catch(e){if(e.message==='ALREADY_SIGNED_IN')return detach();throw e;}
     if(guest.registered||mode==='login')login();
-    else if(mode==='devices')guestDevices();
+    else if(mode==='devices'){guestDevices();if(params.get('action')==='pair')await run(()=>pair());}
     else if(mode==='register')await register();
     else guestHome();
   }

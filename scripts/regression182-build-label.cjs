@@ -14,9 +14,15 @@ const updater = read('update.bat');
 
 const build = String(version.build);
 assert.match(build, /^\d+(?:\.\d+)*$/, 'release build must have a valid cache-bust id');
-assert(buildUi.includes(`const BUILD_LABEL = 'Build ${build}';`), 'main build label is stale');
-assert(buildUi.includes(`?v=${build}`), 'build UI fallback cache suffix is stale');
-assert(settingsUi.includes(`const BUILD = '${build}';`), 'settings fallback build is stale');
+const index = read('public/index.html');
+const app = read('public/app.js');
+assert(index.includes(`/pwa-install195.js?v=${build}`), 'offline boot cache id is stale');
+assert(index.includes('version: () => bootVersion'), 'boot release metadata is unavailable');
+assert(index.includes('build: buildId'), 'network build is not captured');
+assert(settingsUi.includes('window.FPBoot152?.version()'), 'settings does not read loaded build');
+assert(!/const BUILD\s*=|fetch\('\/version.json'/.test(settingsUi), 'settings has a second build source');
+assert(!/BUILD_LABEL|patchBuildLabels/.test(buildUi), 'legacy bridge can overwrite version');
+assert(app.includes('const loaded=window.FPBoot152?.version()'), 'legacy settings does not read loaded build');
 assert(updater.includes(`set "EXPECTED_BUILD=${build}"`), 'updater build gate is stale');
 
 console.log('PASS displayed build labels match version.json');

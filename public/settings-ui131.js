@@ -3,7 +3,8 @@
   if (window.__fpSettings131LoaderStarted) return;
   window.__fpSettings131LoaderStarted = true;
 
-  const BUILD = '201.2';
+  const release = window.FPBoot152?.version() || {version: '—', build: ''};
+  const buildLabel = release.build ? `Build ${release.build}` : 'Build —';
   let attempts = 0;
 
   const boot = () => {
@@ -83,17 +84,64 @@
         ${row('devices200', 'devices200', 'Устройства')}
         ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
-        ${row('about', 'about', 'О приложении', 'FPChat', `Build ${BUILD}`)}
+        ${row('about', 'about', 'О приложении', 'FPChat', buildLabel)}
       </div>`, () => setView('chats'));
       window.FPProfiles206?.main(root,state.nick);
       root.querySelectorAll('[data-open]').forEach((el) => {
         el.onclick = () => {
           const page = el.dataset.open;
-          if (page === 'devices200') return location.assign('/account?mode=devices');
           if (page === 'profile-backup') return location.assign('/profile-transfer');
           openPage(page);
         };
       });
+    }
+
+    async function renderDevices() {
+      currentPage = 'devices200';
+      const account = window.FPAccount200, identity = account.read(account.MARK), principal = account.read(account.ID);
+      const root = mount('Устройства', '<div class="fp-settings131-card fp-devices200" aria-busy="true"><p>Загрузка устройств…</p></div>', renderMain);
+      const host = root.querySelector('.fp-devices200');
+      const current = () => root.isConnected && identity === account.read(account.MARK) && principal === account.read(account.ID);
+      const element = (tag, text, parent = host) => {const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;};
+      const heading = text => element('h3',text);
+      const note = text => element('p',text);
+      const status = document.createElement('p');status.setAttribute('role','status');
+      let busy = false;
+      const button = (text, action, style = '', parent = host) => {
+        const b=element('button',text,parent);b.type='button';b.className='btn '+(style==='primary'?'btn-primary':'btn-secondary')+(style==='danger'?' fp-device-danger200':'');
+        b.onclick=async()=>{
+          if(busy||!current())return;
+          busy=true;status.textContent='';
+          for(const control of host.querySelectorAll('button'))control.disabled=true;
+          try{await action();}catch{if(current())status.textContent='Не удалось выполнить действие. Повторите попытку.';}
+          finally{busy=false;if(current())for(const control of host.querySelectorAll('button'))control.disabled=false;}
+        };
+        return b;
+      };
+      const deviceRow = (title, detail, activity) => {
+        const r=element('div','');r.className='fp-device-row200';element('b',title,r);element('p',detail,r);if(activity)element('p',activity,r);return r;
+      };
+      const enterAccount = (mode, action='') => {
+        if(current())location.assign('/account?mode='+mode+'&from=devices'+(action?'&action='+action:''));
+      };
+      try{
+        const info=identity?await account.sync():await account.api('guest',{principal,savedRooms:[...account.savedCodes().keys()]});
+        if(!current())return;
+        host.replaceChildren();
+        if(identity){
+          note('Завершение сеанса отключит устройство от сервера. Уже сохранённые на нём данные могут остаться.');
+          account.presentDevices(info,{heading,note,row:deviceRow,button,authorize:()=>enterAccount('devices','authorize'),reload:renderDevices,current});
+        }else{
+          note('Для синхронизации чатов на нескольких устройствах нужен аккаунт.');
+          if(!info.registered)button('Создать аккаунт',()=>enterAccount('register'),'primary');
+          button('Войти в аккаунт',()=>enterAccount('login'),info.canEnroll?'':'primary');
+          button('Войти по QR-коду',()=>enterAccount('devices','pair'));
+          heading('Текущее устройство');deviceRow(account.deviceLabel(),'Гостевой профиль');
+        }
+        host.append(status);
+      }catch{
+        if(current()){host.replaceChildren();note('Не удалось загрузить устройства. Данные профиля сохранены.');button('Повторить',renderDevices);}
+      }finally{if(current())host.removeAttribute('aria-busy');}
     }
 
     function renderProfile() {
@@ -465,7 +513,7 @@
       install?.remove();
       panel?.querySelector('#settingsVersion')?.remove();
 
-      const root = mount('О приложении', `<div class="fp-settings131-card"><div class="fp-settings131-about"><div class="fp-settings131-logo">FP</div><b>FPChat</b><span id="fpVersion131">Версия 1.0.0 · Build ${BUILD}</span></div><div id="fpInstallHost131"></div><a class="fp-settings131-link" href="https://github.com/Freep-o-0-rn/FPChat" target="_blank" rel="noopener noreferrer">${icons.github}<span>GitHub проекта</span></a></div>`, renderMain);
+      const root = mount('О приложении', `<div class="fp-settings131-card"><div class="fp-settings131-about"><div class="fp-settings131-logo">FP</div><b>FPChat</b><span id="fpVersion131">Версия ${safeText(release.version)} · ${safeText(buildLabel)}</span></div><div id="fpInstallHost131"></div><a class="fp-settings131-link" href="https://github.com/Freep-o-0-rn/FPChat" target="_blank" rel="noopener noreferrer">${icons.github}<span>GitHub проекта</span></a></div>`, renderMain);
       if (install) {
         root.querySelector('#fpInstallHost131').appendChild(install);
         // Even a standalone window can be the old shortcut after transfer.
@@ -490,14 +538,10 @@
           loading186.reset(); diagnostics.querySelector('#fpLoadingStatus186').textContent = 'Замеры чатов и медиа очищены. Время запуска сохранено.';
         };
       }
-      fetch('/version.json', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((data) => {
-        if (!data) return;
-        const line = root.querySelector('#fpVersion131');
-        if (line) { const build=String(data.build ?? '').trim(); line.textContent = `Версия ${data.version || '1.0.0'} · Build ${/^\d+(?:\.\d+)*$/.test(build) ? build : BUILD}`; }
-      }).catch(() => {});
     }
 
     function openPage(page) {
+      if (page === 'devices200') return renderDevices();
       if (page === 'profile') return renderProfile();
       if (page === 'notifications') return renderNotifications();
       if (page === 'privacy') return renderPrivacy();
@@ -593,14 +637,14 @@
     // Account pages use an exclusive profile lock and run in a separate document.
     // Reopen only the requested settings screen after the chat shell is ready.
     const target = new URLSearchParams(location.search).get('settings');
-    if (location.pathname === '/' && (target === 'main' || target === 'profile')) {
+    if (location.pathname === '/' && (['main','profile','devices200'].includes(target))) {
       const restore = () => {
         const url = new URL(location.href);
         url.searchParams.delete('settings');
         history.replaceState(history.state, '', url.pathname + url.search + url.hash);
         if (state.roomId) return;
         setView('settings');
-        if (target === 'profile') renderProfile();
+        if (target !== 'main') openPage(target);
       };
       if (window.__fpBootReady169At) restore();
       else window.addEventListener('fpchat:boot-ready', restore, {once:true});

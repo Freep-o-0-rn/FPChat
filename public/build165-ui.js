@@ -3,11 +3,10 @@
   if (window.__fpBuild165UiInstalled) return;
   window.__fpBuild165UiInstalled = true;
 
-  const BUILD_LABEL = 'Build 201.2';
   const currentScript = document.currentScript;
   const storageSuffix = (() => {
-    try { return new URL(currentScript?.src || '', window.location.href).search || '?v=201.2'; }
-    catch { return '?v=201.2'; }
+    try { return new URL(currentScript?.src || '', window.location.href).search || ''; }
+    catch { return ''; }
   })();
   let voiceBlockNoticeUntil = 0;
   let voiceNoticeTimer = 0;
@@ -30,20 +29,6 @@
     document.body.appendChild(roomContext);
   }
 
-  function patchBuildLabels() {
-    document.querySelectorAll('.fp-settings131-value').forEach((node) => {
-      const current = String(node.textContent || '').trim();
-      if (/^Build\s+\d+(?:\.\d+)*$/i.test(current) && current !== BUILD_LABEL) {
-        node.textContent = BUILD_LABEL;
-      }
-    });
-    const about = document.getElementById('fpVersion131');
-    if (about && /Build\s+\d+(?:\.\d+)*/i.test(about.textContent || '')) {
-      const next = String(about.textContent).replace(/Build\s+\d+(?:\.\d+)*/i, BUILD_LABEL);
-      if (next !== about.textContent) about.textContent = next;
-    }
-  }
-
   function patchBlockedInviteCardText() {
     document.querySelectorAll('.fp-system145-event .fp-system145-request-text').forEach((node) => {
       const text = String(node.textContent || '');
@@ -55,7 +40,6 @@
   }
 
   function patchUi() {
-    patchBuildLabels();
     patchBlockedInviteCardText();
   }
 

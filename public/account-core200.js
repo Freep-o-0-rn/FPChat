@@ -406,6 +406,29 @@
     }
     return running;
   }
+  // One device-list presentation and revoke flow for the app settings and the
+  // exclusive account document. The host supplies its own DOM and navigation.
+  function presentDevices(info,{heading,note,row,button,authorize,reload,current=()=>true}){
+    const stamp=ts=>new Date(ts).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+    button('Подключить новое устройство',authorize,'primary');
+    if(info.localCount)note('Только на этом устройстве — '+info.localCount+'. На новое устройство эти записи не перенесутся.');
+    heading('Текущее устройство');
+    const ordered=info.devices.slice().sort((a,b)=>Number(b.id===info.session)-Number(a.id===info.session));
+    for(const [i,d] of ordered.entries()){
+      if(i===1)heading('Другие активные сеансы');
+      const here=info.session===d.id;
+      const r=row(d.label,'Вход · '+stamp(d.created),'Активность · '+stamp(d.seen));
+      if(!here)button('Отключить',async()=>{
+        if(!current()||!confirm('Завершить сеанс «'+d.label+'»?')||!current())return;
+        await api('revoke',{session:d.id});if(current())await reload();
+      },'danger',r);
+    }
+    if(ordered.length>1)button('Завершить все остальные сеансы',async()=>{
+      if(!current()||!confirm('Отключить все устройства, кроме текущего?')||!current())return;
+      await api('revoke-others');if(current())await reload();
+    },'danger');
+  }
+  const deviceLabel=()=>platform()+' · '+(/Edg\//.test(navigator.userAgent)?'Edge':/Firefox/.test(navigator.userAgent)?'Firefox':/Chrome|CriOS/.test(navigator.userAgent)?'Chrome':'Safari');
   async function boot(){
     if(!read(MARK))return true;
     try{await sync();}
@@ -507,6 +530,6 @@
       }];
     });
   }
-  window.FPAccount200=Object.freeze({roomActions,filterChats,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
+  window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
     answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
 })();

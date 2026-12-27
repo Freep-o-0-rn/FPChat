@@ -581,6 +581,8 @@ function handleAndroidBackNavigation(){
   if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
   const sidebarOpen=els.sidebar?.classList.contains('open');
   if(sidebarOpen){closeMobileMenu();return true;}
+  const settingsBack=document.querySelector('.fp-settings131 .fp-settings131-back');
+  if(state.view==='settings'&&settingsBack){settingsBack.click();return true;}
   if(state.roomId){if(window.fpCommitChatBackTransition?.())return true;showChatsList();return true;}
   if(state.view&&state.view!=='chats'){setView('chats');return true;}
   const now=Date.now();
@@ -589,8 +591,15 @@ function handleAndroidBackNavigation(){
   showBackExitToast();
   return true;
 }
+// A guard from a reloaded/previous document must never be reused as this boot's guard.
+const appHistoryDocument=String(performance.timeOrigin);
 function pushAppHistoryState(){
-  try{history.pushState({fpchat:true},'',location.href);}catch{}
+  try{
+    history.scrollRestoration='manual';
+    if(history.state?.fpchatGuard&&history.state.fpchatDocument===appHistoryDocument)return;
+    history.replaceState({...history.state,fpchat:true,fpchatGuard:false,fpchatDocument:appHistoryDocument},'',location.href);
+    history.pushState({fpchat:true,fpchatGuard:true,fpchatDocument:appHistoryDocument},'',location.href);
+  }catch{}
 }
 
 const chatRows174=new Map();
@@ -2034,18 +2043,8 @@ function renderCreate(){
 }
 function renderRestore(){els.content.innerHTML=`<div class='panel'><h2>Восстановить</h2><label>Ваш ник</label><input id="nickRestore" value="${safeText(state.nick)}"/><label>Recovery-код</label><input id='recCode'/><div class='panel-actions'><button id='restoreBtn' class='btn btn-primary'>Восстановить</button><button id='backBtn' class='btn btn-secondary'>Назад</button></div><div id='restoreOut'></div></div>`; document.getElementById('backBtn').onclick=()=>setView('chats'); document.getElementById('restoreBtn').onclick=async()=>{const restoreBtn=document.getElementById('restoreBtn');const output=document.getElementById('restoreOut');const baseText='Восстановить';restoreBtn.disabled=true;restoreBtn.classList.add('btn-loading');restoreBtn.textContent='Восстановление...';try{const recoveryCode=document.getElementById('recCode').value.trim().toUpperCase(); state.nick=document.getElementById('nickRestore').value.trim()||state.nick; localStorage.setItem(STORAGE.nick,state.nick); const deviceIds=getKnownDeviceIds(); if(!deviceIds.length) throw new Error('Восстановление доступно только с устройства участника чата.'); const res=await fetch('/api/recover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recoveryCode,deviceIds})}); if(!res.ok){const msg=res.status===403?'Восстановление доступно только с устройства участника чата.':'Ошибка восстановления'; throw new Error(msg);} const d=await res.json(); if(!d.deviceId) throw new Error('Восстановление невозможно: отсутствует deviceId в recovery.'); const roomId=d.publicId; const mat=await crypto.subtle.importKey('raw',new TextEncoder().encode(recoveryCode),'PBKDF2',false,['deriveKey']); const rk=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64.decode(d.recoverySalt),iterations:250000,hash:'SHA-256'},mat,{name:'AES-GCM',length:256},false,['decrypt']); const pl=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64.decode(d.recoverySecretIv)},rk,b64.decode(d.recoverySecretCiphertext)); STORAGE.set(STORAGE.roomState(roomId),{secret:new TextDecoder().decode(pl),deviceId:d.deviceId,recoveryCode}); upsertChat(roomId,{}); if(state.notif.enabled)syncRoomPushSubscription(roomId).catch(()=>{}); if(!output?.isConnected)return;output.innerHTML=`<p>Чат восстановлен</p><button id='goRest' class='btn btn-primary'>Перейти в чат</button>`; document.getElementById('goRest').onclick=()=>openChat(roomId);}catch(e){if(!restoreBtn.isConnected)return;alert(e.message||'Ошибка восстановления');restoreBtn.disabled=false;restoreBtn.classList.remove('btn-loading');restoreBtn.textContent=baseText;}};}
 async function fetchVersionInfo(){
-  try{
-    const response=await fetch('/version.json',{cache:'no-store'});
-    if(!response.ok)return 'Версия: —';
-    const payload=await response.json();
-    const version=typeof payload?.version==='string'?payload.version.trim():'';
-    const build=Number(payload?.build);
-    if(version&&Number.isFinite(build))return `Версия: ${version} / build ${build}`;
-    if(version)return `Версия: ${version}`;
-    return 'Версия: —';
-  }catch{
-    return 'Версия: —';
-  }
+  const loaded=window.FPBoot152?.version();
+  return loaded?.build ? `Версия: ${loaded.version} / build ${loaded.build}` : 'Версия: —';
 }
 async function refreshSettingsVersionLine(){
   settingsVersionInfo=await fetchVersionInfo();

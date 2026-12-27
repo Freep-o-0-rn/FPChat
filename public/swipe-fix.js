@@ -63,16 +63,22 @@
     root.style.transform = `translate3d(${x}px,0,0)`;
     root.style.opacity = String(Math.max(.72, 1 - x / width * .22));
   };
+  let committingSettingsRoot = null;
   const commitModernSettingsBack = () => {
     const root = modernSettingsRoot();
     if (!root) return false;
+    if (committingSettingsRoot === root) return true;
+    const back = root.querySelector('.fp-settings131-back');
+    if (!back || back.disabled || !back.onclick || back.classList.contains('fp-storage167-disabled-back')) {
+      resetModernSettingsVisual();return true;
+    }
+    committingSettingsRoot = root;
     root.classList.add('fp-settings131-anim');
     root.style.transform = 'translate3d(105%,0,0)';
     root.style.opacity = '.7';
     setTimeout(() => {
-      const back = document.querySelector('.fp-settings131-back');
-      if (back) back.click();
-      else resetModernSettingsVisual(false);
+      if (committingSettingsRoot === root) committingSettingsRoot = null;
+      if (root.isConnected && modernSettingsRoot() === root && back.isConnected) back.click();
     }, 135);
     return true;
   };
@@ -157,7 +163,7 @@
       else if (typeof showChatsList === 'function') showChatsList();
     } catch {}
     try {
-      history.replaceState({ ...history.state, fpchat: true, fpchatGuard: true }, '', '/');
+      history.replaceState({ ...history.state, fpchat: true }, '', '/');
     } catch {}
   };
 
@@ -203,24 +209,8 @@
     document.getElementById("backBtn")?.remove();
   } catch {}
 
-  // Keep one same-document history guard so iOS cannot reveal an older boot
-  // document when it recognizes a native edge-back gesture.
-  try {
-    history.scrollRestoration = "manual";
-    history.replaceState({ ...history.state, fpchat: true, fpchatGuard: true }, "", location.href);
-    if (typeof window.pushAppHistoryState === "function") {
-      window.pushAppHistoryState = () => {
-        try {
-          history.scrollRestoration = "manual";
-          if (history.state?.fpchatGuard) return;
-          history.replaceState({ ...history.state, fpchat: true }, "", location.href);
-          history.pushState({ fpchat: true, fpchatGuard: true }, "", location.href);
-        } catch {}
-      };
-    }
-  } catch {}
-
-
+  // app.js owns and rearms the same-document history guard.
+  // Never mark a popped base entry as the guard here.
   // Build 192: the existing navigation owner resolves the top UI surface.
   // No additional touch recognizer, history stack, or scroll writer.
   // Closing delegates to the actual feature owner / existing cancel button.

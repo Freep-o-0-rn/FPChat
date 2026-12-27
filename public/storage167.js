@@ -474,7 +474,7 @@
     return typeof renderSettings === 'function' && typeof els !== 'undefined' && els?.content;
   }
 
-  function mountPage(title, bodyHtml, onBack, { swipe = true, hideBack = false } = {}) {
+  function mountPage(title, bodyHtml, onBack, { hideBack = false } = {}) {
     if (!settingsReady()) return null;
     activeStorageRoot = null;
     els.content.innerHTML = `<div class="fp-settings131" data-page="storage167"><div class="fp-settings131-header"><button class="fp-settings131-back${hideBack ? ' fp-storage167-disabled-back' : ''}" type="button" aria-label="Назад">${BACK_SVG}</button><h2>${escapeHtml167(title)}</h2><span></span></div><div class="fp-settings131-body">${bodyHtml}</div></div>`;
@@ -485,39 +485,8 @@
       if (event.target.closest('input,textarea,select,[contenteditable="true"]')) return;
       event.preventDefault();
     }, true);
-    if (root && swipe && !hideBack) installBackSwipe(root, onBack);
+    // All Settings edge-back gestures belong to swipe-fix.js.
     return root;
-  }
-
-  function installBackSwipe(root, goBack) {
-    if (typeof PointerEvent === 'undefined') return;
-    const EDGE = 32;
-    let gesture = null;
-    const down = (event) => {
-      if (event.pointerType === 'mouse' || event.button !== 0 || event.clientX > EDGE || event.target.closest('input,select,button')) return;
-      gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, mode: '' };
-    };
-    const move = (event) => {
-      if (!gesture || gesture.id !== event.pointerId) return;
-      const dx = event.clientX - gesture.x;
-      const dy = event.clientY - gesture.y;
-      if (!gesture.mode && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) gesture.mode = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.15 ? 'back' : 'other';
-      if (gesture.mode !== 'back') return;
-      event.preventDefault();
-      gesture.dx = Math.max(0, dx);
-      root.style.transform = `translate3d(${Math.min(gesture.dx, root.clientWidth * .88)}px,0,0)`;
-    };
-    const finish = (event) => {
-      if (!gesture || gesture.id !== event.pointerId) return;
-      const commit = gesture.mode === 'back' && gesture.dx >= 82;
-      gesture = null;
-      root.style.transform = '';
-      if (commit) goBack();
-    };
-    root.addEventListener('pointerdown', down, { passive: true });
-    root.addEventListener('pointermove', move, { passive: false });
-    root.addEventListener('pointerup', finish, { passive: true });
-    root.addEventListener('pointercancel', finish, { passive: true });
   }
 
   function renderMainSettings() {
@@ -641,7 +610,7 @@
         <div id="fpStorage167Percent" class="fp-storage167-percent">0%</div>
         <div id="fpStorage167ProgressText" class="fp-storage167-progress-text">Пожалуйста, не закрывайте приложение до завершения очистки кэша.</div>
         <div class="fp-storage167-progress"><span id="fpStorage167ProgressBar"></span></div>
-      </div>`, () => {}, { swipe: false, hideBack: true });
+      </div>`, () => {}, { hideBack: true });
     if (!root) return;
     const percentNode = root.querySelector('#fpStorage167Percent');
     const textNode = root.querySelector('#fpStorage167ProgressText');

@@ -23,8 +23,6 @@ const index = read('public/index.html');
 const version = JSON.parse(read('public/version.json'));
 const pkg = JSON.parse(read('package.json'));
 const updater = read('update.bat');
-const buildUi = read('public/build165-ui.js');
-const settingsUi = read('public/settings-ui131.js');
 
 for (const source of [
   reactionServer,
@@ -149,8 +147,7 @@ assert(interaction.includes("code = error?.name === 'AbortError'"), 'active-room
 assert.match(version.build,/^\d+(?:\.\d+)*$/,'invalid build metadata');
 assert(Number(version.build.split('.')[0])>=188,'expected an integrating build');
 assert(updater.includes(`set "EXPECTED_BUILD=${version.build}"`), 'updater does not require the current build');
-assert(buildUi.includes(`const BUILD_LABEL = 'Build ${version.build}';`), 'build UI label disagrees with version.json');
-assert(settingsUi.includes(`const BUILD = '${version.build}';`), 'settings UI label disagrees with version.json');
+require('./regression182-build-label.cjs');
 assert.equal(pkg.scripts['test:188'], 'npm run test:188.8', 'final Build 188 alias missing');
 
 // Server domain acceptance with real SQLite.
