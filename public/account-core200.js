@@ -359,7 +359,7 @@
     localStorage.setItem(NICK,data.nick);
     localStorage.setItem(AVATAR,data.avatar);
   }
-  let running=null,lastConflicts=[];
+  let running=null,lastConflicts=[],syncedAvatar203=null,avatarReconciled203=false,avatarChecking203=null,avatarGeneration203=0;
   async function syncOnce(){
     const d=await device(),{raw,...record}=d;
     const head=await api('me',{version:d.version});
@@ -393,6 +393,7 @@
     }
     for(const room of conflicts)retained.add(room);
     lastConflicts=[...conflicts];
+    syncedAvatar203={account:d.account,version,login:head.login,photo:next.avatar};
     return {...head,localCount:retained.size,conflicts:lastConflicts};
   }
   function sync(){
@@ -429,9 +430,43 @@
     },'danger');
   }
   const deviceLabel=()=>platform()+' · '+(/Edg\//.test(navigator.userAgent)?'Edge':/Firefox/.test(navigator.userAgent)?'Firefox':/Chrome|CriOS/.test(navigator.userAgent)?'Chrome':'Safari');
+  // A publication can be repaired only after the existing encrypted vault
+  // has synchronized, and only from its current avatar. Never upload a hidden
+  // avatar or restore an explicitly deleted server publication.
+  function reconcileAvatar203(){
+    const snapshot=syncedAvatar203,generation=avatarGeneration203;
+    if(avatarReconciled203||!snapshot||snapshot.account!==read(MARK)||snapshot.photo!==(read(AVATAR)||''))return;
+    if(avatarChecking203)return avatarChecking203;
+    const current=()=>generation===avatarGeneration203&&read(MARK)===snapshot.account&&syncedAvatar203?.version===snapshot.version&&(read(AVATAR)||'')===snapshot.photo;
+    avatarChecking203=(async()=>{
+      const {card}=await api('card-settings');
+      if(!current())return;
+      let resolved=card;
+      if(snapshot.photo&&!card.photo&&card.photoState==='legacy'&&(card.revision===0||card.photoScope!=='none')){
+        resolved=(await api('avatar-bootstrap201',{photo:snapshot.photo,version:snapshot.version})).card;
+        if(!current())return;
+        if(!resolved.photo&&resolved.photoState==='legacy')return;
+      }
+      const authoritative=resolved.photo|| (resolved.photoState==='deleted'?'':null);
+      if(authoritative!==null&&authoritative!==snapshot.photo){
+        if(authoritative)localStorage.setItem(AVATAR,authoritative);else localStorage.removeItem(AVATAR);
+        await sync();
+      }
+      avatarReconciled203=true;
+    })().catch(()=>{}).finally(()=>{
+      avatarChecking203=null;
+      if(generation!==avatarGeneration203)queueMicrotask(reconcileAvatar203);
+    });
+    return avatarChecking203;
+  }
+  function avatarPublicationChanged203(username){
+    if(!syncedAvatar203||syncedAvatar203.account!==read(MARK)||syncedAvatar203.login!==username)return;
+    avatarReconciled203=false;avatarGeneration203++;
+    window.dispatchEvent(new Event('fpchat:account-change'));
+  }
   async function boot(){
     if(!read(MARK))return true;
-    try{await sync();}
+    try{await sync();void reconcileAvatar203();}
     catch(e){
       if(['SESSION_REQUIRED','LOCKED','DECRYPT'].includes(e.message)){location.replace('/account?mode=locked');return false;}
       // A transient API failure is not a logged-out account. Keep the last
@@ -466,7 +501,7 @@
     showStatus();
     function update(){
       if(leaving||document.hidden)return;
-      sync().then(showStatus).catch(e=>{
+      sync().then(()=>{showStatus();void reconcileAvatar203();}).catch(e=>{
         if(['SESSION_REQUIRED','LOCKED'].includes(e.message)){location.replace('/account?mode=locked');return;}
         if(document.getElementById('fp-sync-warning200'))return;
         const a=document.createElement('a');a.href='/account';a.id='fp-sync-warning200';
@@ -531,5 +566,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge});
+    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203});
 })();

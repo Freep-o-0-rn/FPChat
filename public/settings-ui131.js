@@ -258,11 +258,6 @@
       };
       const savePhotoScope = scope => {
         if (!signedIn || !photoRadios.length) return;
-        if (scope !== 'none' && !localPhoto()) {
-          setPhotoRadios(confirmedPhotoScope);
-          setStatus('Сначала добавьте фотографию в профиле.', 'error');
-          return;
-        }
         const ticket=++photoSaveRevision;
         setStatus('Сохраняем…');
         // Последовательная очередь: быстрые переключения не теряются и не
@@ -272,7 +267,8 @@
             const publish = async card => {
               let photo = card.photo || '';
               if (scope === 'none') photo = '';
-              else if (!photo) photo = localPhoto();
+              else if (!photo && card.photoState !== 'deleted') photo = localPhoto();
+              if(scope!=='none'&&!photo)throw Error('PHOTO_REQUIRED');
               return window.FPAccount200.api('card-settings', {
                 save: true, revision: card.revision, bio: card.bio, bioScope: card.bioScope, photoScope: scope, photo
               });
@@ -294,10 +290,10 @@
             statusTimer = setTimeout(() => {
               if (status.isConnected && status.textContent === 'Сохранено') setStatus('');
             }, 1200);
-          } catch {
+          } catch(error) {
             if(ticket!==photoSaveRevision)return;
             setPhotoRadios(confirmedPhotoScope);
-            setStatus('Не удалось сохранить настройку.', 'error');
+            setStatus(error?.message==='PHOTO_REQUIRED'?'Сначала добавьте фотографию в профиле.':'Не удалось сохранить настройку.', 'error');
           }
         });
         return photoSaveChain;

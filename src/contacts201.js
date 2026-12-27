@@ -1,14 +1,17 @@
 'use strict';
 // Account-owned phone book. No device IDs or account IDs leave this API.
 // A saved contact is not a friendship and never grants access to a room.
-const {randomUUID}=require('crypto');
+const {randomUUID,createHmac,timingSafeEqual}=require('crypto');
 function installContacts201({db,post,authorized,current,owns,check,sockets,ownerDevices,userBlocks}){
   db.exec(`CREATE TABLE IF NOT EXISTS contacts201(
     id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE,
     subject TEXT NOT NULL, name TEXT NOT NULL, alias TEXT NOT NULL DEFAULT '',
     UNIQUE(owner,subject));
     CREATE INDEX IF NOT EXISTS contacts201_subject ON contacts201(subject);
-    CREATE TABLE IF NOT EXISTS contact_migration201(owner TEXT NOT NULL,room TEXT NOT NULL,PRIMARY KEY(owner,room));`);
+    CREATE TABLE IF NOT EXISTS contact_migration201(owner TEXT NOT NULL,room TEXT NOT NULL,PRIMARY KEY(owner,room));
+    CREATE TABLE IF NOT EXISTS avatar_room_claims203(
+      account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE,
+      room TEXT NOT NULL,device TEXT NOT NULL,PRIMARY KEY(room,device));`);
   const cols=db.prepare('PRAGMA table_info(rooms)').all().map(x=>x.name);
   for(const [key,def] of [['avatar201_iv',"TEXT NOT NULL DEFAULT ''"],['avatar201_ciphertext',"TEXT NOT NULL DEFAULT ''"],['avatar201_revision','INTEGER NOT NULL DEFAULT 0']]){
     if(!cols.includes(key))db.exec('ALTER TABLE rooms ADD COLUMN '+key+' '+def);
@@ -27,19 +30,85 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
   const roomById=sql("SELECT * FROM rooms WHERE public_id=? AND status='open' AND (expires206 IS NULL OR expires206>?)");
   const participants=sql('SELECT * FROM participants WHERE room_id=? ORDER BY id');
   const imported=sql('SELECT 1 FROM account_room_imports206 WHERE account=? AND room=? AND device=?');
+  const registered=sql('SELECT id FROM accounts200 WHERE principal=? UNION SELECT account AS id FROM account_guests200 WHERE principal=?');
+  // A room import alone is not ownership proof. Only a frozen recovery
+  // challenge or a verified guest cookie may bind a participant for photos.
+  const claim=sql(`SELECT a.principal,c.account FROM avatar_room_claims203 c
+    JOIN account_room_imports206 i ON i.account=c.account AND i.room=c.room AND i.device=c.device
+    JOIN accounts200 a ON a.id=c.account WHERE c.room=? AND c.device=?`);
+  const saveClaim=sql(`INSERT INTO avatar_room_claims203(account,room,device) VALUES(?,?,?)
+    ON CONFLICT(room,device) DO UPDATE SET account=excluded.account`);
+  const enrollment=sql(`SELECT e.proof,e.room,e.salt FROM enrollment200 e
+    JOIN rooms r ON r.public_id=e.room JOIN participants p ON p.room_id=r.id AND p.device_id=e.principal
+    JOIN recovery c ON c.room_id=r.id AND c.device_id=e.principal
+    WHERE e.principal=? AND p.access_revoked=0 AND c.revoked=0`);
+  const olderProof=sql(`SELECT f.room,f.salt,f.proof FROM guest_login_proofs206 f
+    JOIN rooms r ON r.public_id=f.room JOIN recovery c ON c.room_id=r.id AND c.device_id=f.guest
+    JOIN participants p ON p.room_id=r.id AND p.device_id=f.guest
+    WHERE f.guest=? AND f.room=? AND c.revoked=0 AND p.access_revoked=0
+      AND c.recovery_verifier=f.proof AND c.recovery_salt=f.salt`);
   let photoAccess;
   const access=()=>photoAccess??=require('./profile-cards206').createPhotoAccess(db);
   const roomIdOK=v=>typeof v==='string'&&/^[a-z0-9]{16}$/i.test(v);
+  function membership(id,device){
+    if(!roomIdOK(id)||typeof device!=='string'||device.length>64)return null;
+    const room=roomById.get(id,Date.now());if(!room)return null;
+    const members=participants.all(room.id),mine=members.find(x=>x.device_id===device&&!x.access_revoked);
+    if(!mine)return null;
+    return {room,viewer:device,peer:members.find(x=>x.id!==mine.id&&!x.access_revoked&&!x.device_id.startsWith('blocked-attempt:')),creator:members[0]?.id===mine.id,members};
+  }
   function roomAccess(req,id,device){
     if(!roomIdOK(id)||typeof device!=='string')return null;
     const me=current(req);
     if(me){
       if(!ownerDevices(me.account).includes(device)&&!imported.get(me.account,id,device))return null;
     }else if(!owns(req,device))return null;
-    const room=roomById.get(id,Date.now());if(!room)return null;
-    const members=participants.all(room.id),mine=members.find(x=>x.device_id===device&&!x.access_revoked);
-    if(!mine)return null;
-    return {room,viewer:device,peer:members.find(x=>x.id!==mine.id&&!x.access_revoked&&!x.device_id.startsWith('blocked-attempt:')),creator:members[0]?.id===mine.id,members};
+    return membership(id,device);
+  }
+  // Read-only avatar challenge for a historical guest. The proof is tied to
+  // this room and participant, and is based on the frozen enrollment evidence,
+  // never on a mutable recovery verifier or a bare device id.
+  function avatarAccess(req,entry){
+    const id=entry?.roomId,device=entry?.deviceId,d=membership(id,device);
+    if(!d)return {};
+    const me=current(req),owner=registered.get(device,device);
+    if(d.room.mode206?.startsWith('private')){
+      return {data:roomAccess(req,id,device)};
+    }
+    if(owner){
+      return me?.account===owner.id?{data:{...d,principal:me.principal,verified:true}}:{};
+    }
+    const importedRoom=!!me&&!!imported.get(me.account,id,device);
+    if(me&&!importedRoom)return {};
+    if(importedRoom&&claim.get(id,device)?.account===me.account)
+      return {data:{...d,principal:me.principal,verified:true}};
+    if(!me&&owns(req,device))return {data:{...d,principal:device,verified:true}};
+    // Preserve the existing room-only import path, but an unproved import
+    // grants neither a peer audience nor an identity mapping by itself.
+    const fallback=importedRoom?{data:{...d,principal:me.principal,verified:false}}:{};
+    const anchor=enrollment.get(device),older=olderProof.get(device,id);
+    const keys=[anchor,older].filter(x=>x?.proof&&x.room&&x.salt);
+    if(typeof entry.proof==='string'&&/^[a-f0-9]{64}$/.test(entry.proof)&&typeof entry.proofRoom==='string'){
+      const key=keys.find(x=>x.room===entry.proofRoom);
+      if(key){
+        const expected=createHmac('sha256',key.proof).update(JSON.stringify(['FPChat/avatar203',id,device,me?.account||''])).digest();
+        if(timingSafeEqual(expected,Buffer.from(entry.proof,'hex'))){
+          if(importedRoom){
+            const previous=claim.get(id,device);
+            saveClaim.run(me.account,id,device);
+            if(d.peer){
+              const peer=d.peer.device_id,peerOwner=registered.get(peer,peer)||claim.get(id,peer);
+              const targets=[peer,...(peerOwner?ownerDevices(peerOwner.id||peerOwner.account):[])];
+              notify(targets,{type:'room:avatar201',roomId:id,hasPhoto:!previous});
+            }
+            if(previous&&previous.account!==me.account)notify(ownerDevices(previous.account),{type:'room:avatar201',roomId:id,hasPhoto:false});
+          }
+          return {data:{...d,principal:me?.principal||device,verified:true}};
+        }
+      }
+      return fallback;
+    }
+    return {...fallback,challenge:keys.length?{roomId:id,keys:keys.map(({room,salt})=>({room,salt}))}:null};
   }
   function notify(ids,payload){
     const raw=JSON.stringify(payload);
@@ -125,20 +194,26 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
   // claimed target ID. Private room photos are encrypted using the room key.
   post('room-faces201',(req,res,b)=>{
     check(Array.isArray(b.rooms)&&b.rooms.length<=20,'ROOM_FACES');
-    const photos=access(),faces=[];
+    const photos=access(),faces=[],challenges=[];
     for(const entry of b.rooms){
-      const d=roomAccess(req,entry?.roomId,entry?.deviceId);if(!d)continue;
-      const {room,peer,viewer,creator}=d;
+      const {data:d,challenge}=avatarAccess(req,entry);
+      if(challenge)challenges.push(challenge);
+      if(!d)continue;
+      const {room,peer,viewer,principal=viewer,creator,verified}=d;
       if(room.mode206?.startsWith('private')){
         faces.push({roomId:room.public_id,privateRoom:true,creator,revision:room.avatar201_revision,
           iv:room.avatar201_iv,ciphertext:room.avatar201_ciphertext});
       }else{
-        const personId=peer&&person(peer.device_id),p=personId&&profile.get(personId),rel=peer&&photos.relation(viewer,peer.device_id);
-        faces.push({roomId:room.public_id,displayName:rel?.blocked?'':(p?.visible?p.name:peer?.display_name)||'',
-          username:!rel?.blocked&&p?.visible?p.username:null,photo:peer?photos.photoFor(viewer,peer.device_id,{roomKnown:true}):''});
+        const personId=peer&&person(peer.device_id),p=personId&&profile.get(personId);
+        // Only verified room-scoped claims select an old peer's account photo;
+        // their name/username and other profile data keep the old rules.
+        const photoPerson=peer&&(registered.get(peer.device_id,peer.device_id)?personId:claim.get(room.public_id,peer.device_id)?.principal||personId);
+        const rel=peer&&photos.relation(principal,photoPerson,{roomViewer:viewer,roomSubject:peer.device_id});
+        faces.push({roomId:room.public_id,peerParticipantId:peer?.id||null,displayName:rel?.blocked?'':(p?.visible?p.name:peer?.display_name)||'',
+          username:!rel?.blocked&&p?.visible?p.username:null,photo:peer?photos.photoFor(principal,photoPerson,{roomKnown:!!verified,roomViewer:viewer,roomSubject:peer.device_id}):''});
       }
     }
-    return {faces};
+    return {faces,challenges};
   });
   post('room-avatar201',(req,res,b)=>{
     const d=roomAccess(req,b.roomId,b.deviceId);

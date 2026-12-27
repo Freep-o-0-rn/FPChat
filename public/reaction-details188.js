@@ -326,10 +326,20 @@
     stats.closes += 1;
   }
 
-  function renderAvatar(row) {
+  function renderAvatar(row,roomId) {
     const avatar = document.createElement('span');
     avatar.className = 'fp-reaction-details188-avatar';
     const url = String(row?.avatarUrl || row?.profile?.avatarUrl || '').trim();
+    // For a personal/legacy room, display the verified room peer even if
+    // username discovery is disabled. Never substitute a private room photo.
+    const info=typeof STORAGE!=='undefined'?STORAGE.get(STORAGE.roomState(roomId)):null;
+    if(!row?.isSelf&&info?.deviceId&&!info.mode206?.startsWith('private')&&window.FPChatAvatars206){
+      const face=window.FPChatAvatars206.roomFace(roomId);
+      if(!face||Number(face.peerParticipantId)===Number(row.participantId)){
+        window.FPChatAvatars206.mountRoom(avatar,roomId,row.displayName,false,row.participantId);
+        return avatar;
+      }
+    }
     if (url) {
       const image = document.createElement('img');
       image.alt = '';
@@ -415,7 +425,7 @@
     root.className = 'fp-reaction-details188-row';
     root.dataset.participantId = String(row?.participantId || '');
 
-    const avatar = renderAvatar(row);
+    const avatar = renderAvatar(row,state.roomId);
     const copy = document.createElement('span');
     copy.className = 'fp-reaction-details188-copy';
 

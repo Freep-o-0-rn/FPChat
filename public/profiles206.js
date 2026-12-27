@@ -120,11 +120,11 @@ async function publication(host,avatar){
         if(bs.value==='none'&&bio.value.trim()&&!card.bio){
           note.textContent='Выберите, кто увидит описание.';return;
         }
-        if(card.photoScope!=='none'&&!photo){note.textContent='Сначала добавьте фото.';return;}
+        if(card.photoScope!=='none'&&!card.photo&&!photo){note.textContent='Сначала добавьте фото.';return;}
         for(const input of [save,bio,bs])input.disabled=true;
         try{
           const result=await A.api('card-settings',{save:true,revision:card.revision,bio:bs.value==='none'?'':bio.value.trim(),
-            bioScope:bs.value,photoScope:card.photoScope,photo:card.photoScope==='none'?'':photo});
+            bioScope:bs.value,photoScope:card.photoScope,photo:card.photoScope==='none'?'':card.photo});
           Object.assign(card,result.card);bio.value=card.bio;measure();note.textContent='Изменения сохранены';save.hidden=true;
         }catch(e){note.textContent=e.message==='CARD_CHANGED'?'Профиль изменён на другом устройстве. Откройте его заново.':'Не удалось сохранить. Попробуйте ещё раз.';}
         finally{save.disabled=bio.disabled=bs.disabled=false;}
@@ -248,7 +248,10 @@ function publicSheet({sheet,avatar,handle,user,info}){
   // Build 200.6: единственный кэш карточки и живое обновление открытого экрана.
   const applyCard=card=>{
     if(!sheet.isConnected)return;
-    if(card?.photo){
+    if(user.room206&&!STORAGE.get(STORAGE.roomState(user.room206))?.mode206?.startsWith('private')){
+      window.FPChatAvatars206.mountRoom(avatar,user.room206,user.displayName,false,null,true);
+      clickable(avatar,'Открыть аватар',()=>{if(avatar.querySelector('img'))zoom(avatar,user.displayName);});
+    }else if(card?.photo){
       paint(avatar,user.displayName,card.photo);
       clickable(avatar,'Открыть аватар',()=>zoom(avatar,user.displayName));
     }else if(avatar.querySelector('img')){

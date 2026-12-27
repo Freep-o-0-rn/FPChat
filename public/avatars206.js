@@ -9,7 +9,7 @@
   // TTL — только дополнительный механизм актуализации, не основной.
   const TTL_MS = 5 * 60 * 1000;
   const MAX_ENTRIES = 500;
-  const RETRY_MS=1500;
+  const RETRY_MS=1500, EMPTY_TTL_MS=60000, MISSING_TTL_MS=15000;
 
   const cache = new Map();   // username -> {photo, bio, ts}
   const seq = new Map();     // username -> число версий (защита от устаревших ответов)
@@ -21,7 +21,7 @@
   const live=(node,map,b)=>node.isConnected&&map.get(node)===b;
   const roomInfo=id=>{try{return STORAGE.get(STORAGE.roomState(id));}catch{return null;}};
   const roomKey=id=>{const info=roomInfo(id);return info?.deviceId&&info?.secret?JSON.stringify([info.deviceId,id,info.secret]):'';};
-  function fresh(entry){return !!entry&&Date.now()-entry.ts<TTL_MS;}
+  function fresh(entry){return !!entry&&Date.now()-entry.ts<(entry.missing?MISSING_TTL_MS:!entry.privateRoom&&!entry.photo?EMPTY_TTL_MS:TTL_MS);}
   function cachedRoom(id){const key=roomKey(id);return key?roomCache.get(key)||null:null;}
   function roomValid(id){const v=roomInfo(id);return !!(v?.secret&&v?.deviceId&&(!v.expires206||v.expires206>Date.now())&&!state.chats.some(c=>c.roomId===id&&c.closed));}
   function scheduleCleanup(){if(cleanupQueued)return;cleanupQueued=true;queueMicrotask(()=>{cleanupQueued=false;cleanup();});}
@@ -160,6 +160,7 @@
   }
   function ingest(payload) {
     const username=norm(payload?.username);if(!username)return false;
+    window.FPAccount200?.avatarPublicationChanged203?.(username);
     // Older servers do not advertise the current permission; fail closed.
     invalidate(username,{hard:payload.photoVisible!==true,bioRevoked:payload.bioVisible===false});return true;
   }
@@ -235,6 +236,13 @@
     node.append(icon);
   }
   function drawRoom(node,b,entry){
+    if(b.profileOnly){ // a public profile must never display an encrypted room photograph
+      paint(node,b.name,entry?.privateRoom?'':entry?.photo||'',b.id);return;
+    }
+    if(b.participantId!==null&&b.participantId!==undefined){
+      const photo=!entry?.privateRoom&&Number(entry?.peerParticipantId)===Number(b.participantId)?entry.photo:'';
+      paint(node,b.name,photo,b.id+':'+b.participantId);return;
+    }
     const privateRoom=b.privateRoom||entry?.privateRoom;
     const photo=entry?.photo||'',name=b.name||entry?.displayName||'FP';
     paint(node,name,photo,entry?.username||b.id,privateRoom&&!photo?'':initials(name));
@@ -249,10 +257,10 @@
       if(b.visible&&!fresh(cachedRoom(b.id)))queueRoom(b.id);
     }
   },{rootMargin:'150px'}):null;
-  function mountRoom(node,id,name,privateRoom=false){
+  function mountRoom(node,id,name,privateRoom=false,participantId=null,profileOnly=false){
     if(!node||!id)return;
     const previous=roomBindings.get(node);
-    const b={id,name,privateRoom,visible:previous?.visible??!observer};roomBindings.set(node,b);scheduleCleanup();
+    const b={id,name,privateRoom,participantId,profileOnly,visible:previous?.visible??!observer};roomBindings.set(node,b);scheduleCleanup();
     drawRoom(node,b,roomValid(id)?cachedRoom(id):null);
     if(observer&&!previous)observer.observe(node);
     if(b.visible&&!fresh(cachedRoom(id)))queueRoom(id);
@@ -261,6 +269,36 @@
     if(!roomValid(id)||!navigator.onLine||Date.now()<(roomRetry.get(id)||0))return;
     if(roomInflight.get(id)===(roomVersions.get(id)||0))return;
     pendingRooms.add(id);if(!roomTimer&&!roomRunning)roomTimer=setTimeout(flushRooms,24);
+  }
+  async function fetchRoomFaces(requested){
+    const account=window.FPAccount200;
+    const rooms=requested.map(({roomId,deviceId})=>({roomId,deviceId}));
+    const result=await account.api('room-faces201',{rooms});
+    if(!Array.isArray(result.faces))throw Error('ROOM_FACE_RESPONSE');
+    const faces=result.faces.slice(),retry=[];
+    for(const challenge of Array.isArray(result.challenges)?result.challenges:[]){
+      const item=requested.find(x=>x.roomId===challenge.roomId);
+      if(!item||!roomValid(item.roomId)||roomInfo(item.roomId)?.deviceId!==item.deviceId)continue;
+      const keys=Array.isArray(challenge.keys)?challenge.keys:[];
+      for(const {room,salt} of keys.slice().sort((a,b)=>Number(b.room===item.roomId)-Number(a.room===item.roomId))){
+        const info=roomInfo(room);
+        if(info?.deviceId!==item.deviceId||!info.recoveryCode||typeof salt!=='string')continue;
+        try{
+          const enc=new TextEncoder(),digest=await crypto.subtle.digest('SHA-256',enc.encode(info.recoveryCode+':'+salt));
+          const verifier=btoa(String.fromCharCode(...new Uint8Array(digest)));
+          const key=await crypto.subtle.importKey('raw',enc.encode(verifier),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+          const mac=await crypto.subtle.sign('HMAC',key,enc.encode(JSON.stringify(['FPChat/avatar203',item.roomId,item.deviceId,account.read(account.MARK)||''])));
+          const proof=Array.from(new Uint8Array(mac),byte=>byte.toString(16).padStart(2,'0')).join('');
+          retry.push({roomId:item.roomId,deviceId:item.deviceId,proofRoom:room,proof});break;
+        }catch{}
+      }
+    }
+    if(retry.length){
+      const second=await account.api('room-faces201',{rooms:retry});
+      if(!Array.isArray(second.faces))throw Error('ROOM_FACE_RESPONSE');
+      for(const face of second.faces){const index=faces.findIndex(x=>x.roomId===face.roomId);if(index>=0)faces[index]=face;else faces.push(face);}
+    }
+    return faces;
   }
   async function flushRooms(){
     roomTimer=0;if(roomRunning)return;roomRunning=true;
@@ -272,8 +310,7 @@
         for(const item of requested)roomInflight.set(item.roomId,item.version);
         let faces;
         try{
-          const result=await window.FPAccount200.api('room-faces201',{rooms:requested.map(({roomId,deviceId})=>({roomId,deviceId}))});
-          if(!Array.isArray(result.faces))throw Error('ROOM_FACE_RESPONSE');faces=result.faces;
+          faces=await fetchRoomFaces(requested);
         }catch(error){
           if(epoch===myEpoch){
             if(['SESSION_REQUIRED','LOCKED','FORBIDDEN'].includes(error?.message))clear();
@@ -290,7 +327,7 @@
           if(face?.privateRoom&&face.ciphertext)try{photo=await decryptRoomText(item.roomId,face);}catch{photo='';}
           if(epoch!==myEpoch||(roomVersions.get(item.roomId)||0)!==item.version||roomKey(item.roomId)!==item.key){finish();continue;}
           finish();
-          const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
+          const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',peerParticipantId:face?.peerParticipantId,displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,missing:!face,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
           roomRetry.delete(item.roomId);roomCache.set(item.key,entry);
           if(!entry.privateRoom&&entry.displayName&&typeof rememberPeer206==='function')rememberPeer206(item.roomId,{displayName:entry.displayName});
           let bytes=[...roomCache.values()].reduce((n,v)=>n+v.photo.length,0);
@@ -325,7 +362,7 @@
   function roomFace(id){return roomValid(id)?cachedRoom(id):null;}
   async function roomCard(id){
     const v=roomInfo(id);if(!v?.deviceId)return null;
-    return (await window.FPAccount200.api('room-faces201',{rooms:[{roomId:id,deviceId:v.deviceId}]})).faces?.[0]||null;
+    return (await fetchRoomFaces([{roomId:id,deviceId:v.deviceId}]))[0]||null;
   }
   async function setRoomPhoto(id,file){
     const info=roomInfo(id),card=await roomCard(id);

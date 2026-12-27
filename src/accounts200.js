@@ -237,7 +237,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   }
   const ownerDevices=accountId=>{const row=byId.get(accountId);return row?[row.principal,...linked(accountId)]:[];};
   require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
-  require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
+  const profileCards=require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
     const row=legacy.get(id);
@@ -345,7 +345,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       }
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
-      if(b.publishedPhoto)sql("INSERT INTO profile_cards206(account,photo,photo_scope) VALUES(?,?,'peers')").run(aid,b.publishedPhoto);
+      if(b.publishedPhoto)sql("INSERT INTO profile_cards206(account,photo,photo_scope,photo_state203) VALUES(?,?,'peers','present')").run(aid,b.publishedPhoto);
       if(b.challenge)sql('INSERT INTO account_questions206 VALUES (?,?,?)').run(aid,b.challenge.question.trim(),b.challenge.salt);
       sql(`INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,login,login,name);
@@ -367,6 +367,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     // A clean registration uses an unrelated new identity. Leave the old
     // cookie intact until the browser has installed the replacement profile.
     if(!b.ticket)setCookie(req,res,'guest','');
+    if(b.publishedPhoto)profileCards.broadcastCardChange(a.id);
     return issue(req,res,a);
   });
   post('finish-clean',(req,res)=>{
