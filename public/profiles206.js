@@ -156,6 +156,8 @@ function owner({body,hero,avatar,nickCard,card,signedIn,nickInput}){
   if(signedIn){
     const settings=el('div','fp-settings131-card p-about206');
     menu.after(settings);void publication(settings,avatar);
+    const logout=menu.querySelector('[data-open=logout]');
+    if(logout){const bottom=el('div','fp-settings131-group');bottom.append(logout);settings.after(bottom);}
     nickCard.after(card);
   }else nickCard.after(card);
   return (username,nick)=>{

@@ -24,7 +24,7 @@ run(async({newClient,origin,errors,temp})=>{
     await p.evaluate(()=>setView('settings'));
     await p.locator(main).waitFor();
     assert.deepEqual(await p.locator(main+' .fp-settings131-row .fp-settings131-copy b').allTextContents(),
-      ['Профиль','Уведомления','Конфиденциальность','Оформление','Устройства','Данные и хранилище','Резервная копия профиля','О приложении']);
+      ['Профиль','Уведомления','Конфиденциальность',...(await p.evaluate(()=>!!localStorage.getItem('fpchat:account200'))?['Безопасность']:[]),'Оформление','Устройства','Данные и хранилище','Резервная копия профиля','О приложении']);
     const icon=p.locator(main+' [data-open=devices200] .fp-settings131-icon');
     assert(await icon.locator('svg rect').isVisible());
     assert.notEqual(await icon.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
@@ -162,6 +162,8 @@ run(async({newClient,origin,errors,temp})=>{
   await b(sender,'Изменить аватар');await sender.locator('#avatar').waitFor();
   await b(sender,'Назад');await sender.locator(profile).waitFor();
   await b(sender,'Безопасность');await sender.locator('#password').waitFor();
+  await b(sender,'Настроить PIN-код');await sender.fill('#password',pw);await sender.fill('#nextPin204','5742');await sender.fill('#repeatPin204','5742');
+  await b(sender,'Сохранить');await sender.getByText('Настроен',{exact:true}).waitFor();
   await sender.click('#back');await sender.locator(profile).waitFor();
   await b(sender,'Управление аккаунтом');
   await sender.getByText('ID аккаунта',{exact:true}).waitFor();
@@ -179,8 +181,9 @@ run(async({newClient,origin,errors,temp})=>{
   await b(sender,'Подключить новое устройство');
   const linked=await client(390);await linked.goto(origin+'/account?mode=login');
   await b(linked,'Войти по QR-коду');
-  const code=await linked.locator('details textarea').inputValue();
-  await sender.fill('#pairCode',code);await sender.fill('#password',pw);await b(sender,'Разрешить доступ');
+  const qr=await linked.locator('img.qr').screenshot();
+  await sender.locator('#qrFile204').setInputFiles({name:'qr.png',mimeType:'image/png',buffer:qr});
+  await b(sender,'Подтвердить вход');await sender.fill('#pin204','5742');
   await linked.waitForURL(origin+'/');await ready(linked);await open(linked);
   await linked.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
   await sender.locator('#title').filter({hasText:'Устройства'}).waitFor();
@@ -232,7 +235,7 @@ run(async({newClient,origin,errors,temp})=>{
     await b(reset,'Подтвердить ключом доступа');await reset.getByRole('button',{name:'Роли аккаунтов'}).waitFor();
     assert.equal(await check(reset,'roles/read',{login:'private_test200'}),'SELF_ROLE');
     assert.equal((await check(reset,'me')).staffUnlocked,true);
-    await b(reset,'Выйти на этом устройстве');
+    await b(reset,'Выйти на этом устройстве');await b(reset,'Выйти');
     await reset.waitForURL(/account\?mode=login/);
     await reset.fill('#login','private_test200');await b(reset,'Войти с ключом доступа');
     await reset.fill('#recovery',backup);await b(reset,'Открыть чаты');

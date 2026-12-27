@@ -7,7 +7,8 @@ const os=require('node:os');
 const crypto=require('node:crypto');
 const actions=new Set(['register','login','claim','logout','revoke','revoke-others','reset','password',
   'authorize','passkey/verify','passkey/remove','vault','roles/write','roles/read','audit/check',
-  'sync','moderation/block','moderation/revoke','announcement','support/read','expire']);
+  'sync','moderation/block','moderation/revoke','announcement','support/read','expire',
+  'security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
 const code='AUDIT_INTEGRITY';
 function assert(ok){if(!ok)throw Object.assign(Error(code),{code,status:409});}
 const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
@@ -79,6 +80,9 @@ function installAudit(db){
     return result;
   });
   db.transaction(()=>scan(null,null,0))();
-  return {log:(...args)=>append.immediate(...args),check:(...args)=>verify.immediate(...args)};
+  // Domain-separated server secret: a database copy alone cannot enumerate a four-digit PIN.
+  const pinKey=crypto.createHmac('sha256',key).update('FPChat/PIN/204').digest();
+  return {log:(...args)=>append.immediate(...args),check:(...args)=>verify.immediate(...args),
+    pinVerifier:(session,salt,pin)=>crypto.createHmac('sha256',pinKey).update(JSON.stringify([session,salt,pin])).digest('hex')};
 }
 module.exports={installAudit};

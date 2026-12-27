@@ -4,18 +4,23 @@
   const $=id=>document.getElementById(id),form=$('content'),foot=$('footer'),status=$('status');
   const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
   const params=new URLSearchParams(location.search),mode=params.get('mode');
-  const fromProfile=params.get('from')==='profile',fromDevices=params.get('from')==='devices';
+  const fromProfile=params.get('from')==='profile',fromDevices=params.get('from')==='devices',fromSettings=params.get('from')==='settings';
   const returnToDevices=()=>location.replace('/?settings=devices200');
   const returnToProfile=()=>location.replace('/?settings=profile');
-  if(mode==='devices'||fromProfile||fromDevices){
-    const back=$('back'),title=fromDevices?'Устройства':mode==='devices'?'Настройки':'Профиль';
-    back.href=fromDevices?'/?settings=devices200':mode==='devices'?'/?settings=main':'/?settings=profile';
+  if(mode==='devices'||fromProfile||fromDevices||fromSettings){
+    const back=$('back'),title=fromDevices?'Устройства':mode==='devices'||fromSettings?'Настройки':'Профиль';
+    back.href=fromDevices?'/?settings=devices200':mode==='devices'||fromSettings?'/?settings=main':'/?settings=profile';
     back.setAttribute('aria-label','Назад · '+title);
     back.querySelector('span').textContent=fromDevices?'Назад':title;
   }
   const backLink=$('back'),backLabel=backLink.querySelector('span').textContent,backAria=backLink.getAttribute('aria-label');
   let stop=()=>{},busy=false,guest,meta,submit;
   const messages={
+    PIN_SETUP:'Сначала настройте PIN-код в разделе «Безопасность».',
+    PIN_WEAK:'Выберите четыре цифры, отличные от простых последовательностей и повторов.',
+    PIN_INVALID:'Неверный PIN-код. Попробуйте ещё раз.',
+    PIN_LOCKED:'Слишком много неверных попыток. Восстановите PIN-код в разделе «Безопасность».',
+    PAIR_REJECTED:'Вход отклонён на доверенном устройстве.',
     LAST_KEY:'Сначала добавьте второй ключ доступа для служебного аккаунта.',
     STEP_UP:'Вернитесь в аккаунт и подтвердите доступ к управлению паролем и ключом доступа.',
     ACCOUNT_BLOCKED:'Доступ к аккаунту приостановлен.',LAST_ADMIN:'Нельзя снять роль последнего администратора.',
@@ -83,6 +88,34 @@
   }
   const loginField=()=>field('Логин','login','text','username');
   const passwordField=()=>field('Пароль','password','password','current-password');
+  function pinField(title,id='pin204'){
+    const input=field(title,id,'password','off');input.inputMode='numeric';input.maxLength=4;
+    input.pattern='[0-9]{4}';input.required=true;input.addEventListener('input',()=>{input.value=input.value.replace(/[^0-9]/g,'').slice(0,4);});
+    return input;
+  }
+  function pinPad(title,summary,action,back,biometric){
+    screen(title,summary);
+    const input=pinField('Четыре цифры');input.classList.add('pin204-input');
+    input.setAttribute('aria-label','PIN-код');input.autofocus=true;
+    const pad=el('div','','pin204-pad');form.append(pad);
+    const send=async()=>{
+      if(input.value.length!==4)return;
+      const pin=input.value;input.value='';
+      try{await action({pin});}catch(e){input.focus();throw e;}
+    };
+    input.addEventListener('input',()=>{if(input.value.length===4)run(send);});
+    for(const digit of '123456789'){
+      const b=el('button',digit);b.type='button';b.onclick=()=>{input.value=(input.value+digit).slice(0,4);if(input.value.length===4)run(send);};pad.append(b);
+    }
+    const bio=el('button','');bio.type='button';bio.setAttribute('aria-label','Биометрия');
+    bio.textContent='◎';bio.disabled=!biometric;bio.onclick=()=>run(biometric);pad.append(bio);
+    const zero=el('button','0');zero.type='button';zero.onclick=()=>{input.value=(input.value+'0').slice(0,4);if(input.value.length===4)run(send);};pad.append(zero);
+    const del=el('button','⌫');del.type='button';del.setAttribute('aria-label','Удалить цифру');del.onclick=()=>{input.value=input.value.slice(0,-1);};pad.append(del);
+    submit=send;backTo(back,'Отмена');
+  }
+  function spinner204(text){
+    form.append(el('div','','spinner204'),el('p',text,'wait204'));
+  }
   function newPassword(){
     const one=field('Новый пароль','newPassword','password','new-password');
     note('От 6 символов. Лучше использовать длинную уникальную фразу.');
@@ -147,7 +180,7 @@
   }
   function guestHome(){
     screen('Ваш FPChat','Создайте аккаунт для синхронизации чатов на разных устройствах.');
-    if(!guest.registered)button('Создать аккаунт',register,'primary');
+    if(!guest.registered)button('Создать аккаунт',()=>A.read(A.ID)?register():location.replace('/account?mode=register'),'primary');
     button('Войти в аккаунт',login);
     button('Войти по QR-коду',()=>pair());
     button('Восстановить доступ',reset);
@@ -465,15 +498,21 @@
     show(steps()[0]);
   }
   function ensureEmpty(){
-    if(A.read(A.MARK)||guest?.registered)return;
+    if(!A.read(A.ID)||A.read(A.MARK)||guest?.registered)return;
     if(guestSummary().present)fail('CONFLICT');
   }
   async function accept(result,raw){
     try{
       if((A.read(A.MARK)&&A.read(A.MARK)!==result.account)||
           (guest?.registered&&A.read(A.ID)!==result.principal))fail('CONFLICT');
+      const saved=(await A.parked204()).available.find(x=>x.record.account===result.account);
+      if(saved){
+        // One local slot per account. Discard only this duplicate fresh session.
+        await A.api('logout',{session:result.session});
+        await A.resumePark204(saved);location.replace('/');return;
+      }
       await A.remember(result,raw,true);
-    }catch(e){await A.api('logout').catch(()=>{});throw e;}
+    }catch(e){await A.api('logout',{session:result.session}).catch(()=>{});throw e;}
     location.replace('/');
   }
   async function passkey(action,values){
@@ -496,7 +535,14 @@
       ensureEmpty();await pair(await passkey('login',{login:name.value}),name.value);
     });
     button('Войти по QR-коду',()=>pair());button('Забыли пароль?',reset,'',foot);
-    if(!A.read(A.MARK))backTo(backFromGuest);
+    if(!A.read(A.MARK)){
+      backTo(backFromGuest);
+      if(!guest?.registered)link('Продолжить как гость','/');
+      if(!A.read(A.ID))button('Создать аккаунт',()=>location.replace('/account?mode=register'),'',foot);
+      void A.store('park-list').then(rows=>{
+        if(name.isConnected&&rows.some(x=>x?.record?.session&&x.snapshot))button('Другие аккаунты',()=>accounts204(false),'',foot);
+      }).catch(()=>{});
+    }
     else button('Удалить локальную копию',async()=>{
       if(confirm('Удалить сохранённые на этом устройстве чаты и ключи? Записи, сохранившиеся только здесь, будут потеряны.'))await clearLocal();
     },'danger',foot);
@@ -515,14 +561,16 @@
   async function pair(ticket,user){
     ensureEmpty();
     const {id,poll}=ticket||await A.api('pair'),transport=A.secret(),code='FPCHAT200.'+id+'.'+transport;
-    screen('Подтвердите вход','На доверенном устройстве откройте Настройки → Устройства → Подключить новое устройство. Код действует 3 минуты.');
+    screen('Войти по QR-коду','На своём устройстве откройте Настройки → Устройства → Подключить новое устройство.');
     await library('qrcode');
     const qr=window.qrcode(0,'M');qr.addData(code);qr.make();
-    const image=el('img','','qr');image.src=qr.createDataURL(5,4);image.alt='Код подключения устройства';
-    form.append(image);
-    const details=el('details');details.append(el('summary','Показать код для ручного ввода'));
-    const area=readOnly(code);details.append(area);form.append(details);
-    let active=true,timer,checking=false,queuedKey;
+    const image=el('img','','qr');image.src=qr.createDataURL(5,4);image.alt='QR-код для подключения устройства';form.append(image);
+    const wait=el('p',ticket?'Запрос действует до трёх минут.':'QR-код обновляется автоматически.','wait204');form.append(wait);
+    let active=true,timer,checking=false,queuedKey,scanned=false;
+    const refresh=async()=>{
+      if(!active)return;active=false;clearTimeout(timer);
+      if(!ticket)await run(()=>pair());else{login();notice(messages.PAIR_EXPIRED);}
+    };
     stop=()=>{active=false;clearTimeout(timer);};
     async function claim(key){
       if(!active)return;
@@ -530,81 +578,123 @@
       checking=true;clearTimeout(timer);
       try{
         const reply=await A.api('claim',{id,poll,label:label(),recovery:key?await A.proof(key):undefined});
-        if(reply.waiting)return;
-        if(!active){await A.api('logout').catch(()=>{});return;}
+        if(!active){if(!reply.waiting)await A.api('logout',{session:reply.session}).catch(()=>{});return;}
+        if(reply.waiting){
+          if(reply.status==='scanned'&&!scanned){
+            scanned=true;image.hidden=true;wait.textContent='Подтвердите вход на своём устройстве';
+            const spin=el('div','','spinner204');wait.before(spin);
+          }
+          return;
+        }
         active=false;
-        const raw=reply.sealed?await A.open(transport,'pair/'+id,reply.sealed):
-          await A.open(key,'recovery/'+reply.login,reply.wrapped);
+        const raw=reply.sealed?await A.open(transport,'pair/'+id,reply.sealed):await A.open(key,'recovery/'+reply.login,reply.wrapped);
         await accept(reply,raw);
       }catch(e){
-        if(e.message==='PAIR_EXPIRED')active=false;
+        if(!active)return;
+        if(e.message==='PAIR_EXPIRED'){await refresh();return;}
+        if(e.message==='PAIR_REJECTED'){active=false;clearTimeout(timer);screen('Вход отклонён','Новое устройство не получило доступ.');button('Попробовать снова',()=>pair(),'primary');backTo(login);return;}
         if(ticket?.challenge&&e.message==='RECOVERY')notice(messages.ANSWER);
         else error(e);
       }finally{
         checking=false;
-        if(active&&queuedKey){
-          const next=queuedKey;queuedKey=null;await claim(next);
-        }else if(active)timer=setTimeout(()=>claim(),2000);
+        if(active&&queuedKey){const next=queuedKey;queuedKey=null;await claim(next);}
+        else if(active)timer=setTimeout(()=>claim(),1000);
       }
     }
     if(ticket?.challenge){
       const {question,salt}=ticket.challenge;
-      const answer=field(question,'answer','password','off');
-      answer.required=true;
-      primary('Открыть чаты',async()=>{
-        await claim(await A.answerKey(answer.value,salt));
-      });
+      const answer=field(question,'answer','password','off');answer.required=true;
+      primary('Открыть чаты',async()=>{await claim(await A.answerKey(answer.value,salt));});
       form.prepend(answer.parentNode,form.querySelector('[type=submit]'));
     }else if(ticket){
       const backup=field('Или введите резервный ключ','recovery','password');backup.required=true;
       primary('Открыть чаты',()=>claim(backup.value.trim()));
     }
-    timer=setTimeout(()=>claim(),1800);backTo(login,'Отменить вход');
+    timer=setTimeout(()=>claim(),1000);
+    backTo(async()=>{active=false;clearTimeout(timer);await A.api('pair/cancel',{id,poll}).catch(()=>{});login();},'Отменить вход');
   }
-
   function authorize(){
-    screen('Подключить устройство','Сканируйте код только со своего экрана. Устройство получит доступ к истории и сможет отправлять сообщения от вашего имени.');
+    screen('Подключить устройство','Сканируйте QR-код только на своём новом устройстве.');
     const video=el('video');video.playsInline=true;video.muted=true;video.hidden=true;form.append(video);
-    let stream,live=true;
-    stop=()=>{live=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;video.hidden=true;};
-    const scan=button('Сканировать QR-код',async()=>{
-      await library('jsqr');
-      if(stream)return;
-      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
-      if(!live){stopStream();return;}
-      video.srcObject=stream;video.hidden=false;await video.play();
-      const canvas=el('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-      function frame(){
-        if(!live)return;
-        if(video.readyState>=2&&video.videoWidth){
-          canvas.width=Math.min(720,video.videoWidth);canvas.height=canvas.width*video.videoHeight/video.videoWidth;
-          ctx.drawImage(video,0,0,canvas.width,canvas.height);
-          const data=ctx.getImageData(0,0,canvas.width,canvas.height);
-          const qr=window.jsQR(data.data,data.width,data.height);
-          if(qr?.data?.startsWith('FPCHAT200.')){code.value=qr.data;stopStream();scan.hidden=true;pass.focus();return;}
-        }
-        setTimeout(frame,160);
-      }
-      frame();
-    });
-    const stopStream=stop;
-    const code=field('Код подключения','pairCode');code.maxLength=128;code.required=true;
-    const pass=passwordField();pass.required=true;
-    primary('Разрешить доступ',async()=>{
-      const parts=/^FPCHAT200\.([\w-]{43})\.([\w-]{43})$/.exec(code.value.trim());
+    let stream,live=true,frameTimer,scanning=false;
+    const stopStream=()=>{clearTimeout(frameTimer);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;};
+    stop=()=>{live=false;stopStream();};
+    async function inspectCode(code){
+      const parts=/^FPCHAT200\.([\w-]{43})\.([\w-]{43})$/.exec(code);
       if(!parts)fail('INVALID_PAIR');
-      if(!confirm('Разрешить этому устройству читать ваши чаты и писать от вашего имени?'))return;
-      await A.sync();
-      const id=parts[1],device=await A.device();
-      await A.api('authorize',{id,password:pass.value,sealed:await A.seal(parts[2],'pair/'+id,device.raw)});
-      await devices();
-      notice('Подключение подтверждено',true);
-      // The other device exchanges its one-time ticket on a two-second poll.
-      // Refresh this screen once after that exchange, unless the user moved on.
-      const timer=setTimeout(()=>{if(!busy)run(devices);},3000);
-      stop=()=>clearTimeout(timer);
+      stopStream();screen('Подключить устройство','Проверяем запрос…');spinner204('Получаем данные нового устройства');
+      try{
+        const info=await A.api('pair/inspect',{id:parts[1]});
+        showApproval(parts[1],parts[2],info);
+      }catch(e){authorize();throw e;}
+    }
+    function decodeImage(source,width,height){
+      const canvas=el('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+      canvas.width=Math.min(1200,width);canvas.height=Math.max(1,Math.round(canvas.width*height/width));
+      ctx.drawImage(source,0,0,canvas.width,canvas.height);
+      const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+      return window.jsQR(data.data,data.width,data.height)?.data;
+    }
+    button('Сканировать QR-код',async()=>{
+      if(scanning||stream)return;
+      await library('jsqr');scanning=true;
+      try{
+        stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+        if(!live){stopStream();return;}
+        video.srcObject=stream;video.hidden=false;await video.play();
+        function frame(){
+          if(!live||!stream)return;
+          if(video.readyState>=2&&video.videoWidth){
+            const code=decodeImage(video,video.videoWidth,video.videoHeight);
+            if(code?.startsWith('FPCHAT200.')){stopStream();void run(()=>inspectCode(code));return;}
+          }
+          frameTimer=setTimeout(frame,160);
+        }
+        frameTimer=setTimeout(frame,160);
+      }finally{scanning=false;}
+    },'primary');
+    const file=field('Или выберите фото QR-кода','qrFile204','file');file.accept='image/*';
+    file.onchange=()=>run(async()=>{
+      if(!file.files[0])return;
+      await library('jsqr');const url=URL.createObjectURL(file.files[0]),img=new Image();
+      try{img.src=url;await img.decode();await inspectCode(decodeImage(img,img.naturalWidth,img.naturalHeight)||'');}
+      finally{URL.revokeObjectURL(url);}
     });
     backTo(devices);
+  }
+  function showApproval(id,transport,info){
+    const sec=info.security204;
+    const deny=async()=>{await A.api('pair/reject',{id}).catch(e=>{if(e.message!=='PAIR_EXPIRED')throw e;});await devices();notice('Вход отклонён',true);};
+    async function approve(proof){
+      // The server checks the session, expiry and second factor before making
+      // the pre-existing encrypted vault handoff available to the recipient.
+      await A.sync();
+      const device=await A.device();
+      await A.api('authorize',{id,...proof,sealed:await A.seal(transport,'pair/'+id,device.raw)});
+      await devices();notice('Подключение подтверждено',true);
+      const timer=setTimeout(()=>{if(!busy)run(devices);},1800);stop=()=>clearTimeout(timer);
+    }
+    const biometric=sec.biometric&&window.PublicKeyCredential?async()=>{
+      const grant=await passkey('approve204',{id});await approve({approval:grant.approval});
+    }:null;
+    const showPin=()=>pinPad('Подтвердите вход','Введите PIN-код FPChat.',approve,()=>showApproval(id,transport,info),biometric);
+    screen('Подтвердите вход','Разрешить вход в аккаунт @'+info.login+'?');
+    const dev=info.device;
+    row(dev.os+' · '+dev.browser,'Новое устройство');
+    let region='Недоступно';
+    if(dev.country)try{region=new Intl.DisplayNames(['ru'],{type:'region'}).of(dev.country);}catch{}
+    row('Местоположение',region==='Недоступно'?region:region+' · приблизительно');
+    note('Проверьте устройство. Данные о браузере и местоположении могут быть неточными.');
+    row('Время запроса',stamp(dev.created));
+    if(!sec.hasPin&&!biometric)note('Настройте PIN-код в разделе «Безопасность», затем отсканируйте новый QR-код.');
+    else if(sec.pinLocked&&!biometric)note(messages.PIN_LOCKED);
+    else button('Подтвердить вход',async()=>{
+      if(biometric){try{await biometric();return;}catch(e){if(!sec.hasPin||sec.pinLocked)throw e;showPin();notice('Биометрия не подтверждена. Введите PIN-код.');return;}}
+      showPin();
+    },'primary');
+    button('Отклонить',deny,'danger');
+    if(!sec.hasPin&&!biometric||sec.pinLocked&&!biometric)button('Открыть безопасность',async()=>{await deny();await security();});
+    backTo(deny,'Отмена');
   }
   function roles(){
     screen('Роли аккаунтов','Введите точный логин. Роль не предоставляет доступа к переписке.');
@@ -693,9 +783,62 @@
       button,authorize,reload:devices
     });
   }
+  const securityBack=()=>fromSettings?location.replace('/?settings=main'):fromProfile?returnToProfile():home();
+  async function configure204(sec,values,{reset=false}={}){
+    const initial=!sec.hasPin||reset;
+    screen(reset?'Восстановление PIN-кода':values.nextPin===true?'PIN-код':'Подтвердите изменение',
+      initial?'Подтвердите аккаунт паролем в настройках безопасности. Это делается отдельно от QR-входа.':'Для изменения защиты подтвердите действие.');
+    const pass=initial?passwordField():null;
+    const pin=!initial?pinField('Текущий PIN-код','currentPin204'):null;
+    const next=values.nextPin===true?pinField('Новый PIN-код','nextPin204'):null;
+    const repeat=next?pinField('Повторите PIN-код','repeatPin204'):null;
+    async function save(proof){
+      if(next&&(next.value.length!==4||next.value!==repeat.value))fail('PIN_WEAK');
+      const payload={...values,...proof,reset};
+      if(next)payload.nextPin=next.value;
+      const result=await A.api('security204/config',payload);
+      A.securitySettings204(result.security204);A.markUnlocked204();
+      if(mode==='unlock'){location.replace('/');return;}
+      await security();notice('Настройки сохранены',true);
+    }
+    primary('Сохранить',()=>save(initial?{password:pass.value}:{pin:pin.value}));
+    if(!initial&&sec.biometric&&window.PublicKeyCredential)button('Подтвердить биометрией',async()=>{
+      const grant=await passkey('security204',{});await save({approval:grant.approval});
+    });
+    backTo(security);
+  }
+  async function enrollBiometric204(sec){
+    screen('Биометрия','Подключите системный ключ доступа. Проверка выполняется операционной системой.');
+    const pass=passwordField(),pin=sec.hasPin?pinField('PIN-код','currentPin204'):null;
+    primary('Подключить',async()=>{
+      await passkey('register',{password:pass.value});
+      const result=await A.api('security204/config',{biometric:true,...(pin?{pin:pin.value}:{password:pass.value})});
+      A.securitySettings204(result.security204);await security();notice('Биометрия подключена',true);
+    });backTo(security);
+  }
   async function security(){
-    const info=await A.sync();
-    screen('Безопасность',info.hasQuestion?'Для входа без подключённого устройства нужен секретный ответ. Ответ не заменяет пароль.':'Для переноса истории нужен резервный ключ или доверенное устройство.');
+    const info=await A.sync(),sec=info.security204;
+    screen('Безопасность','Подтверждение входа и защита приложения на этом устройстве.');
+    row('PIN-код',sec.hasPin?(sec.pinLocked?'Заблокирован':'Настроен'):'Не настроен');
+    button(sec.hasPin?'Изменить PIN-код':'Настроить PIN-код',()=>configure204(sec,{nextPin:true}));
+    if(sec.hasPin)button('Забыли PIN-код?',()=>configure204(sec,{nextPin:true},{reset:true}));
+    row('Биометрия',sec.biometric?'Включена':'Выключена');
+    if(sec.biometric)button('Отключить биометрию',()=>configure204(sec,{biometric:false}));
+    else if(window.PublicKeyCredential)button('Включить биометрию',()=>info.passkeys.length?configure204(sec,{biometric:true}):enrollBiometric204(sec));
+    else note('Системная проверка недоступна в этом браузере.');
+    row('Блокировка приложения',sec.appLock?'Включена':'Выключена');
+    if(sec.hasPin)button(sec.appLock?'Выключить блокировку':'Включить блокировку',()=>configure204(sec,{appLock:!sec.appLock}));
+    else note('Для блокировки сначала установите PIN-код.');
+    if(sec.hasPin){
+      const delay=el('select');delay.setAttribute('aria-label','Автоблокировка');
+      for(const [v,t] of [[0,'Сразу'],[30,'30 секунд'],[60,'1 минута'],[300,'5 минут'],[900,'15 минут']]){
+        const option=el('option',t);option.value=v;delay.append(option);
+      }
+      delay.value=String(sec.timeout);const l=el('label','Автоблокировка');l.append(delay);form.append(l);
+      button('Сохранить время',()=>configure204(sec,{timeout:Number(delay.value)}));
+    }
+    form.append(el('h2','Пароль и ключи доступа'));
+    note(info.hasQuestion?'Для входа без подключённого устройства нужен секретный ответ.':'Для переноса истории нужен резервный ключ или доверенное устройство.');
     const pass=passwordField();
     for(const key of info.passkeys){
       const r=row('Ключ доступа',stamp(key.created));
@@ -707,26 +850,64 @@
     if(window.PublicKeyCredential)button('Добавить ключ доступа',async()=>{
       await passkey('register',{password:pass.value});await security();notice('Ключ добавлен',true);
     });
-    else note('Ключи доступа в этом браузере недоступны.');
     const password=newPassword();
     primary('Сменить пароль',async()=>{
       if(!confirm('Сменить пароль и завершить другие сеансы?'))return;
-      await A.api('password',{password:pass.value,next:password()});
-      if(fromProfile)await security();else await home();
-      notice('Пароль изменён',true);
-    });backTo(fromProfile?returnToProfile:home);
+      await A.api('password',{password:pass.value,next:password()});await security();notice('Пароль изменён',true);
+    });backTo(securityBack);
+  }
+  async function unlock204(){
+    const {security204:sec}=await A.api('me');
+    if(!sec.appLock){A.securitySettings204(sec);A.markUnlocked204();location.replace('/');return;}
+    const finish=async proof=>{await A.api('security204/unlock',proof);A.markUnlocked204();location.replace('/');};
+    const bio=sec.biometric&&window.PublicKeyCredential?async()=>{const g=await passkey('unlock204',{});await finish({approval:g.approval});}:null;
+    pinPad('FPChat защищён','Введите PIN-код для доступа к приложению.',finish,()=>location.reload(),bio);
+    if(sec.pinLocked)notice(messages.PIN_LOCKED);
+    button('Восстановить PIN-код',()=>configure204(sec,{nextPin:true},{reset:true}),'',foot);
+    if(bio)button('Использовать биометрию',bio,'primary');
+  }
+  async function accounts204(auto=false){
+    const {local,available}=await A.parked204();
+    const signed=!!A.read(A.MARK);
+    async function resume(saved){
+      if(A.read(A.MARK)){
+        await A.stagePark204();await clearGuestCaches();
+      }
+      else {if(guest?.registered&&A.read(A.ID)!==saved.record.principal)fail('CONFLICT');ensureEmpty();}
+      try{await A.resumePark204(saved);location.replace('/');}
+      catch(e){await accounts204(false);throw e;}
+    }
+    if(auto&&!signed&&available.length===1){await resume(available[0]);return;}
+    if(!signed&&!available.length&&!local.length){if(auto)location.replace('/account?mode=login');else login();return;}
+    if(auto&&!signed){location.replace('/account?mode=accounts');return;}
+    screen('Аккаунты','Выберите один из ранее авторизованных аккаунтов.');
+    if(signed)row(A.read(A.NICK)||'Текущий аккаунт','Сейчас используется');
+    for(const saved of available)if(saved.record.account!==A.read(A.MARK)){
+      const r=row(saved.nick,'@'+saved.record.login);
+      button('Переключиться',()=>resume(saved),'',r);
+    }
+    if(local.length>available.length)note('Некоторые сохранённые сеансы завершены. Их локальные копии сохранены.');
+    if(signed)button('Добавить аккаунт',async()=>{
+      if(!confirm('Сохранить текущую сессию и добавить другой аккаунт?'))return;
+      await A.stagePark204();await clearGuestCaches();location.replace('/account?mode=login');
+    },'primary');
+    else button('Войти в другой аккаунт',login,'primary');
+    if(signed)backTo(returnToProfile);else link('Продолжить как гость','/');
   }
   async function logout(){
-    if(!confirm('Выйти из аккаунта и удалить локальную копию профиля? Убедитесь, что сможете подтвердить новый вход.'))return;
     const info=await A.sync();
-    if(info.localCount&&!confirm('Только здесь сохранено записей — '+info.localCount+'. После выхода они будут удалены. Резервный ключ аккаунта их не восстановит. Удалить и выйти?'))return;
-    await A.api('logout');
-    await clearLocal();
+    screen('Выйти из аккаунта?','Другие устройства останутся авторизованными. Синхронизированные чаты и контакты сохранятся.');
+    if(info.localCount)note('Только на этом устройстве — '+info.localCount+'. Эти записи не входят в копию аккаунта и будут удалены при выходе.');
+    button('Выйти',async()=>{
+      if(info.localCount&&!confirm('Удалить локальные записи и выйти?'))return;
+      await A.api('logout',{session:info.session});
+      await A.store('clear');A.clearProfile204();await clearGuestCaches();
+      guest={registered:false,canEnroll:false};await accounts204(true);
+    },'danger');
+    backTo(fromProfile?returnToProfile:home,'Отмена');
   }
   async function clearLocal(){
-    await A.store('clear');
-    for(const k of Object.keys(localStorage))if(k.startsWith('fpchat:')||k==='lastSelectedRoomId')localStorage.removeItem(k);
-    await clearGuestCaches();
+    await A.store('clear');A.clearProfile204();await clearGuestCaches();
     location.replace('/account?mode=login');
   }
   async function clearGuestCaches(){
@@ -800,10 +981,15 @@
       button('Повторить',()=>location.reload());return;
     }
     if(localStorage.getItem(C.JOURNAL)!==null)C.rollback(localStorage);
+    await A.recoverPark204();A.consumeNavigation204();
+    if(A.read(A.MARK)&&A.shouldLock204()){await unlock204();return;}
     if(A.read(A.MARK)){
       try{
         if(mode==='devices'){if(params.get('action')==='authorize'){await A.sync();authorize();}else await devices();}
         else if(mode==='security')await security();
+        else if(mode==='logout')await logout();
+        else if(mode==='accounts')await accounts204();
+        else if(mode==='unlock')await unlock204();
         else if(mode==='avatar'){await A.sync();avatarSettings();}
         else await home();
         return;
@@ -812,6 +998,13 @@
         if(e.message!=='SESSION_REQUIRED'&&await A.api('me').catch(()=>null))return detach();
         $('back').hidden=true;login();notice('Для доступа к профилю подтвердите вход заново.');return;
       }
+    }
+    if(!A.read(A.ID)&&['login','accounts','locked'].includes(mode)){
+      // A logout does not silently create a new guest identity.
+      guest={registered:false,canEnroll:false};
+      if(await A.api('me').catch(e=>{if(e.message==='SESSION_REQUIRED')return null;throw e;}))return detach();
+      if(mode==='accounts')await accounts204();else login();
+      return;
     }
     if(!A.read(A.ID))localStorage.setItem(A.ID,crypto.randomUUID());
     if(!A.read(A.NICK))localStorage.setItem(A.NICK,'Гость-'+(10000+crypto.getRandomValues(new Uint32Array(1))[0]%90000));

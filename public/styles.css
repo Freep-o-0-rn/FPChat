@@ -193,3 +193,6 @@
 .lock206{position:relative;display:inline-block;width:11px;height:9px;background:var(--accent);border-radius:2px;margin:6px 7px 0 1px}
 .lock206::before{content:'';position:absolute;left:1px;top:-6px;box-sizing:border-box;width:9px;height:8px;border:2px solid var(--accent);border-radius:5px 5px 0 0}
 @media(max-width:400px){.panel.hybrid206{padding:14px;gap:11px}.modes206 button{font-size:13px}}
+
+/* Hide the previous profile immediately while the optional app lock opens. */
+html.fp-lock204-pending body{visibility:hidden!important}

@@ -59,8 +59,11 @@
       r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
     });
     try{return await new Promise((ok,no)=>{
-      const tx=db.transaction('device',action==='get'?'readonly':'readwrite'),obj=tx.objectStore('device');
-      const r=action==='get'?obj.get('session'):action==='clear'?obj.clear():obj.put(value,'session');
+      const tx=db.transaction('device',['get','park-list','park-get'].includes(action)?'readonly':'readwrite'),obj=tx.objectStore('device');
+      const r=action==='get'?obj.get('session'):action==='clear'?obj.delete('session'):
+        action==='park-list'?obj.getAll():action==='park-get'?obj.get('park:'+value):
+        action==='park-delete'?obj.delete('park:'+value):action==='park-put'?obj.put(value,'park:'+value.record.session):
+        obj.put(value,'session');
       tx.oncomplete=()=>ok(r.result);tx.onabort=()=>no(tx.error);
     });}finally{db.close();}
   }
@@ -68,6 +71,122 @@
     const d=await store('get');
     if(!d||d.account!==read(MARK)||d.principal!==read(ID))fail('LOCKED');
     return {...d,raw:await open(d.key,'device/'+d.account,d.wrapped)};
+  }
+  const SECURITY204='fpchat:security204',UNLOCK204='fpchat:unlocked204',HIDDEN204='fpchat:hidden204',NAV204='fpchat:nav204';
+  function securitySettings204(value){
+    if(value){localStorage.setItem(SECURITY204,JSON.stringify(value));return value;}
+    return json(SECURITY204,{appLock:false,timeout:60});
+  }
+  function markUnlocked204(){
+    if(read(MARK))sessionStorage.setItem(UNLOCK204,read(MARK));
+    sessionStorage.removeItem(HIDDEN204);
+  }
+  function shouldLock204(){
+    if(!read(MARK)||!securitySettings204().appLock)return false;
+    const hidden=sessionStorage.getItem(HIDDEN204);
+    return sessionStorage.getItem(UNLOCK204)!==read(MARK)||
+      (hidden!==null&&Date.now()-Number(hidden)>=securitySettings204().timeout*1000);
+  }
+  function navigateAccount204(path){
+    const url=new URL(path,location.origin);
+    if(url.origin!==location.origin||url.pathname!=='/account')fail('INVALID');
+    if(read(MARK)&&!shouldLock204())
+      sessionStorage.setItem(NAV204,JSON.stringify({account:read(MARK),path:url.pathname+url.search,until:Date.now()+5000}));
+    location.assign(url.pathname+url.search);
+  }
+  function consumeNavigation204(){
+    let value;try{value=JSON.parse(sessionStorage.getItem(NAV204)||'null');}catch{}
+    sessionStorage.removeItem(NAV204);
+    if(value?.account===read(MARK)&&value?.path===location.pathname+location.search&&value.until>Date.now()&&
+      sessionStorage.getItem(UNLOCK204)===read(MARK))sessionStorage.removeItem(HIDDEN204);
+  }
+  function armLock204(){
+    if(!read(MARK))return;
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){
+        if(securitySettings204().appLock)sessionStorage.setItem(HIDDEN204,String(Date.now()));
+      }else if(shouldLock204()){
+        document.documentElement.classList.add('fp-lock204-pending');
+        sessionStorage.removeItem(UNLOCK204);location.replace('/account?mode=unlock');
+      }else sessionStorage.removeItem(HIDDEN204);
+    });
+    window.addEventListener('pagehide',()=>{
+      if(securitySettings204().appLock&&sessionStorage.getItem(HIDDEN204)===null)
+        sessionStorage.setItem(HIDDEN204,String(Date.now()));
+    });
+    window.addEventListener('pageshow',e=>{
+      if(e.persisted&&shouldLock204()){
+        document.documentElement.classList.add('fp-lock204-pending');location.replace('/account?mode=unlock');
+      }
+    });
+  }
+  const profileKey204=k=>k.startsWith('fpchat:')||k==='lastSelectedRoomId';
+  function profileEntries204(){return Object.keys(localStorage).filter(profileKey204).map(k=>[k,read(k)]);}
+  function clearProfile204(){
+    for(const k of Object.keys(localStorage))if(profileKey204(k))localStorage.removeItem(k);
+    sessionStorage.removeItem(UNLOCK204);sessionStorage.removeItem(HIDDEN204);sessionStorage.removeItem(NAV204);
+  }
+  async function parked204(){
+    const local=(await store('park-list')).filter(x=>x?.record?.session&&x?.snapshot);
+    if(!local.length)return {local,available:[]};
+    const {sessions}=await api('accounts204/list',{sessions:local.map(x=>x.record.session)});
+    return {local,available:local.filter(x=>sessions.some(y=>y.id===x.record.session&&y.account===x.record.account&&y.principal===x.record.principal))};
+  }
+  async function stagePark204(){
+    await sync();
+    const record=await store('get');
+    if(!record||record.account!==read(MARK))fail('LOCKED');
+    const existing=(await store('park-list')).filter(x=>x?.record?.session&&x?.snapshot);
+    if(existing.length>=19)fail('RATE_LIMIT');
+    const entries=profileEntries204();
+    const snapshot=await seal(record.key,'park204/'+record.session,entries);
+    await store('park-put',{record,snapshot,nick:read(NICK)||record.login});
+    await api('accounts204/park',{session:record.session});
+    // If interrupted before this point, the staged encrypted snapshot remains
+    // recoverable in the exclusive account document.
+    await store('clear');clearProfile204();
+  }
+  async function restorePark204(saved,head){
+    const d=saved.record;
+    if(head.session!==d.session||head.account!==d.account||head.principal!==d.principal)fail('LOCKED');
+    const entries=await open(d.key,'park204/'+d.session,saved.snapshot);
+    if(!Array.isArray(entries)||entries.some(e=>!Array.isArray(e)||e.length!==2||!profileKey204(e[0])||typeof e[1]!=='string'))fail('LOCKED');
+    const data=new Map(entries);
+    if(data.get(MARK)!==d.account||data.get(ID)!==d.principal)fail('LOCKED');
+    // Keep the staged snapshot until the active slot has safely been restored.
+    clearProfile204();await store('put',d);
+    for(const [k,v] of entries)if(k!==MARK)localStorage.setItem(k,v);
+    localStorage.setItem(MARK,d.account);markUnlocked204();
+    await store('park-delete',d.session);
+  }
+  async function resumePark204(saved){
+    const head=await api('accounts204/resume',{session:saved.record.session});
+    await restorePark204(saved,head);
+  }
+  async function recoverPark204(){
+    const local=(await store('park-list')).filter(x=>x?.record?.session&&x?.snapshot);
+    if(!local.length)return false;
+    const active=await api('me').catch(e=>{if(e.message==='SESSION_REQUIRED')return null;throw e;});
+    if(active){
+      const saved=local.find(x=>x.record.session===active.session&&x.record.account===active.account);
+      if(saved){
+        const stored=await store('get');
+        // Parking was interrupted before the server accepted it, or a resume
+        // completed but the local slot was not yet installed.
+        if(read(MARK)===active.account&&stored?.session===active.session)await store('park-delete',active.session);
+        else{await restorePark204(saved,active);return true;}
+      }
+    }else if(read(MARK)){
+      const stored=await store('get');
+      const matching=local.find(x=>x.record.account===read(MARK)&&x.record.principal===read(ID)&&(!stored||x.record.session===stored.session));
+      if(matching){
+        const {sessions}=await api('accounts204/list',{sessions:[matching.record.session]});
+        if(sessions.some(x=>x.id===matching.record.session)){
+          await store('clear');clearProfile204();return true;
+        }
+      }
+    }
+    return false;
   }
   const roomPattern=/^[A-Z0-9]{16}$/i;
   const devicePattern=/^[a-zA-Z0-9._:-]{1,64}$/;
@@ -355,7 +474,7 @@
       return;
     }
     if(fresh)apply(data,{fresh:result.principal!==read(ID),linked:result.linked,imports:result.imports});
-    localStorage.setItem(MARK,result.account);
+    localStorage.setItem(MARK,result.account);markUnlocked204();
     localStorage.setItem(NICK,data.nick);
     localStorage.setItem(AVATAR,data.avatar);
   }
@@ -364,6 +483,7 @@
     const d=await device(),{raw,...record}=d;
     const head=await api('me',{version:d.version});
     if(head.account!==d.account||head.session!==d.session)fail('SESSION_REQUIRED');
+    if(head.security204)securitySettings204(head.security204);
     const ctx=vaultContext(d.principal);
     const base=await open(raw,ctx,d.base),remote=head.vault?await open(raw,ctx,head.vault):base;
     validate(remote,d.principal,head.linked,head.imports);
@@ -466,7 +586,8 @@
   }
   async function boot(){
     if(!read(MARK))return true;
-    try{await sync();void reconcileAvatar203();}
+    if(shouldLock204()){location.replace('/account?mode=unlock');return false;}
+    try{await sync();if(shouldLock204()){location.replace('/account?mode=unlock');return false;}void reconcileAvatar203();}
     catch(e){
       if(['SESSION_REQUIRED','LOCKED','DECRYPT'].includes(e.message)){location.replace('/account?mode=locked');return false;}
       // A transient API failure is not a logged-out account. Keep the last
@@ -477,6 +598,7 @@
     return true;
   }
   function start(){
+    armLock204();
     if(!read(MARK)){
       for(const [name,mode] of [['emptyAccount200','register'],['emptyLogin200','login']]){
         const b=document.getElementById(name);
@@ -566,5 +688,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203});
+    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203,securitySettings204,markUnlocked204,shouldLock204,stagePark204,parked204,resumePark204,recoverPark204,clearProfile204,navigateAccount204,consumeNavigation204});
 })();

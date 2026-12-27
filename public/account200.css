@@ -67,3 +67,14 @@ button.danger{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
 #loginStatus[data-state=error]{color:var(--danger)}
 #loginStatus[data-state=ok]{color:#11744e}
 :root.dark #loginStatus[data-state=ok]{color:#68dca7}
+
+/* 204: compact verification UI; no raw pairing data in the DOM. */
+.pin204-input{font-size:28px!important;text-align:center;letter-spacing:.6em;padding:12px 0 12px .6em;border-radius:18px}
+.pin204-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;width:min(100%,300px);margin:0 auto}
+.pin204-pad button{font-size:25px;min-height:58px;border-radius:20px;background:var(--field);color:var(--text);touch-action:manipulation}
+.pin204-pad button:active{transform:scale(.97)}
+.pin204-pad button:disabled{visibility:hidden}
+.wait204{text-align:center}
+.spinner204{width:44px;height:44px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;margin:10px auto;animation:spin204 .8s linear infinite}
+@keyframes spin204{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner204{animation:none;border-color:var(--accent)}}

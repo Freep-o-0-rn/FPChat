@@ -1,0 +1,84 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run}=require('./browser-harness174.cjs');
+const wizard=require('./account-registration-steps.cjs');
+const click=(p,name)=>p.getByRole('button',{name,exact:true}).first().click();
+const api=(p,name,body={})=>p.evaluate(({name,body})=>FPAccount200.api(name,body),{name,body});
+const ready=p=>p.waitForFunction(()=>window.FPAccount200&&window.FPMediaSend170&&!document.getElementById('bootHold152'));
+const password='test password 204';
+const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+run(async({newClient,origin,errors})=>{
+  const client=width=>newClient(p=>{p.setDefaultTimeout(18000);p.removeAllListeners('dialog');p.on('dialog',d=>d.accept());return p.setViewportSize({width,height:760});});
+  const alex=await client(320),nikita=await client(390),recipient=await client(390);
+  async function register(p,name,login){
+    await p.goto(origin+'/account?mode=register');
+    await wizard.fill(p,name,login,password,'Какая фраза?','ответ '+login);
+    await wizard.submit(p);await p.waitForURL(origin+'/');await ready(p);
+    return api(p,'me');
+  }
+  const a=await register(alex,'Александр','alex204browser'),n=await register(nikita,'Никита','nikita204browser');
+  async function setupPin(p,pin){
+    await p.goto(origin+'/account?mode=security');await click(p,'Настроить PIN-код');
+    await p.fill('#password',password);await p.fill('#nextPin204',pin);await p.fill('#repeatPin204',pin);
+    await click(p,'Сохранить');await p.getByText('Настроен',{exact:true}).waitFor();await fit(p);
+  }
+  await setupPin(nikita,'6391');
+  await setupPin(alex,'5742');
+  // Enroll and use a real WebAuthn ceremony with Chromium's virtual authenticator.
+  const cdp=await nikita.context().newCDPSession(nikita);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+  await click(nikita,'Включить биометрию');await nikita.fill('#password',password);await nikita.fill('#currentPin204','6391');await click(nikita,'Подключить');
+  await nikita.getByText('Биометрия подключена',{exact:true}).waitFor();
+  assert.equal((await api(nikita,'me')).security204.biometric,true);
+  await alex.goto(origin+'/');await ready(alex);
+  await alex.evaluate(()=>localStorage.setItem('fpchat:draft:fixture204','локальный черновик Александра'));
+  await alex.goto(origin+'/account?mode=accounts&from=profile');await click(alex,'Добавить аккаунт');
+  await alex.waitForURL(/account\?mode=login/);await alex.locator('#login').waitFor();
+  assert.equal(await alex.evaluate(()=>localStorage.getItem('fpchat:device-id')),null);
+  assert.equal(await alex.evaluate(()=>localStorage.getItem('fpchat:draft:fixture204')),null);
+  await click(alex,'Войти по QR-коду');assert.equal(await alex.locator('textarea').count(),0);
+  const scan=async(source,approver)=>{
+    await approver.goto(origin+'/account?mode=devices&action=authorize');
+    const qr=await source.locator('img.qr').screenshot();
+    await approver.locator('#qrFile204').setInputFiles({name:'qr.png',mimeType:'image/png',buffer:qr});
+    await approver.getByText('Подтвердите вход',{exact:true}).first().waitFor();
+    assert.equal(await approver.locator('#password').count(),0);await fit(approver);
+  };
+  await scan(alex,nikita);
+  await click(nikita,'Подтвердить вход');
+  await alex.waitForURL(origin+'/');await ready(alex);
+  const current=await api(alex,'me');
+  assert.equal(current.account,n.account);assert.equal(await alex.evaluate(()=>localStorage.getItem('fpchat:draft:fixture204')),null);
+  assert.equal((await api(nikita,'me')).account,n.account);
+  console.log('PASS QR image scan, WebAuthn confirmation without password, isolated parked profile');
+  await alex.evaluate(()=>setView('settings'));
+  await alex.locator('.fp-settings131[data-page=main] [data-open=profile]').click();
+  await click(alex,'Выйти');
+  await alex.getByText('Выйти из аккаунта?',{exact:true}).waitFor();await click(alex,'Выйти');
+  await alex.waitForURL(origin+'/');await ready(alex);
+  const resumed=await api(alex,'me');
+  assert.equal(resumed.account,a.account);assert.equal(resumed.session,a.session);
+  assert.equal(await alex.evaluate(()=>localStorage.getItem('fpchat:draft:fixture204')),'локальный черновик Александра');
+  assert.equal((await api(nikita,'me')).account,n.account);
+  console.log('PASS profile logout switches to already-authorized account, preserves local draft and remote session');
+  await recipient.goto(origin+'/account?mode=login');await click(recipient,'Войти по QR-коду');
+  await scan(recipient,alex);await click(alex,'Отклонить');
+  await recipient.getByText('Вход отклонён',{exact:true}).waitFor();
+  assert.equal(await recipient.evaluate(()=>localStorage.getItem('fpchat:account200')),null);
+  console.log('PASS explicit denial leaves requester unauthorized');
+  await alex.goto(origin+'/account?mode=security');await click(alex,'Включить блокировку');
+  await alex.fill('#currentPin204','5742');await click(alex,'Сохранить');
+  await alex.getByText('Настройки сохранены',{exact:true}).waitFor();
+  await alex.goto(origin+'/');await ready(alex);
+  await alex.evaluate(()=>sessionStorage.removeItem('fpchat:unlocked204'));await alex.reload();
+  await alex.waitForURL(/account\?mode=unlock/);await alex.fill('#pin204','5742');
+  await alex.waitForURL(origin+'/');await ready(alex);
+  console.log('PASS optional application lock and PIN unlock');
+  await alex.goto(origin+'/account?mode=logout&from=profile');await click(alex,'Выйти');
+  await alex.waitForURL(/account\?mode=login/);
+  assert.equal(await alex.evaluate(()=>localStorage.getItem('fpchat:device-id')),null);
+  assert.equal(await alex.getByRole('link',{name:'Продолжить как гость'}).count(),1);
+  console.log('PASS final logout returns to login without creating guest');
+  assert.deepEqual(errors,[]);
+},{hostname:'localhost'}).catch(e=>{console.error(e);process.exitCode=1;});

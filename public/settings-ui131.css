@@ -82,3 +82,4 @@
 .fp-device-row200{display:grid;gap:5px;padding:12px 0;border-top:1px solid var(--s-border)}
 .fp-devices200 .fp-device-danger200{color:#d94d52}
 .fp-devices200 [role=status]:empty{display:none}
+.fp-settings131-row.fp-logout204 .fp-settings131-copy b{color:#d34f59}

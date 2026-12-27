@@ -80,6 +80,7 @@
         ${row('profile', 'profile', 'Профиль', state.nick || '')}
         ${row('notifications', 'notifications', 'Уведомления', '', notifLabel())}
         ${row('privacy', 'privacy', 'Конфиденциальность')}
+        ${localStorage.getItem('fpchat:account200')?row('security204','privacy','Безопасность'):''}
         ${row('appearance', 'appearance', 'Оформление', '', themeLabel())}
         ${row('devices200', 'devices200', 'Устройства')}
         ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
@@ -90,6 +91,7 @@
       root.querySelectorAll('[data-open]').forEach((el) => {
         el.onclick = () => {
           const page = el.dataset.open;
+          if (page === 'security204') return window.FPAccount200.navigateAccount204('/account?mode=security&from=settings');
           if (page === 'profile-backup') return location.assign('/profile-transfer');
           openPage(page);
         };
@@ -122,7 +124,7 @@
         const r=element('div','');r.className='fp-device-row200';element('b',title,r);element('p',detail,r);if(activity)element('p',activity,r);return r;
       };
       const enterAccount = (mode, action='') => {
-        if(current())location.assign('/account?mode='+mode+'&from=devices'+(action?'&action='+action:''));
+        if(current())account.navigateAccount204('/account?mode='+mode+'&from=devices'+(action?'&action='+action:''));
       };
       try{
         const info=identity?await account.sync():await account.api('guest',{principal,savedRooms:[...account.savedCodes().keys()]});
@@ -149,8 +151,10 @@
       const signedIn = Boolean(localStorage.getItem('fpchat:account200'));
       const actions = signedIn
         ? row('avatar', 'avatar', 'Изменить аватар') +
-          row('security', 'privacy', 'Безопасность', 'Пароль и ключи доступа') +
-          row('manage', 'profile', 'Управление аккаунтом', 'ID, роль и выход')
+          row('security', 'privacy', 'Безопасность', 'PIN-код, биометрия и пароль') +
+          row('accounts', 'profile', 'Аккаунты на устройстве') +
+          row('manage', 'profile', 'Управление аккаунтом', 'ID и роль') +
+          row('logout', 'privacy', 'Выйти')
         : row('register', 'register', 'Создать аккаунт') +
           row('login', 'login', 'Войти в аккаунт', 'По паролю, ключу или QR-коду');
       const root = mount('Профиль', `
@@ -166,7 +170,8 @@
           detail.id = 'fp-profile-detail-' + el.dataset.open;
           el.setAttribute('aria-describedby', detail.id);
         }
-        el.onclick = () => location.assign('/account?mode=' + el.dataset.open + '&from=profile');
+        if(el.dataset.open==='logout')el.classList.add('fp-logout204');
+        el.onclick = () => window.FPAccount200.navigateAccount204('/account?mode=' + el.dataset.open + '&from=profile');
       });
       const input = root.querySelector('#fpNick131');
       input.oninput = () => {
