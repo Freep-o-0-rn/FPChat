@@ -14,7 +14,7 @@ const settingsFix=read('public/settings-fix.js');
 const pins=read('public/message-pins-screen114.js');
 
 // Keyboard open/close keeps the existing bounded settle sequences.
-assert(viewport.includes('for (const delay of [0, 40, 90, 160, 260, 400, 650, 900, 1250]) {'),
+assert(viewport.includes('for (const delay of [0, 40, 90, 160, 260, 400, 650, 900, 1250, 1550]) {'),
   'viewport settle sequence changed or became unbounded');
 assert(keyboard.includes('for (const delay of [0, 30, 70, 120, 200, 320, 480, 700]) {'),
   'keyboard settle sequence changed or became unbounded');

@@ -254,6 +254,17 @@ body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-t
 #appRoot :is(#messages,#chatRows,.content:not(.chat-content))::-webkit-scrollbar-track { background: transparent; }
 #appRoot :is(#messages,#chatRows,.content:not(.chat-content))::-webkit-scrollbar-thumb { background: var(--g202-scroll-thumb); border-radius: 9px; }
 @media (max-width: 900px) {
+  /* Auto-fit browsers already reserve their system UI; edge-to-edge
+     browsers expose the physical cutout/gesture area through env(). Keep a
+     comfortable minimum even when the reported inset is zero. */
+  #appRoot {
+    --g202-composer-bottom: max(20px, calc(10px + env(safe-area-inset-bottom, 0px)));
+  }
+  html.fp-keyboard-open #appRoot { --g202-composer-bottom: 8px; }
+  #appRoot .chat-view .composer {
+    padding: 8px max(12px, env(safe-area-inset-right, 0px)) var(--g202-composer-bottom) max(12px, env(safe-area-inset-left, 0px));
+  }
+  #appRoot .chat-view .new-messages-pill { bottom: calc(58px + var(--g202-composer-bottom)); }
   #appRoot .content.chat-content { border-left: 0; }
   body #appRoot[data-pane] .chat-view .chat-header {
     min-height: 58px;

@@ -292,7 +292,7 @@ function rememberPeer206(id,peer){
 }
 function renderPresenceStatus(){const line=document.getElementById('presenceLine');const warning=document.getElementById('connectionWarning');if(!line)return;const me=state.me?.deviceId;const peer=Object.values(state.presence).find((p)=>p?.deviceId&&p.deviceId!==me);if(peer){rememberPeer206(state.roomId,peer);const isOnline=peer.presenceState==='online'||(!peer.presenceState&&peer.online);const dotClass=isOnline?'online':'offline';const label=formatPresenceLabel(peer);const html=`<span class='presence-dot ${dotClass}'></span><span>${label}</span>`;if(line.dataset.presentation2011!==html||line.lastElementChild?.textContent!==label||!line.firstElementChild?.classList.contains(dotClass)){line.dataset.presentation2011=html;line.innerHTML=html;}}else{const html="<span class='presence-dot offline'></span><span>Ожидание собеседника</span>";if(line.dataset.presentation2011!==html||line.lastElementChild?.textContent!=='Ожидание собеседника'){line.dataset.presentation2011=html;line.innerHTML=html;}}
 if(warning){if(state.localConnectionState==='connected'){warning.classList.add('hidden');warning.textContent='';}else if(state.localConnectionState==='connecting'){warning.classList.remove('hidden');warning.textContent='⟳ Подключение...';}else{warning.classList.remove('hidden');warning.textContent='🌐! Нет соединения';}}}
-function saveChats(){const nextRoomIds=new Set(state.chats.map((chat)=>String(chat?.roomId||'')).filter(Boolean));for(const roomId of savedActiveRoomIds){if(nextRoomIds.has(roomId))continue;try{localStorage.removeItem(STORAGE.roomState(roomId));}catch{}roomKeyCache.delete(roomId);window.FPMessageStore172?.releaseRoom(roomId);window.FPChatAvatars206?.forgetRoom(roomId);pendingReceivedQueue.delete(roomId);const read=pendingReadQueue.get(roomId);clearTimeout(read?.retryTimer);pendingReadQueue.delete(roomId);}const changed=nextRoomIds.size!==savedActiveRoomIds.size||[...nextRoomIds].some(room=>!savedActiveRoomIds.has(room));savedActiveRoomIds=nextRoomIds;STORAGE.set(STORAGE.activeChatsKey,state.chats);if(changed&&state.ws?.catalog206)sendClientState();if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomNames(){STORAGE.set(STORAGE.roomNames,state.roomNames);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomMute(){STORAGE.set(STORAGE.roomMute,state.roomMute);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));}
+function saveChats(){const nextRoomIds=new Set(state.chats.map((chat)=>String(chat?.roomId||'')).filter(Boolean));for(const roomId of savedActiveRoomIds){if(nextRoomIds.has(roomId))continue;try{localStorage.removeItem(STORAGE.roomState(roomId));}catch{}roomKeyCache.delete(roomId);window.FPMessageStore172?.releaseRoom(roomId);bufferedRoomMessages.delete(roomId);window.FPChatAvatars206?.forgetRoom(roomId);pendingReceivedQueue.delete(roomId);const read=pendingReadQueue.get(roomId);clearTimeout(read?.retryTimer);pendingReadQueue.delete(roomId);}const changed=nextRoomIds.size!==savedActiveRoomIds.size||[...nextRoomIds].some(room=>!savedActiveRoomIds.has(room));savedActiveRoomIds=nextRoomIds;STORAGE.set(STORAGE.activeChatsKey,state.chats);if(changed&&state.ws?.catalog206)sendClientState();if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomNames(){STORAGE.set(STORAGE.roomNames,state.roomNames);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomMute(){STORAGE.set(STORAGE.roomMute,state.roomMute);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));}
 async function deriveKey(secret){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveKey']); return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('fpchat-room-salt-v1'),iterations:150000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
 async function getRoomKey(roomId,secretHint=null){
   const persisted=STORAGE.get(STORAGE.roomState(roomId)),secret=String(secretHint||persisted?.secret||'');
@@ -760,6 +760,9 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   (data.participants||[]).forEach((item)=>{if(!item?.deviceId)return;state.presence[item.deviceId]={participantId:Number(item.participantId)||null,deviceId:item.deviceId,displayName:item.displayName,online:Boolean(item.online),lastSeenAt:item.lastSeenAt||null,presenceState:item.presenceState||null,statusUnavailable:item.statusUnavailable===true};});
   localStorage.setItem(STORAGE.lastSelectedRoomId,roomId);
   const view=captureRoomView170();
+  // The authorised join snapshot defines the point after which live arrivals
+  // must be replayed, even if history hydration opens an older window.
+  const joinedTail2022=Number(data.messages?.at(-1)?.id)||0;
   const diagnostic186=window.FPRuntime169?.loading,roomTrace186=diagnostic186?.roomToken(view.context);
   diagnostic186?.step(roomTrace186,'history-start');
   await hydrateHistoryForInitialPosition(roomId,deviceId,data,view).catch((error)=>{diagnostic186?.fail(roomTrace186,'history',error);});
@@ -789,10 +792,10 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   };
   const last=data.latestMessage174||initialMessages[initialMessages.length-1];
   const historyPatch={unread:unreadCount};
-  if(last){historyPatch.lastActivity=last.created_at; const existing=state.chats.find(c=>c.roomId===roomId); if(!existing?.lastSender){historyPatch.lastSender=last.sender_name||'';}}
+  if(last){const existing=state.chats.find(c=>c.roomId===roomId);if(!existing?.lastMessage||!existing?.lastActivity||(parseServerTime(last.created_at)?.getTime()||0)>(parseServerTime(existing.lastActivity)?.getTime()||0))historyPatch.lastActivity=last.created_at;if(!existing?.lastSender)historyPatch.lastSender=last.sender_name||'';}
   upsertChat(roomId,historyPatch);
   const latestMessageId=Number(last?.id);
-  if(Number.isSafeInteger(latestMessageId)&&latestMessageId>0)lastKnownMessageIdByRoom.set(roomId,latestMessageId);
+  rememberLastKnownMessageId(roomId,latestMessageId);
   syncRoomPushSubscription(roomId).catch(()=>{});
   showContentPane();
   els.content?.classList.add('chat-content');
@@ -800,9 +803,11 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   diagnostic186?.step(roomTrace186,'render-start');
   await renderChatView(initialMessages,deviceId,data.viewState||null);
   if(!isRoomViewCurrent170(view))return;
-  chatViewReadyRoomId=roomId;
-  await flushBufferedRoomMessages(roomId,deviceId);
+  // Drain the existing opening buffer while new arrivals still enter it.
+  // The renderer, history window and scroll owner remain the only mount path.
+  const replayed=await flushBufferedRoomMessages(roomId,deviceId,view,joinedTail2022);
   if(!isRoomViewCurrent170(view))return;
+  if(replayed&&activeChatHistory?.hasNewer)void refreshRoomUnreadAfterSync(roomId,deviceId);
   sendStableClientState();
   setActiveNav('chats');
   renderChats();
@@ -1536,9 +1541,36 @@ function handleWsReactionUpdate188(payload){
   return true;
 }
 function rememberLastKnownMessageId(roomId,messageId){const id=Number(messageId);if(!Number.isSafeInteger(id)||id<=0)return;const current=Number(lastKnownMessageIdByRoom.get(roomId)||0);if(id>current)lastKnownMessageIdByRoom.set(roomId,id);}
-function bufferRoomMessage(roomId,message,notify){const queue=bufferedRoomMessages.get(roomId)||[];const id=String(message?.id??message?.client_message_id??'');if(id&&!queue.some((item)=>String(item.message?.id??item.message?.client_message_id??'')===id))queue.push({message,notify});bufferedRoomMessages.set(roomId,queue);}
-async function flushBufferedRoomMessages(roomId,deviceId){const queue=bufferedRoomMessages.get(roomId);if(!queue?.length)return;bufferedRoomMessages.delete(roomId);for(const item of queue)await processStableIncomingMessage(roomId,item.message,deviceId,{notify:item.notify});if(bufferedRoomMessages.has(roomId))await flushBufferedRoomMessages(roomId,deviceId);}
-async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{notify=true}={}){
+function bufferRoomMessage(roomId,message,notify){
+  const queue=bufferedRoomMessages.get(roomId)||[];
+  const id=String(message?.id??message?.client_message_id??'');
+  if(!id)return;
+  const existing=queue.find(item=>String(item.message?.id??item.message?.client_message_id??'')===id);
+  if(existing)existing.notify=existing.notify||notify;
+  else queue.push({message,notify});
+  bufferedRoomMessages.set(roomId,queue);
+}
+async function flushBufferedRoomMessages(roomId,deviceId,view,joinedTail){
+  let replayed=false;
+  while(isRoomViewCurrent170(view)){
+    const queue=bufferedRoomMessages.get(roomId);
+    if(!queue?.length){
+      bufferedRoomMessages.delete(roomId);
+      // Mark ready in the same turn as observing an empty queue.
+      chatViewReadyRoomId=roomId;
+      break;
+    }
+    queue.sort((a,b)=>Number(a.message.id)-Number(b.message.id));
+    const item=queue.shift(),id=Number(item.message.id);
+    // Snapshot-covered events belong to the server's existing bounded window;
+    // do not append a historical/deleted item to its tail.
+    if((id>0&&id<=joinedTail)||window.FPMessageStore172?.get(roomId,item.message.id)?.deleted)continue;
+    await processStableIncomingMessage(roomId,item.message,deviceId,{notify:item.notify,openingView:view});
+    replayed=true;
+  }
+  return replayed;
+}
+async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{notify=true,openingView=null}={}){
   if(!roomId||!incomingMessage)return;
   const message={...incomingMessage,status:getEffectiveMessageStatus(roomId,incomingMessage)};
   if(message.type==='media'||message.type==='checklist')window.FPRoomMedia191?.invalidate(roomId);
@@ -1550,15 +1582,29 @@ async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{not
     promoteMessageElement(roomId,messageId,clientMessageId,message.status,message.created_at||null);
     if(clientMessageId&&messageStatusRank(message.status)>=messageStatusRank('delivered'))clearPendingText(clientMessageId);
   }
-  const box=document.getElementById('messages');
-  const view=captureRoomView170();
-  let inActiveChat=state.roomId===roomId&&Boolean(box);
-  if(inActiveChat&&chatViewReadyRoomId!==roomId){bufferRoomMessage(roomId,message,notify);return;}
-  const chat=state.chats.find((item)=>item.roomId===roomId)||{};
+  // A pending join can have received a server snapshot before the browser
+  // processes it. Preserve the live event for that opening, while still
+  // updating the old/list view and notifying at most once.
+  if(window.FPRoomContext170?.pending()?.roomId===roomId)bufferRoomMessage(roomId,message,false);
+  // state.roomId is committed before hydration; the old DOM may still be
+  // visible or #messages may not exist at all. Readiness, not DOM presence,
+  // decides which path owns the arrival.
+  if(state.roomId===roomId&&chatViewReadyRoomId!==roomId&&!isRoomViewCurrent170(openingView)){
+    bufferRoomMessage(roomId,message,notify);return;
+  }
   const text=await decryptRoomText(roomId,message).catch(()=>message.type==='media'?'':'[cannot decrypt]');
-  inActiveChat=inActiveChat&&isRoomViewCurrent170(view)&&document.getElementById('messages')===box;
+  if(!hasLocalRoomState(roomId))return;
+  // Decryption yields. Re-evaluate the destination rather than retaining an
+  // obsolete box or treating an opening/just-opened room as background.
+  if(window.FPRoomContext170?.pending()?.roomId===roomId)bufferRoomMessage(roomId,message,false);
+  if(state.roomId===roomId&&chatViewReadyRoomId!==roomId&&!isRoomViewCurrent170(openingView)){
+    bufferRoomMessage(roomId,message,notify);return;
+  }
+  const box=document.getElementById('messages');
+  const inActiveChat=state.roomId===roomId&&activeChatHistory?.roomId===roomId&&Boolean(box);
+  const chat=state.chats.find((item)=>item.roomId===roomId)||{};
   const mine=message.sender_device_id===deviceId;
-  const hasMessageInDom=Boolean(findMessageElement(messageId,clientMessageId));
+  const hasMessageInDom=inActiveChat&&Boolean(findMessageElement(messageId,clientMessageId));
   const nearBottom=inActiveChat?isMessagesAtBottom():false;
   if(inActiveChat&&!hasMessageInDom&&window.FPHistory174?.shouldDefer(box)){
     const deferred=FPHistory174.defer(message,text,mine);

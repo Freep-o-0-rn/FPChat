@@ -49,18 +49,20 @@ assert(visibleHeightWriters.every(hit=>hit.file==='public/viewport-fix.js'),
 assert(correctionWriters.every(hit=>hit.file==='public/viewport-fix.js'),
   'proved competing writer for --fpchat-viewport-correction-y: '+JSON.stringify(correctionWriters));
 
-// Preserve the existing viewport formulas instead of changing them to satisfy the build number.
-assert(viewport.includes('if (Number.isFinite(visualHeight) && visualHeight > 240) return visualHeight;'),
-  'raw visual viewport threshold changed');
-assert(viewport.includes('return Math.max(240, Number(window.innerHeight) || document.documentElement.clientHeight || 240);'),
+// 202.2 deliberately admits all positive visible heights and rounds down to stay inside the viewport.
+// Correction, bounded stale-gap threshold and scroll ownership are unchanged.
+assert(viewport.includes('if (Number.isFinite(visualHeight) && visualHeight > 0) return visualHeight;'),
+  'positive visual viewport rule missing');
+assert(viewport.includes('return Math.max(1, Number(window.innerHeight) || document.documentElement.clientHeight || 1);'),
   'raw viewport fallback formula changed');
 assert(viewport.includes('return reference - candidate >= Math.max(STALE_VIEWPORT_MIN_GAP_PX, reference * 0.16);'),
   'stale viewport gap formula changed');
+assert(viewport.includes('keyboardExpectedClosed && !layoutFitsRaw'),'stale height must only recover during keyboard closure');
 assert(viewport.includes('const STALE_VIEWPORT_MIN_GAP_PX = 120;'),
   'stale viewport minimum gap changed');
 assert(viewport.includes('const BOTTOM_PIN_MS = 1500;'),
   'keyboard bottom-pin duration changed');
-assert(viewport.includes("app.style.setProperty('--fpchat-visible-height', `${Math.ceil(currentVisibleHeight())}px`);"),
+assert(viewport.includes("app.style.setProperty('--fpchat-visible-height', `${Math.floor(currentVisibleHeight())}px`);"),
   'visible-height output formula changed');
 assert(viewport.includes('Math.max(0, Number(window.innerHeight) || 1200),'),
   'viewport correction clamp changed');
@@ -97,5 +99,5 @@ assert(!viewport.includes('box.scrollTop = box.scrollHeight;'),
 
 console.log('PASS 178.27 no second active JS writer exists for either viewport numeric CSS property');
 console.log('PASS 178.27 no runtime writer migration is justified without a same-property competitor');
-console.log('PASS 178.27 existing viewport, keyboard and safe-area formulas remain unchanged');
+console.log('PASS 178.27 positive viewport sizing and existing keyboard/correction/scroll ownership verified');
 console.log('PASS 178.27 viewport has no competing message-scroll writer');

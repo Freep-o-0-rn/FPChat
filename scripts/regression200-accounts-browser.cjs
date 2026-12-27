@@ -126,8 +126,8 @@ run(async({newClient,origin,errors,temp})=>{
   await second.evaluate(()=>{showChatsList();renderChats();});
   await second.locator('#accountFilters200 [data-group=favorites]').click();
   await second.locator('#accountFilters200 [data-group=favorites][aria-pressed=true]').waitFor();
-  await second.locator('#chatRows [data-room-id='+room.room+']').waitFor();
-  assert.equal(await second.locator('#chatRows [data-room-id='+room.room+']').count(),1);
+  await second.locator('#chatRows [data-room-id="'+room.room+'"]').waitFor();
+  assert.equal(await second.locator('#chatRows [data-room-id="'+room.room+'"]').count(),1);
   await second.locator('#accountFilters200 [data-group=all]').click();
   await open(second);
   const db=new Database(path.join(temp,'test.sqlite'),{readonly:true});

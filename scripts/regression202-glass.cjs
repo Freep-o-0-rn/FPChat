@@ -9,7 +9,7 @@ run(async ({newClient,origin,errors}) => {
     await p.route('**/api/system/events?*',r=>r.fulfill({json:{ok:true,events:[{id:1,type:'notice',createdAt:now,readAt:now,payload:{}}]}}));
     await p.route('**/api/chat-requests/mine?*',r=>r.fulfill({json:{ok:true,requests:[]}}));
   });
-  const cssLoaded=p=>p.waitForFunction(()=>[...document.styleSheets].some(s=>s.href&&new URL(s.href).pathname==='/glass202.css'&&new URL(s.href).searchParams.get('v')==='202.1'));
+  const cssLoaded=p=>p.waitForFunction(()=>[...document.styleSheets].some(s=>s.href&&new URL(s.href).pathname==='/glass202.css'&&new URL(s.href).searchParams.get('v')==='202.2'));
   await cssLoaded(page);
   const rooms=await page.evaluate(async()=>{
     const deviceId=getOrCreateDeviceId(), ids={};

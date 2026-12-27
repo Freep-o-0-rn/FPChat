@@ -119,19 +119,22 @@
     rafId = 0;
     syncListSurface();
     const height = currentHeight();
+    // When the browser's layout and visual viewport agree, a real resize
+    // establishes a new baseline even if the device width did not change.
+    const layoutFits = Math.abs(Number(window.innerHeight) - height) <= 1;
 
     if (!mobileQuery.matches || !chatIsOpen()) {
       applyKeyboardState(false);
-      if (height > 0) baselineHeight = Math.max(baselineHeight, height);
+      if (height > 0) baselineHeight = layoutFits ? height : Math.max(baselineHeight, height);
       return;
     }
 
     const focused = composerIsFocused();
 
-    // Grow the baseline only while the composer is not focused. This avoids
-    // learning the shrunken keyboard viewport as the new normal height.
+    // Do not learn keyboard-only visual shrink as the normal height. A
+    // genuine layout resize, however, must replace the previous baseline.
     if (!focused && height > 0) {
-      baselineHeight = Math.max(baselineHeight, height);
+      baselineHeight = layoutFits ? height : Math.max(baselineHeight, height);
       applyKeyboardState(false);
       return;
     }

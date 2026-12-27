@@ -103,8 +103,8 @@
 
   function rawVisualHeight() {
     const visualHeight = Number(window.visualViewport?.height);
-    if (Number.isFinite(visualHeight) && visualHeight > 240) return visualHeight;
-    return Math.max(240, Number(window.innerHeight) || document.documentElement.clientHeight || 240);
+    if (Number.isFinite(visualHeight) && visualHeight > 0) return visualHeight;
+    return Math.max(1, Number(window.innerHeight) || document.documentElement.clientHeight || 1);
   }
 
   function staleGap(reference, candidate) {
@@ -127,9 +127,12 @@
     }
     if (!closedViewportHeight) closedViewportHeight = raw;
 
-    // While the keyboard is definitely not active, normal small browser-chrome
-    // changes are allowed to update the baseline. A keyboard-sized drop is not.
-    if (!focused && !staleGap(closedViewportHeight, raw)) {
+    // A genuine resize (including one at the same width) must fit the actual
+    // screen. The old keyboard-height exception is only valid during a bounded
+    // close/return transition, and only if the layout still has room for it.
+    const layoutHeight = Number(window.innerHeight);
+    const layoutFitsRaw = Number.isFinite(layoutHeight) && Math.abs(layoutHeight - raw) <= 1;
+    if (!focused && (!keyboardExpectedClosed || layoutFitsRaw || !staleGap(closedViewportHeight, raw))) {
       closedViewportHeight = raw;
     } else if (raw > closedViewportHeight) {
       closedViewportHeight = raw;
@@ -139,7 +142,7 @@
     // after blur/return. Do not shrink the whole fixed app to that stale value.
     if (
       staleGap(closedViewportHeight, raw) &&
-      (!focused || keyboardExpectedClosed)
+      keyboardExpectedClosed && !layoutFitsRaw
     ) {
       recoveringStaleViewport = true;
       return closedViewportHeight;
@@ -244,7 +247,7 @@
     }
 
     app.classList.add(MANAGED_CLASS);
-    app.style.setProperty('--fpchat-visible-height', `${Math.ceil(currentVisibleHeight())}px`);
+    app.style.setProperty('--fpchat-visible-height', `${Math.floor(currentVisibleHeight())}px`);
 
     syncViewportCorrectionNow();
 
@@ -258,7 +261,7 @@
 
   function settleViewport() {
     clearSettleTimers();
-    for (const delay of [0, 40, 90, 160, 260, 400, 650, 900, 1250]) {
+    for (const delay of [0, 40, 90, 160, 260, 400, 650, 900, 1250, 1550]) {
       settleTimers.push(setTimeout(requestViewportSync, delay));
     }
   }
@@ -292,6 +295,7 @@
   document.addEventListener('focusin', (event) => {
     if (!event.target?.closest?.('.composer, #closedRoomBar')) return;
     // Capture the user's scroll intent before iOS starts shrinking the viewport.
+    if(composerIsFocused())expectKeyboardClosedUntil=0;
     startBottomPin();
     settleViewport();
   }, true);
