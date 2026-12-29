@@ -362,12 +362,13 @@
       const label=document.createElement('span');label.className='fp-pull207-label';indicator.append(icon,label);root.append(indicator);
     }
     if(phase==='hidden'){indicator.hidden=true;return;}
+    const feedback=['error','partial','offline'].includes(phase);
     indicator.hidden=false;indicator.dataset.phase=phase;
     indicator.style.setProperty('--fp-pull207-top',String((root.querySelector('.chat-list-top')?.offsetHeight||56)+6)+'px');
-    indicator.style.setProperty('--fp-pull207-y',phase==='loading'||phase==='error'?'0px':Math.min(18,Math.max(-8,distance*.22-8))+'px');
-    indicator.style.setProperty('--fp-pull207-opacity',phase==='loading'||phase==='error'?'1':String(Math.min(1,Math.max(.25,distance/32))));
-    indicator.querySelector('.fp-pull207-icon').textContent=phase==='loading'?'↻':phase==='error'?'!':'↓';
-    const text=phase==='loading'?'Обновление…':phase==='error'?'Не удалось обновить':phase==='ready'?'Отпустите для обновления':'Потяните для обновления';
+    indicator.style.setProperty('--fp-pull207-y',phase==='loading'||feedback?'0px':Math.min(18,Math.max(-8,distance*.22-8))+'px');
+    indicator.style.setProperty('--fp-pull207-opacity',phase==='loading'||feedback?'1':String(Math.min(1,Math.max(.25,distance/32))));
+    indicator.querySelector('.fp-pull207-icon').textContent=phase==='loading'?'↻':feedback?'!':'↓';
+    const text=phase==='loading'?'Обновление…':phase==='partial'?'Не все данные обновились':phase==='offline'?'Нет подключения':phase==='error'?'Не удалось обновить':phase==='ready'?'Отпустите для обновления':'Потяните для обновления';
     const label=indicator.querySelector('.fp-pull207-label');if(label.textContent!==text)label.textContent=text;
   }
   function cancelPull207(){
@@ -411,9 +412,10 @@
     if(pullBusy207)return true;
     clearTimeout(pullFeedbackTimer207);pullFeedbackTimer207=null;
     pullBusy207=true;indicator207('loading');
-    Promise.resolve().then(()=>refreshMainList207()).then(ok=>{
-      if(!ok&&safePull207()){
-        indicator207('error');pullFeedbackTimer207=setTimeout(()=>{pullFeedbackTimer207=null;indicator207('hidden');},1200);
+    Promise.resolve().then(()=>refreshMainList207()).then(outcome=>{
+      const status=outcome?.status||(outcome===true?'success':'error');
+      if(['error','partial','offline'].includes(status)&&safePull207()){
+        indicator207(status);pullFeedbackTimer207=setTimeout(()=>{pullFeedbackTimer207=null;indicator207('hidden');},1800);
       }else indicator207('hidden');
     }).catch(()=>indicator207('hidden')).finally(()=>{pullBusy207=false;});
     return true;

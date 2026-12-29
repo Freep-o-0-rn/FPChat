@@ -1169,6 +1169,8 @@ function bindComposerForm177(form=document.getElementById('sendForm'),roomId=sta
     renderChats();
   });
   input.addEventListener('keydown',(e)=>{
+    // IME / keyboard suggestion confirmation must never submit a draft.
+    if(e.isComposing||e.keyCode===229)return;
     if(e.key==='Enter'&&!e.shiftKey){
       e.preventDefault();
       form.requestSubmit();
@@ -1260,7 +1262,7 @@ const FPComposer177=Object.freeze({
   }
 });
 window.FPComposer177=FPComposer177;
-async function renderChatView(messages,deviceId,viewState=null){const view=captureRoomView170();resetUnreadDividerSession(state.roomId);messages=Array.isArray(messages)?messages:[];activeChatDeviceId=deviceId;pendingIncomingReadIds=[];initialMessagesScrollPending=true;messageCache.clear();if(unreadVisibleObserver){unreadVisibleObserver.disconnect();unreadVisibleObserver=null;}els.content.innerHTML=`<div class='chat-view'><div class='chat-header'><div><button type='button' id='roomInfo191' class='fp-room-title191' aria-label='Медиа чата'><strong>${state.chats.some(c=>c.roomId===state.roomId&&c.mode206?.startsWith('private'))?'<span class="lock206" aria-label="Приватная комната"></span>':''}${safeText(state.roomNames[state.roomId]||`Комната ${shortId(state.roomId)}`)}</strong></button><div id='presenceLine' class='presence-line'></div><div id='connectionWarning' class='connection-warning hidden'></div></div><div class='chat-header-actions'><button id='backMob' class='mobile-only btn btn-icon' aria-label='Назад'>←</button><button id='reloadBtn' class='btn btn-icon' aria-label='Обновить'>↻</button><button id='menuBtn' class='btn btn-icon' aria-label='Меню чата'>⋮</button></div></div><div class='messages' id='messages'></div><button id='newMessagesPill' class='new-messages-pill hidden' type='button'></button><div id='replyComposerBar' class='reply-composer-bar hidden'></div><form class='send composer' id='sendForm'><button class='composer-icon composer-attach' type='button' aria-label='Вложения'><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M16.5 6.5l-7.8 7.8a3 3 0 104.2 4.2l8.1-8.1a5 5 0 10-7.1-7.1L5.6 11.6a7 7 0 109.9 9.9l6.4-6.4'/></svg></button><div class='composer-input-wrap'><textarea id='msgInput' placeholder='Сообщение'></textarea><button class='composer-emoji' type='button' aria-label='Emoji'><svg viewBox='0 0 24 24' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M8.5 10h.01M15.5 10h.01M8.5 14.5c1 1.2 2.1 1.8 3.5 1.8'/></svg></button></div><button id='sendBtn' class='btn-send composer-send' type='submit' disabled>➤</button><input id='mediaFileInput' type='file' accept='image/*,video/*' multiple hidden><input id='documentFileInput211' type='file' multiple hidden></form></div><div id='mediaPreviewRoot'></div>`; document.getElementById('backMob')?.addEventListener('click',()=>{if(window.fpCommitChatBackTransition?.())return;showChatsList();}); document.getElementById('roomInfo191').onclick=()=>window.FPRoomMedia191?.open(view.roomId);window.FPProfiles206?.header(document.getElementById('roomInfo191'),view.roomId);document.getElementById('reloadBtn').onclick=e=>void refreshOpenChat206(e.currentTarget,view,deviceId); document.getElementById('menuBtn').onclick=(e)=>{e.preventDefault();e.stopPropagation();const rect=e.currentTarget.getBoundingClientRect();showRoomMenu(state.roomId,rect.right,rect.bottom+6)};setupChatBackSwipe(document.querySelector('.chat-view'));const box=document.getElementById('messages');box.dataset.fpRoomMode2021=state.chats.find(c=>c.roomId===view.roomId)?.mode206||'';box.dataset.lastDayKey=''; unreadVisibleObserver=new IntersectionObserver((entries)=>{entries.forEach((entry)=>FPReadState178.admitVisible(entry,box));},{root:box,threshold:0.2}); const receivedIds=messages.filter((message)=>message.sender_device_id!==deviceId&&message.status==='sent').map((message)=>Number(message.id)).filter((id)=>Number.isSafeInteger(id)&&id>0); await FPWork174.each(messages,async m=>{appendDateSeparatorIfNeeded(box,m.created_at);const mine=m.sender_device_id===deviceId; const txt=await decryptMessage2011(view.roomId,m,view.key).catch(()=>"[cannot decrypt]"); if(!isRoomViewCurrent170(view))return; appendMessage(box,m,txt,mine,false);window.FPMessageStore172?.rememberPlaintext(view.roomId,m,view.key,txt);window.FPRuntime169?.loading?.step(window.FPRuntime169?.loading?.roomToken(view.context),'first-message-mounted');},{current:()=>isRoomViewCurrent170(view)});if(!isRoomViewCurrent170(view))return;window.FPRuntime169?.loading?.step(window.FPRuntime169?.loading?.roomToken(view.context),'text-ready',messages.length);if(receivedIds.length)markMessagesReceived(state.roomId,deviceId,receivedIds);recomputePendingUnread();updateUnreadIndicators();updateReplyComposerBar();
+async function renderChatView(messages,deviceId,viewState=null){const view=captureRoomView170();resetUnreadDividerSession(state.roomId);messages=Array.isArray(messages)?messages:[];activeChatDeviceId=deviceId;pendingIncomingReadIds=[];initialMessagesScrollPending=true;messageCache.clear();if(unreadVisibleObserver){unreadVisibleObserver.disconnect();unreadVisibleObserver=null;}els.content.innerHTML=`<div class='chat-view'><div class='chat-header'><div><button type='button' id='roomInfo191' class='fp-room-title191' aria-label='Медиа чата'><strong>${state.chats.some(c=>c.roomId===state.roomId&&c.mode206?.startsWith('private'))?'<span class="lock206" aria-label="Приватная комната"></span>':''}${safeText(state.roomNames[state.roomId]||`Комната ${shortId(state.roomId)}`)}</strong></button><div id='presenceLine' class='presence-line'></div><div id='connectionWarning' class='connection-warning hidden'></div></div><div class='chat-header-actions'><button id='backMob' class='mobile-only btn btn-icon' aria-label='Назад'>←</button><button id='reloadBtn' class='btn btn-icon' aria-label='Обновить'>↻</button><button id='menuBtn' class='btn btn-icon' aria-label='Меню чата'>⋮</button></div></div><div class='messages' id='messages'></div><button id='newMessagesPill' class='new-messages-pill hidden' type='button'></button><div id='replyComposerBar' class='reply-composer-bar hidden'></div><form class='send composer' id='sendForm'><button class='composer-icon composer-attach' type='button' aria-label='Вложения'><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M16.5 6.5l-7.8 7.8a3 3 0 104.2 4.2l8.1-8.1a5 5 0 10-7.1-7.1L5.6 11.6a7 7 0 109.9 9.9l6.4-6.4'/></svg></button><div class='composer-input-wrap'><textarea id='msgInput' placeholder='Сообщение' inputmode='text' spellcheck='true' autocorrect='on' autocapitalize='sentences' autocomplete='off'></textarea><button class='composer-emoji' type='button' aria-label='Emoji'><svg viewBox='0 0 24 24' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M8.5 10h.01M15.5 10h.01M8.5 14.5c1 1.2 2.1 1.8 3.5 1.8'/></svg></button></div><button id='sendBtn' class='btn-send composer-send' type='submit' disabled>➤</button><input id='mediaFileInput' type='file' accept='image/*,video/*' multiple hidden><input id='documentFileInput211' type='file' multiple hidden></form></div><div id='mediaPreviewRoot'></div>`; document.getElementById('backMob')?.addEventListener('click',()=>{if(window.fpCommitChatBackTransition?.())return;showChatsList();}); document.getElementById('roomInfo191').onclick=()=>window.FPRoomMedia191?.open(view.roomId);window.FPProfiles206?.header(document.getElementById('roomInfo191'),view.roomId);document.getElementById('reloadBtn').onclick=e=>void refreshOpenChat206(e.currentTarget,view,deviceId); document.getElementById('menuBtn').onclick=(e)=>{e.preventDefault();e.stopPropagation();const rect=e.currentTarget.getBoundingClientRect();showRoomMenu(state.roomId,rect.right,rect.bottom+6)};setupChatBackSwipe(document.querySelector('.chat-view'));const box=document.getElementById('messages');box.dataset.fpRoomMode2021=state.chats.find(c=>c.roomId===view.roomId)?.mode206||'';box.dataset.lastDayKey=''; unreadVisibleObserver=new IntersectionObserver((entries)=>{entries.forEach((entry)=>FPReadState178.admitVisible(entry,box));},{root:box,threshold:0.2}); const receivedIds=messages.filter((message)=>message.sender_device_id!==deviceId&&message.status==='sent').map((message)=>Number(message.id)).filter((id)=>Number.isSafeInteger(id)&&id>0); await FPWork174.each(messages,async m=>{appendDateSeparatorIfNeeded(box,m.created_at);const mine=m.sender_device_id===deviceId; const txt=await decryptMessage2011(view.roomId,m,view.key).catch(()=>"[cannot decrypt]"); if(!isRoomViewCurrent170(view))return; appendMessage(box,m,txt,mine,false);window.FPMessageStore172?.rememberPlaintext(view.roomId,m,view.key,txt);window.FPRuntime169?.loading?.step(window.FPRuntime169?.loading?.roomToken(view.context),'first-message-mounted');},{current:()=>isRoomViewCurrent170(view)});if(!isRoomViewCurrent170(view))return;window.FPRuntime169?.loading?.step(window.FPRuntime169?.loading?.roomToken(view.context),'text-ready',messages.length);if(receivedIds.length)markMessagesReceived(state.roomId,deviceId,receivedIds);recomputePendingUnread();updateUnreadIndicators();updateReplyComposerBar();
 box.addEventListener('scroll',()=>{recomputePendingUnread();updateUnreadIndicators();updateReplyComposerBar();});
 document.getElementById('newMessagesPill').onclick=()=>{if(window.FPHistory174){void FPHistory174.goToUnread();return;}const firstUnread=document.querySelector('.msg[data-read="0"][data-incoming="1"]');if(firstUnread){scrollCoordinator.focus(firstUnread,'smooth',8);return;}scrollCoordinator.navigateBottom(document.getElementById('messages'));};
 renderPresenceStatus();
@@ -1726,38 +1728,50 @@ async function syncRoomsLimited2011(items,worker){
   const output=new Array(items.length);let cursor=0;
   await Promise.all(Array.from({length:Math.min(4,items.length)},async()=>{while(cursor<items.length){const i=cursor++;output[i]=await worker(items[i]);}}));return output;
 }
-async function refreshKnownChatsUnread(){
-  if(unreadRefreshPromise)return unreadRefreshPromise;
+async function refreshKnownChatsUnread({report219=false}={}){
+  // Share the existing worker with the reconnect/watchdog path. Its legacy
+  // boolean contract remains intact; the explicit list gesture gets outcomes.
+  if(unreadRefreshPromise){const result=await unreadRefreshPromise;return report219?result:result.complete;}
   const pairs=getLocalRoomDevicePairs();
   if(state.roomId&&activeChatDeviceId&&!pairs.some((pair)=>pair.roomId===state.roomId&&pair.deviceId===activeChatDeviceId))pairs.push({roomId:state.roomId,deviceId:activeChatDeviceId});
-  if(!pairs.length)return false;
+  if(!pairs.length)return report219?{total:0,refreshed:0,superseded:0,failed:0,complete:false}:false;
   const run=(async()=>{
     let pending=pairs.sort((a,b)=>Number(b.roomId===state.roomId)-Number(a.roomId===state.roomId));
     let refreshed=false;
+    const outcomes=new Map();
     for(let attempt=0;attempt<=UNREAD_REFRESH_RETRY_DELAYS_MS.length&&pending.length;attempt+=1){
       const results=await syncRoomsLimited2011(pending,async(pair)=>{
         try{
           const data=await fetchRoomMessagesPage(pair.roomId,pair.deviceId,{limit:'1'},{trackUnread:true});
-          const previewPromise=refreshChatPreviewFromSync(pair.roomId,data).catch(()=>false);
-          const ok=applyRemoteUnreadState(pair.roomId,data.unreadCount,data.firstUnreadMessageId,getUnreadSyncMeta(data));
-          if(ok)await previewPromise;
-          return {pair,ok};
+          const meta=getUnreadSyncMeta(data);
+          const valid=normalizeUnreadCount(data.unreadCount)!==null;
+          const ok=applyRemoteUnreadState(pair.roomId,data.unreadCount,data.firstUnreadMessageId,meta);
+          // A newer WS event or request can legitimately win the unread race.
+          // Do not apply the stale counters, but a valid response was not a
+          // network error. Preview updates retain their timestamp guard.
+          const superseded=valid&&!!meta&&!ok&&!canApplyUnreadSync(pair.roomId,meta);
+          await refreshChatPreviewFromSync(pair.roomId,data).catch(()=>false);
+          return {pair,ok,status:ok?'refreshed':superseded?'superseded':'failed'};
         }catch(error){
           if(error?.code==='ROOM_NOT_FOUND'){
             removeStaleRoomFromSync(pair.roomId);
-            return {pair,ok:true,removed:true};
+            return {pair,ok:true,status:'refreshed'};
           }
-          return {pair,ok:false};
+          return {pair,ok:false,status:'failed'};
         }
       });
+      for(const result of results)outcomes.set(result.pair,result.status);
       refreshed=results.some((result)=>result.ok)||refreshed;
       pending=results.filter((result)=>!result.ok).map((result)=>result.pair);
       if(pending.length&&attempt<UNREAD_REFRESH_RETRY_DELAYS_MS.length)await new Promise((resolve)=>setTimeout(resolve,UNREAD_REFRESH_RETRY_DELAYS_MS[attempt]));
     }
-    return pending.length===0&&refreshed;
+    const statuses=[...outcomes.values()];
+    return {total:pairs.length,refreshed:statuses.filter(x=>x==='refreshed').length,
+      superseded:statuses.filter(x=>x==='superseded').length,failed:statuses.filter(x=>x==='failed').length,
+      complete:pending.length===0&&refreshed};
   })().finally(()=>{unreadRefreshPromise=null;});
   unreadRefreshPromise=run;
-  return run;
+  const result=await run;return report219?result:result.complete;
 }
 const roomRefreshFlights206=new Map();
 function syncRoomAfterReconnect(roomId,deviceId){
@@ -2289,28 +2303,36 @@ function queuePendingAppUpdate207(){
 document.addEventListener('focusout',queuePendingAppUpdate207,{passive:true});
 els.search?.addEventListener('input',queuePendingAppUpdate207,{passive:true});
 async function refreshMainList207(){
-  if(!isMainListRefreshSafe207())return false;
+  const result=status=>({status});
+  if(!isMainListRefreshSafe207())return result('cancelled');
   if(appRefreshFlight207)return appRefreshFlight207;
   const task=(async()=>{
-    if(navigator.onLine===false)return false;
-    if(await checkAppVersionOnEntry())return true;
-    if(!isMainListRefreshSafe207())return false;
-    let synced=true;
-    // Use existing account vault and room synchronization owners; no new
-    // storage or secondary session coordinator is introduced.
+    if(navigator.onLine===false)return result('offline');
+    if(await checkAppVersionOnEntry())return result('updated');
+    if(!isMainListRefreshSafe207())return result('cancelled');
     const account=window.FPAccount200;
-    if(account?.read?.(account.MARK))try{await account.sync();}catch{synced=false;}
-    if(!isMainListRefreshSafe207())return false;
-    if(hasKnownSessionRooms()){
-      const ready=await startAppSessionSync({resume:true});
-      synced=Boolean(ready)&&synced;
-    }
-    if(isMainListRefreshSafe207()){
-      window.FPChatAvatars206?.resync({connection:true});
-      renderChats();
-    }
-    return synced;
-  })().catch(()=>false).finally(()=>{if(appRefreshFlight207===task)appRefreshFlight207=null;});
+    let succeeded=0,failed=0;
+    // Refresh the account snapshot first, as it can add newly synced chats.
+    if(account?.read?.(account.MARK))try{await account.sync();succeeded++;}catch{failed++;}
+    if(!isMainListRefreshSafe207())return result('cancelled');
+    const desired=getSessionDeviceId();
+    if(hasKnownSessionRooms()&&desired&&(state.ws?.readyState!==WebSocket.OPEN||state.ws.deviceId!==desired))
+      void ensureWsConnected(desired).catch(()=>false);
+    // The list only needs previews/unread counters, not the entire history
+    // of every room nor a ready WebSocket. Background sync stays with its
+    // existing reconnect owner and shares the unread worker if in progress.
+    const [rooms,system]=await Promise.all([
+      hasKnownSessionRooms()?refreshKnownChatsUnread({report219:true}):Promise.resolve({refreshed:0,superseded:0,failed:0}),
+      window.FPSystem144?.refresh({report219:true})||Promise.resolve(null)
+    ]);
+    succeeded+=rooms.refreshed+rooms.superseded;failed+=rooms.failed;
+    if(system){if(system.ok)succeeded++;else failed++;}
+    if(!isMainListRefreshSafe207())return result('cancelled');
+    window.FPChatAvatars206?.resync({connection:true});
+    renderChats();
+    if(navigator.onLine===false)return result(succeeded?'partial':'offline');
+    return result(failed?(succeeded?'partial':'error'):'success');
+  })().catch(()=>result('error')).finally(()=>{if(appRefreshFlight207===task)appRefreshFlight207=null;});
   appRefreshFlight207=task;return task;
 }
 async function applyAppUpdate(){
@@ -2344,8 +2366,9 @@ async function applyAppUpdate(){
 async function checkAppVersionOnEntry(){
   if(appVersionCheckInFlight)return false;
   appVersionCheckInFlight=true;
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),ROOM_SYNC_REQUEST_TIMEOUT_MS);
   try{
-    const response=await fetch('/version.json',{cache:'no-store'});
+    const response=await fetch('/version.json',{cache:'no-store',signal:controller.signal});
     if(!response.ok)return false;
     const payload=await response.json();
     const serverBuild=Number(payload?.build);
@@ -2369,7 +2392,7 @@ async function checkAppVersionOnEntry(){
   }catch{
     return false;
   }finally{
-    appVersionCheckInFlight=false;
+    clearTimeout(timeout);appVersionCheckInFlight=false;
   }
 }
 let pushSetupInFlight=null;

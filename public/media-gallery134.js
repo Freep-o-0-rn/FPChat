@@ -269,7 +269,7 @@
   }
   function disposeFilm216(v){
     const film=v?.fpFilm216;if(!film)return;
-    v.fpFilm216=null;film.observer?.disconnect();for(const item of film.entries.values())clearFilmEntry216(item);
+    v.fpFilm216=null;film.observer?.disconnect();film.resizeObserver?.disconnect();if(film.centerFrame)cancelAnimationFrame(film.centerFrame);for(const item of film.entries.values())clearFilmEntry216(item);
     film.entries.clear();film.queue.clear();
   }
   function pumpFilm216(v){
@@ -297,23 +297,42 @@
     film.ready=true;for(const entry of film.entries.values())if(entry.visible&&!entry.url&&!entry.failed)film.queue.add(entry);
     pumpFilm216(v);
   }
+  // The selected public ID survives album-to-catalog expansion, even if
+  // dozens of older thumbnails are inserted before it. Recenter on a
+  // changed window or selection, not on every repaint / manual rail scroll.
+  function centerFilm219(v,film){
+    if(film.centerFrame)cancelAnimationFrame(film.centerFrame);
+    const align=()=>{
+      film.centerFrame=0;
+      if(v.fpFilm216!==film||!live191(v)||!film.rail.isConnected)return;
+      const target=film.entries.get(String(v.messageMedia[v.index]?.public_id||''))?.button;
+      if(!target?.isConnected||!film.rail.clientWidth)return;
+      const rail=film.rail,outer=rail.getBoundingClientRect(),inner=target.getBoundingClientRect();
+      rail.scrollLeft=Math.max(0,rail.scrollLeft+inner.left+inner.width/2-outer.left-outer.width/2);
+    };
+    align();film.centerFrame=requestAnimationFrame(align);
+  }
   function syncFilm216(v,overlay){
     const rail=overlay.querySelector('.fp-gallery216-thumbs'),show=!v.fpAvatar206&&v.messageMedia.length>1;
     rail.hidden=!show;overlay.classList.toggle('fp-gallery216-has-thumbs',show);
     if(!show){disposeFilm216(v);rail.replaceChildren();return;}
     let film=v.fpFilm216;
     if(!film||film.rail!==rail){
-      disposeFilm216(v);film={rail,entries:new Map(),queue:new Set(),running:0,ready:false,key:'',observer:null};v.fpFilm216=film;
+      disposeFilm216(v);film={rail,entries:new Map(),queue:new Set(),running:0,ready:false,key:'',order:[],observer:null,resizeObserver:null,centerFrame:0,railWidth:0};v.fpFilm216=film;
+      if(typeof ResizeObserver==='function'){film.resizeObserver=new ResizeObserver(()=>{const width=rail.clientWidth;if(width!==film.railWidth){film.railWidth=width;centerFilm219(v,film);}});film.resizeObserver.observe(rail);}
       if(typeof IntersectionObserver==='function')film.observer=new IntersectionObserver(entries=>{
         if(v.fpFilm216!==film)return;
-        for(const e of entries){const entry=film.entries.get(e.target.dataset.publicId);if(!entry)continue;entry.visible=e.isIntersecting;
+        for(const e of entries){const entry=film.entries.get(e.target.dataset.publicId);if(!entry||entry.button!==e.target)continue;entry.visible=e.isIntersecting;
           if(entry.visible){if(!entry.url&&!entry.controller&&!entry.failed)film.queue.add(entry);}else{film.queue.delete(entry);clearFilmEntry216(entry);}
         }pumpFilm216(v);
       },{root:rail,rootMargin:'0px 42px'});
     }
     const current=String(v.messageMedia[v.index]?.public_id||''),changed=film.key!==current;
     if(changed){film.key=current;film.ready=false;for(const entry of film.entries.values())if(entry.controller)entry.controller.abort();}
-    const ids=new Set(v.messageMedia.map(i=>String(i.public_id)));
+    const order=v.messageMedia.map(i=>String(i.public_id));
+    const windowChanged=order.length!==film.order.length||order.some((id,index)=>film.order[index]!==id);
+    film.order=order;
+    const ids=new Set(order);
     for(const [id,entry] of film.entries)if(!ids.has(id)){film.observer?.unobserve(entry.button);film.queue.delete(entry);clearFilmEntry216(entry);entry.button.remove();film.entries.delete(id);}
     for(const [order,item] of v.messageMedia.entries()){
       const id=String(item.public_id);let entry=film.entries.get(id);
@@ -333,8 +352,7 @@
       }
       entry.item=item;entry.button.setAttribute('aria-current',String(id===current));if(rail.children[order]!==entry.button)rail.insertBefore(entry.button,rail.children[order]||null);
     }
-    if(changed){const target=film.entries.get(current)?.button;
-      if(target)rail.scrollLeft=Math.max(0,target.offsetLeft-(rail.clientWidth-target.offsetWidth)/2);}
+    if(changed||windowChanged)centerFilm219(v,film);
     const currentElement=overlay.querySelector('[data-slot=current] img,[data-slot=current] video');
     if(currentElement&&(currentElement.tagName==='IMG'?currentElement.complete&&currentElement.naturalWidth:currentElement.readyState>=1))readyFilm216(v,v.messageMedia[v.index],currentElement);
   }

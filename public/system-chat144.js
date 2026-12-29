@@ -65,21 +65,21 @@
     return String(localStorage.getItem('fpchat:device-id') || '').trim();
   }
 
-  async function getState() {
+  async function getState(signal) {
     const deviceId = getDeviceId();
     if (!deviceId) return { ok: false, hasEvents: false, total: 0, unread: 0 };
     const params = new URLSearchParams({ deviceId });
-    const response = await fetch(`/api/system/state?${params.toString()}`, { cache: 'no-store' });
+    const response = await fetch(`/api/system/state?${params.toString()}`, { cache: 'no-store', signal });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error('system state unavailable');
     return data;
   }
 
-  async function getEvents(limit = 50) {
+  async function getEvents(limit = 50,signal) {
     const deviceId = getDeviceId();
     if (!deviceId) return [];
     const params = new URLSearchParams({ deviceId, limit: String(Math.max(1, Math.min(100, Number(limit) || 50))) });
-    const response = await fetch(`/api/system/events?${params.toString()}`, { cache: 'no-store' });
+    const response = await fetch(`/api/system/events?${params.toString()}`, { cache: 'no-store', signal });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error('system events unavailable');
     return Array.isArray(data.events) ? data.events : [];
@@ -348,22 +348,23 @@
     }
   }
 
-  async function refresh() {
-    if (refreshInFlight) return refreshInFlight;
+  async function refresh({report219=false}={}) {
+    if (refreshInFlight) {const result=await refreshInFlight;return report219?result:result.state;}
     refreshInFlight = (async () => {
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       try {
-        const nextState = await getState();
+        const nextState = await getState(controller.signal);
         cachedState = nextState;
-        latestEvent = nextState.hasEvents ? (await getEvents(1))[0] || null : null;
+        latestEvent = nextState.hasEvents ? (await getEvents(1,controller.signal))[0] || null : null;
         renderHost();
-        return nextState;
+        return {ok:nextState.ok===true,state:nextState};
       } catch {
-        return cachedState;
+        return {ok:false,state:cachedState};
       } finally {
-        refreshInFlight = null;
+        clearTimeout(timer);refreshInFlight = null;
       }
     })();
-    return refreshInFlight;
+    const result=await refreshInFlight;return report219?result:result.state;
   }
 
   search?.addEventListener('input', renderHost);

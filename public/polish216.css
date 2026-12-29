@@ -1,10 +1,12 @@
 /* Presentation polish only: native safe-area is reserved once per surface. */
 @media(max-width:900px){
   #appRoot {
-    --fp-nav-bottom216:max(6px,env(safe-area-inset-bottom,0px));
+    /* Match the established closed-keyboard composer control baseline.
+       Only the main-tab reserve below consumes this variable. */
+    --fp-nav-bottom216:var(--g202-composer-bottom,max(26px,calc(16px + env(safe-area-inset-bottom,0px))));
     --fp-nav-body216:56px;
   }
-  html.fp-keyboard-open #appRoot{--fp-nav-bottom216:6px}
+  html.fp-keyboard-open #appRoot{--fp-nav-bottom216:8px}
   body #appRoot[data-main-tab201]:not(.mobile-chat) {
     padding-bottom:calc(var(--fp-nav-body216) + var(--fp-nav-bottom216));
   }

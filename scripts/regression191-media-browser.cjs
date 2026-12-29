@@ -99,6 +99,36 @@ run(async({newClient,errors,temp})=>{
  await page.locator('.fp-media191-head button').click();assert.equal(await page.locator('.fp-room-media191').count(),0);
  assert(Math.abs(await page.evaluate(()=>document.getElementById('messages').scrollTop)-pos)<=2);
  assert.deepEqual(errors,[]);console.log('PASS viewer close, encrypted checklist title, preserved chat position and no browser errors');
+ // 219: opening an album starts with two items. A delayed catalog then inserts
+ // a long window ahead of the same selected ID. The rail must reveal it without a swipe.
+ const middle=around.items.findIndex(x=>x.public_id===center.publicId);
+ assert(middle>=10&&middle<around.items.length-1,'catalog fixture must put the selected photo in the middle');
+ const selected=around.items[middle],neighbor=around.items.slice(middle+1).find(x=>x.media_kind==='image');
+ assert(selected.media_kind==='image'&&neighbor);
+ let releaseCatalog,heldCatalog;
+ const delayed=new Promise(ok=>releaseCatalog=ok),held=new Promise(ok=>heldCatalog=ok);
+ const pattern='**/api/rooms/'+fixture.roomId+'/media-library?*';
+ await page.route(pattern,async route=>{
+   if(new URL(route.request().url()).searchParams.get('around')===selected.public_id){heldCatalog();await delayed;}
+   await route.continue();
+ });
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(items=>openMediaViewer(items,1),[neighbor,selected]);
+ await held;
+ await page.waitForFunction(id=>mediaViewerState.messageMedia.length===2&&document.querySelector('.fp-gallery216-thumb[aria-current=true]')?.dataset.publicId===id,selected.public_id);
+ releaseCatalog();
+ await page.waitForFunction(id=>{
+   const rail=document.querySelector('.fp-gallery216-thumbs'),thumb=rail?.querySelector('[aria-current=true]');
+   if(!rail||!thumb||mediaViewerState.messageMedia.length<30||thumb.dataset.publicId!==id)return false;
+   const a=rail.getBoundingClientRect(),b=thumb.getBoundingClientRect();
+   return b.left>=a.left-1&&b.right<=a.right+1&&Math.abs((b.left+b.right-a.left-a.right)/2)<=2;
+ },selected.public_id);
+ assert.equal(await page.locator('[data-slot=current] .media-viewer-content').getAttribute('data-public-id'),selected.public_id);
+ await page.waitForFunction(()=>document.querySelector('.fp-gallery216-thumb[aria-current=true] img')?.naturalWidth>0);
+ await page.unroute(pattern);
+ await page.locator('.media-viewer-close').click();
+ console.log('PASS 219 delayed album-to-catalog expansion keeps the selected photo and visible thumbnail centered on first open');
+
  await page.setViewportSize({width:390,height:844});
  await page.waitForTimeout(350);
  await page.evaluate(()=>{
