@@ -164,11 +164,11 @@ run(async({newClient,origin,errors,temp})=>{
   await b(sender,'Безопасность');await sender.locator('#password').waitFor();
   await b(sender,'Настроить PIN-код');await sender.fill('#password',pw);await sender.fill('#nextPin204','5742');await sender.fill('#repeatPin204','5742');
   await b(sender,'Сохранить');await sender.getByText('Настроен',{exact:true}).waitFor();
-  await sender.click('#back');await sender.locator(profile).waitFor();
+  await sender.locator('.fp-settings131-back').click();await sender.locator(profile).waitFor();
   await b(sender,'Управление аккаунтом');
   await sender.getByText('ID аккаунта',{exact:true}).waitFor();
   assert.equal(await sender.getByRole('button',{name:/Устройства/}).count(),0);
-  await sender.click('#back');await sender.locator(profile).waitFor();
+  await sender.locator('.fp-settings131-back').click();await sender.locator(profile).waitFor();
   await sender.locator(profile+' .fp-settings131-back').click();
   const settingsDocument=await sender.evaluate(()=>performance.timeOrigin);
   await sender.locator(main+' [data-open=devices200]').click();await fit(sender);
@@ -186,8 +186,8 @@ run(async({newClient,origin,errors,temp})=>{
   await b(sender,'Подтвердить вход');await sender.locator('#pin204').waitFor();for(const digit of '5742')await sender.locator('[data-pin-digit="'+digit+'"]').click();
   await linked.waitForURL(origin+'/');await ready(linked);await open(linked);
   await linked.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
-  await sender.locator('#title').filter({hasText:'Устройства'}).waitFor();
-  await sender.click('#back');
+  await sender.locator('.fp-settings131-header h2').filter({hasText:'Устройства'}).waitFor();
+  await sender.locator('.fp-settings131-back').click();
   await sender.locator('.fp-settings131[data-page=devices200]').waitFor();
   await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor();
   const revokeDocument=await sender.evaluate(()=>performance.timeOrigin);

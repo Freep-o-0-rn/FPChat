@@ -1,12 +1,13 @@
 (()=>{
   'use strict';
+  function createAccountUI209(root=document,embedded=null){
   const A=window.FPAccount200,C=window.FPDomainMigrationContract195;
-  const $=id=>document.getElementById(id),form=$('content'),foot=$('footer'),status=$('status');
+  const $=id=>embedded?root.querySelector('#'+id):document.getElementById(id),form=$('content'),foot=$('footer'),status=$('status');
   const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
-  const params=new URLSearchParams(location.search),mode=params.get('mode');
+  const params=new URLSearchParams(embedded?embedded.route:location.search),mode=params.get('mode');
   const fromProfile=params.get('from')==='profile',fromDevices=params.get('from')==='devices',fromSettings=params.get('from')==='settings';
-  const returnToDevices=()=>location.replace('/?settings=devices200');
-  const returnToProfile=()=>location.replace('/?settings=profile');
+  const returnToDevices=()=>embedded?embedded.onBack():location.replace('/?settings=devices200');
+  const returnToProfile=()=>embedded?embedded.onBack():location.replace('/?settings=profile');
   if(mode==='devices'||fromProfile||fromDevices||fromSettings){
     const back=$('back'),title=fromDevices?'Устройства':mode==='devices'||fromSettings?'Настройки':'Профиль';
     back.href=fromDevices?'/?settings=devices200':mode==='devices'||fromSettings?'/?settings=main':'/?settings=profile';
@@ -21,7 +22,7 @@
   const bioAction208=faceID208?'Face ID':'биометрию';
   const bioRetry208=faceID208?'Повторить Face ID':'Повторить биометрию';
   const backLink=$('back'),backLabel=backLink.querySelector('span').textContent,backAria=backLink.getAttribute('aria-label');
-  let stop=()=>{},busy=false,guest,meta,submit,enteredWelcome205=false;
+  let stop=()=>{},busy=false,guest,meta,submit,enteredWelcome205=false,disposed=false,screenVersion209=0;
   const messages={
     PIN_SETUP:'Сначала настройте PIN-код в разделе «Безопасность».',
     PIN_WEAK:'Выберите четыре цифры, отличные от простых последовательностей и повторов.',
@@ -65,21 +66,22 @@
   function notice(text,ok=false){status.className=ok?'ok':'';status.textContent=text;}
   function error(e){notice(messages[e.message]||(/NotAllowed|Abort/.test(e.name)?'Подтверждение отменено или недоступно.':'Не удалось завершить действие. Повторите попытку.'));}
   async function run(fn){
-    if(busy)return;busy=true;notice('');
+    if(busy||disposed)return;busy=true;notice('');embedded?.setBusy(true);
     form.setAttribute('aria-busy','true');
     const transfer=form.querySelector('.transfer-choices206');
     if(transfer)transfer.disabled=true;
     try{await fn();}catch(e){error(e);}
-    finally{if(transfer)transfer.disabled=false;busy=false;form.removeAttribute('aria-busy');}
+    finally{if(transfer)transfer.disabled=false;busy=false;form.removeAttribute('aria-busy');if(!disposed)embedded?.setBusy(false);}
   }
   function screen(title,summary){
-    stop();stop=()=>{};submit=null;
+    if(disposed)return;
+    screenVersion209++;stop();stop=()=>{};submit=null;
     $('title').textContent=title;$('summary').textContent=summary;$('summary').removeAttribute('aria-live');
     backLink.onclick=null;backLink.querySelector('span').textContent=backLabel;backLink.setAttribute('aria-label',backAria);
     form.replaceChildren();form.classList.remove('registration206','welcome205');delete form.dataset.registrationStep;foot.replaceChildren();notice('');
     const img=$('hero').querySelector('img');
     img.src=A.read(A.MARK)&&A.read(A.AVATAR)||'/icons/icon-192x192.png';
-    window.scrollTo(0,0);
+    if(embedded)embedded.onScreen(title);else window.scrollTo(0,0);
   }
   const note=text=>form.append(el('small',text));
   function button(text,fn,cls='',host=form){
@@ -205,7 +207,7 @@
   const backTo=(fn,label='Назад')=>{
     backLink.onclick=e=>{e.preventDefault();run(fn);};
     backLink.querySelector('span').textContent='Назад';backLink.setAttribute('aria-label','Назад');
-    return button(label,fn,'',foot);
+    if(!embedded||label==='Отмена')return button(label,fn,'',foot);
   };
   function link(label,href){const a=el('a',label);a.href=href;foot.append(a);return a;}
   async function library(path){
@@ -856,7 +858,7 @@
       button,authorize,reload:devices
     });
   }
-  const securityBack=()=>fromSettings?location.replace('/?settings=main'):fromProfile?returnToProfile():home();
+  const securityBack=()=>embedded?embedded.onBack():fromSettings?location.replace('/?settings=main'):fromProfile?returnToProfile():home();
   async function configure204(sec,values,{reset=false}={}){
     const initial=!sec.hasPin||reset;
     screen(reset?'Восстановление PIN-кода':values.nextPin===true?'PIN-код':'Подтвердите изменение',
@@ -871,7 +873,7 @@
       if(next)payload.nextPin=next.value;
       const result=await A.api('security204/config',payload);
       A.securitySettings204(result.security204);A.markUnlocked204();
-      if(mode==='unlock'){location.replace('/');return;}
+      if(mode==='unlock'){location.replace(A.lockReturn209());return;}
       await security();notice('Настройки сохранены',true);
     }
     primary('Сохранить',()=>save(initial?{password:pass.value}:{pin:pin.value}));
@@ -900,15 +902,15 @@
     else if(window.PublicKeyCredential)button('Включить '+bioAction208,()=>info.passkeys.length?configure204(sec,{biometric:true}):enrollBiometric204(sec));
     else note('Системная проверка недоступна в этом браузере.');
     row('Блокировка приложения',sec.appLock?'Включена':'Выключена');
-    if(sec.hasPin)button(sec.appLock?'Выключить блокировку':'Включить блокировку',()=>configure204(sec,{appLock:!sec.appLock}));
+    if(sec.hasPin)button(sec.appLock?'Выключить блокировку':'Включить блокировку',()=>configure204(sec,sec.appLock?{appLock:false,timeout:0}:{appLock:true}));
     else note('Для блокировки сначала установите PIN-код.');
     if(sec.hasPin){
       const delay=el('select');delay.setAttribute('aria-label','Автоблокировка');
-      for(const [v,t] of [[0,'Сразу'],[30,'30 секунд'],[60,'1 минута'],[300,'5 минут'],[900,'15 минут']]){
+      for(const [v,t] of [[0,'Безлимит'],[30,'30 секунд'],[60,'1 минута'],[300,'5 минут'],[900,'15 минут']]){
         const option=el('option',t);option.value=v;delay.append(option);
       }
       delay.value=String(sec.timeout);const l=el('label','Автоблокировка');l.append(delay);form.append(l);
-      button('Сохранить время',()=>configure204(sec,{timeout:Number(delay.value)}));
+      button('Сохранить время',()=>configure204(sec,{timeout:Number(delay.value),...(Number(delay.value)>0?{appLock:true}:{})}));
     }
     form.append(el('h2','Пароль и ключи доступа'));
     note(info.hasQuestion?'Для входа без подключённого устройства нужен секретный ответ.':'Для переноса истории нужен резервный ключ или доверенное устройство.');
@@ -931,8 +933,8 @@
   }
   async function unlock204({autoBiometric=true}={}){
     const {security204:sec}=await A.api('me');
-    if(!sec.appLock){A.securitySettings204(sec);A.markUnlocked204();location.replace('/');return;}
-    const finish=async proof=>{await A.api('security204/unlock',proof);A.markUnlocked204();location.replace('/');};
+    if(!sec.appLock){A.securitySettings204(sec);A.markUnlocked204();location.replace(A.lockReturn209());return;}
+    const finish=async proof=>{await A.api('security204/unlock',proof);A.markUnlocked204();location.replace(A.lockReturn209());};
     const bio=sec.biometric&&window.PublicKeyCredential?async()=>{const g=await passkey('unlock204',{});await finish({approval:g.approval});}:null;
     pinPad('FPChat защищён','Введите PIN-код для доступа к приложению.',finish,()=>unlock204({autoBiometric:false}),bio,{autoBiometric,pinLocked:sec.pinLocked});
     if(sec.pinLocked)notice(messages.PIN_LOCKED);
@@ -967,6 +969,7 @@
     if(signed)backTo(returnToProfile);else guestLink205();
   }
   async function logout(){
+    if(embedded){A.navigateAccount204('/account?mode=logout&from=profile');return;}
     const info=await A.sync();
     screen('Выйти из аккаунта?','Другие устройства останутся авторизованными. Синхронизированные чаты и контакты сохранятся.');
     if(info.localCount)note('Только на этом устройстве — '+info.localCount+'. Эти записи не входят в копию аккаунта и будут удалены при выходе.');
@@ -1033,7 +1036,7 @@
       for(const id of meta.conflicts)detail.append(el('p',String(names[id]||'Чат')+' · '+id.slice(-6)));
       detail.append(el('small','Эти чаты не синхронизируются. Обе версии сохранены. Не выходите из аккаунта и не очищайте данные устройства.'));
       form.append(detail);
-      button('Открыть чаты',()=>location.replace('/'));
+      button('Открыть чаты',()=>embedded?embedded.openChats():location.replace('/'));
     }else if(meta.localCount)note('Только на этом устройстве — '+meta.localCount+'. Эти записи не входят в копию аккаунта.');
     else note('Чаты синхронизированы · '+new Date().toLocaleTimeString('ru-RU'));
     button('Выйти на этом устройстве',logout,'danger',foot);
@@ -1116,6 +1119,7 @@
     await A.recoverPark204();A.consumeNavigation204();
     if(A.read(A.MARK)&&A.shouldLock204()){await unlock204();return;}
     if(A.read(A.MARK)){
+      if(mode!=='unlock')A.armLock204();
       try{
         if(mode==='devices'){if(params.get('action')==='authorize'){await A.sync();authorize();}else await devices();}
         else if(mode==='security')await security();
@@ -1144,7 +1148,44 @@
     else if(mode==='register')await register();
     else guestHome();
   }
-  window.addEventListener('pagehide',()=>stop());
-  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
-  init().catch(e=>{screen('Аккаунт','Не удалось открыть профиль. Локальные данные сохранены.');error(e);button('Повторить',()=>location.reload());});
+  function goBack(){
+    if(disposed||busy)return false;
+    if(backLink.onclick){backLink.click();return true;}
+    if(embedded){embedded.onBack();return true;}
+    if(backLink.hidden)return false;
+    backLink.click();return true;
+  }
+  function dispose(){if(disposed)return;disposed=true;stop();stop=()=>{};form.replaceChildren();foot.replaceChildren();}
+  async function initEmbedded(){
+    if(!A.read(A.MARK)||A.shouldLock204())throw Error('LOCKED');
+    // Only operations that don't switch or replace the local profile may
+    // run inside the app's existing shared lock. Sign-in, logout, account
+    // switch, profile restore/migration stay in the exclusive document.
+    if(mode==='security')await security();
+    else if(mode==='avatar'){await A.sync();if(!disposed)avatarSettings();}
+    else if(mode==='manage')await home();
+    else if(mode==='devices'&&params.get('action')==='authorize'){await A.sync();if(!disposed)authorize();}
+    else throw Error('INVALID');
+  }
+  if(embedded){
+    initEmbedded().catch(e=>{
+      if(disposed)return;
+      if(e.message==='SESSION_REQUIRED'||e.message==='LOCKED'||e.message==='DECRYPT'){
+        location.replace('/account?mode='+ (A.shouldLock204()?'unlock':'locked'));return;
+      }
+      screen('Аккаунт','Не удалось открыть раздел. Локальные данные сохранены.');error(e);button('Повторить',initEmbedded);
+    });
+  }else{
+    window.addEventListener('pagehide',()=>stop());
+    window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+    window.FPStandaloneBack209?.install({root:document.querySelector('main'),allowed:()=>!busy&&!backLink.hidden,version:()=>screenVersion209,back:goBack});
+    init().catch(e=>{screen('Аккаунт','Не удалось открыть профиль. Локальные данные сохранены.');error(e);button('Повторить',()=>location.reload());});
+  }
+  return Object.freeze({goBack,dispose});
+  }
+  window.FPAccountUI209=Object.freeze({mount(host,options){
+    host.innerHTML='<nav hidden><a id="back" href="#" aria-label="Назад"><span>Назад</span></a></nav><div id="hero" hidden><img width="68" height="68" alt=""></div><h1 id="title" hidden>Аккаунт</h1><p id="summary">Загрузка…</p><form id="content"></form><p id="status" role="alert"></p><footer id="footer"></footer>';
+    return createAccountUI209(host,options);
+  }});
+  if(document.body?.classList.contains('fp-account-glass202'))createAccountUI209();
 })();

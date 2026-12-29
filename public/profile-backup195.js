@@ -3,6 +3,8 @@
   const C=window.FPDomainMigrationContract195,B=window.FPProfileBackupCrypto195,L=window.FPProfileLock195;
   const $=id=>document.getElementById(id),status=$('backupStatus'),password=$('backupPassword'),confirmation=$('backupConfirm');
   let working=false;
+  if(new URLSearchParams(location.search).get('from')==='settings'){$('backupBack').href='/?settings=main';$('backupBack').textContent='Назад в настройки';}
+  window.FPStandaloneBack209?.install({root:document.querySelector('main'),allowed:()=>!working,back:()=>$('backupBack').click()});
   if(new URLSearchParams(location.search).get('mode')==='restore'){$('backupExportSection').hidden=true;$('backupBack').href='/?install=1';}
   function message(error){
     switch(error?.message){

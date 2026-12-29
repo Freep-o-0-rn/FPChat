@@ -36,7 +36,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     CREATE TABLE IF NOT EXISTS parked_sessions204(session TEXT PRIMARY KEY, token_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS session_security204(
       session TEXT PRIMARY KEY, salt TEXT, verifier TEXT, failures INTEGER NOT NULL DEFAULT 0,
-      biometric INTEGER NOT NULL DEFAULT 0, app_lock INTEGER NOT NULL DEFAULT 0, timeout INTEGER NOT NULL DEFAULT 60);
+      biometric INTEGER NOT NULL DEFAULT 0, app_lock INTEGER NOT NULL DEFAULT 0, timeout INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS enrollment200(principal TEXT PRIMARY KEY, proof TEXT, room TEXT, salt TEXT);
     CREATE TABLE IF NOT EXISTS account_guests200(
       principal TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE);
@@ -481,7 +481,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   function securityInfo(s){
     const row=securityRow.get(s.id);
     return {hasPin:!!row?.verifier,pinLocked:(row?.failures||0)>=5,
-      biometric:!!row?.biometric,appLock:!!row?.app_lock,timeout:row?.timeout||60};
+      biometric:!!row?.biometric,appLock:!!row?.app_lock,timeout:row?.timeout??0};
   }
   function verifyPin(s,pin){
     const r=securityRow.get(s.id);

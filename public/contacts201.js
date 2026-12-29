@@ -137,7 +137,9 @@
   }
   function render(root){
     scope();rows=new Map();screen=make('section','contacts201-screen');
-    const top=make('header','contacts201-top');top.append(make('h2','','Контакты'));
+    const top=make('header','contacts201-top'),heading=make('div','contacts209-heading');
+    const back=btn('‹',()=>setView('chats'),'contacts209-back');back.id='backBtn';back.setAttribute('aria-label','Назад');
+    heading.append(back,make('h2','','Контакты'));top.append(heading);
     top.append(btn('Добавить',()=>{
       setView('chats');const search=document.getElementById('chatSearch');search.value='@';search.dispatchEvent(new Event('input',{bubbles:true}));search.focus();
     },'btn btn-primary'));

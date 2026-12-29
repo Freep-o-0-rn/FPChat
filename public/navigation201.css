@@ -37,3 +37,5 @@
   #appRoot[data-main-tab201=contacts] .content,#appRoot[data-main-tab201=settings] .content{min-height:0;overflow:auto}
 }
 @media(prefers-reduced-motion:reduce){#fpBottomNav201 button{transition:none}}
+
+.contacts209-heading{display:flex;align-items:center;gap:8px;min-width:0}.contacts209-heading h2{overflow-wrap:anywhere}.contacts209-back{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;border:0;background:transparent;color:var(--accent);font-size:30px;line-height:1;cursor:pointer;touch-action:manipulation}.contacts209-back:active{background:var(--accent-soft)}

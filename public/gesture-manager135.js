@@ -264,7 +264,7 @@
     if (mode === 'settings') return layer === 'settings';
     if (mode === 'drawer') return layer === 'base' || layer === 'drawer';
     if (mode === 'drawer-close') return layer === 'drawer';
-    if (mode === 'refresh207') return layer === 'base';
+    if (mode === 'refresh207'||mode==='section-back') return layer === 'base';
     return false;
   }
 

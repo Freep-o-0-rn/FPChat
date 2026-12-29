@@ -25,3 +25,6 @@ html,body{overscroll-behavior:none}
 .fp-pull207-indicator[data-phase=ready] .fp-pull207-icon{transform:rotate(180deg)}
 .fp-pull207-indicator[data-phase=loading] .fp-pull207-icon{animation:fpRefresh206 .8s linear infinite}
 @media(prefers-reduced-motion:reduce){.fp-pull207-indicator[data-phase=loading] .fp-pull207-icon{animation:none}}
+
+/* The dedicated lock route must hide the previous page immediately, including account documents. */
+html.fp-lock204-pending body{visibility:hidden!important}

@@ -1,0 +1,31 @@
+/* Reuse the account controller inside the existing settings shell. */
+.fp-account209{padding:16px;--card:var(--panel);--line:var(--s-border);--field:var(--g202-field,var(--panel));--soft:var(--g202-active,var(--accent-soft))}
+.fp-account209 :is(nav,#hero,#title)[hidden]{display:none!important}
+.fp-account209 #summary{color:var(--muted);margin:0 0 14px;text-align:center;overflow-wrap:anywhere}
+.fp-account209 form,.fp-account209 footer{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.fp-account209 footer:not(:empty){margin-top:12px}
+.fp-account209 label{display:grid;gap:6px;font-weight:600;min-width:0}
+.fp-account209 :is(input,textarea,select){width:100%;min-width:0;max-width:100%;font:inherit;font-size:16px;padding:11px 12px;border-radius:13px;background:var(--field);border:1px solid var(--line);color:var(--text)}
+.fp-account209 :is(input,textarea,select):focus-visible{outline:2px solid var(--accent)}
+.fp-account209 :is(h2,p,small){margin:0;overflow-wrap:anywhere}
+.fp-account209 h2{font-size:17px;margin-top:10px}
+.fp-account209 small,.fp-account209 p{color:var(--muted)}
+.fp-account209 small{display:block;font-size:13px}
+.fp-account209 button{font:inherit;font-weight:650;color:var(--accent);background:var(--soft);border:0;border-radius:13px;min-height:44px;min-width:0;padding:10px 13px;cursor:pointer;overflow-wrap:anywhere;touch-action:manipulation}
+.fp-account209 button.primary{background:var(--g202-primary,var(--accent));color:white}
+.fp-account209 button.danger{color:var(--danger)}
+.fp-account209 button:disabled,.fp-account209 form[aria-busy=true] button{opacity:.55;pointer-events:none}
+.fp-account209 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.fp-account209 .row>div{min-width:0}.fp-account209 .row button{flex:none;font-size:13px;padding:7px}
+.fp-account209 #status:not(:empty){padding:10px 12px;margin-top:12px;border-radius:12px;color:var(--danger);border:1px solid currentColor}
+.fp-account209 #status.ok{color:var(--accent)}
+.fp-account209 :is(video,.qr){display:block;width:min(100%,228px);margin:auto;border-radius:12px}
+.fp-account209 video{aspect-ratio:1;object-fit:cover}
+.fp-account209 .pin208-display{min-height:58px;display:flex;align-items:center;justify-content:center;gap:20px;background:var(--field);border:1px solid var(--line);border-radius:18px;user-select:none}
+.fp-account209 .pin208-dot{width:14px;height:14px;border:2px solid var(--muted);border-radius:50%}
+.fp-account209 .pin208-dot.filled{border-color:var(--text);background:var(--text)}
+.fp-account209 .pin208-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.fp-account209 .pin204-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;width:min(100%,300px);margin:auto}
+.fp-account209 .pin204-pad button{font-size:24px;min-height:52px;background:var(--field);color:var(--text)}
+.fp-account209 [hidden]{display:none!important}
+.fp-settings131-back:disabled{opacity:.45;cursor:default}

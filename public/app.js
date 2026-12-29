@@ -584,7 +584,7 @@ function handleAndroidBackNavigation(){
   const settingsBack=document.querySelector('.fp-settings131 .fp-settings131-back');
   if(state.view==='settings'&&settingsBack){settingsBack.click();return true;}
   if(state.roomId){if(window.fpCommitChatBackTransition?.())return true;showChatsList();return true;}
-  if(state.view&&state.view!=='chats'){setView('chats');return true;}
+  if(state.view&&state.view!=='chats'){if(window.fpCommitSectionBack209?.())return true;setView('chats');return true;}
   const now=Date.now();
   if(now-lastBackPressAt<BACK_EXIT_INTERVAL)return false;
   lastBackPressAt=now;

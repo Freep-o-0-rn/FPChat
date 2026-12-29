@@ -79,19 +79,78 @@
     return {...d,raw:await open(d.key,'device/'+d.account,d.wrapped)};
   }
   const SECURITY204='fpchat:security204',UNLOCK204='fpchat:unlocked204',HIDDEN204='fpchat:hidden204',NAV204='fpchat:nav204';
+  const LAST209='fpchat:last-activity209',RETURN209='fpchat:lock-return209';
+  let lockArmed209=false,locking209=false,lockTimer209=null,lastWrite209=0,securityRaw209=null,securityCache209=null;
   function securitySettings204(value){
-    if(value){localStorage.setItem(SECURITY204,JSON.stringify(value));return value;}
-    return json(SECURITY204,{appLock:false,timeout:60});
+    const normalized=saved=>({...saved,timeout:[0,30,60,300,900].includes(saved.timeout)?saved.timeout:0});
+    if(value){
+      const previous=securitySettings204(),raw=JSON.stringify(value);
+      if(raw!==securityRaw209)localStorage.setItem(SECURITY204,raw);
+      securityRaw209=raw;securityCache209=normalized(value);
+      if(previous.appLock!==securityCache209.appLock||previous.timeout!==securityCache209.timeout)armDeadline209();
+      return securityCache209;
+    }
+    const raw=read(SECURITY204);
+    if(securityCache209&&raw===securityRaw209)return securityCache209;
+    securityRaw209=raw;securityCache209=normalized(raw?JSON.parse(raw):{appLock:false,timeout:0});
+    return securityCache209;
+  }
+  function activityAt209(){
+    const stored=sessionStorage.getItem(LAST209)??sessionStorage.getItem(HIDDEN204);
+    const stamp=Number(stored);
+    return stored!==null&&Number.isFinite(stamp)&&stamp>0?stamp:null;
   }
   function markUnlocked204(){
-    if(read(MARK))sessionStorage.setItem(UNLOCK204,read(MARK));
+    if(locking209)return;
+    if(read(MARK)){
+      sessionStorage.setItem(UNLOCK204,read(MARK));
+      sessionStorage.setItem(LAST209,String(Date.now()));lastWrite209=Date.now();
+    }
     sessionStorage.removeItem(HIDDEN204);
+    armDeadline209();
   }
-  function shouldLock204(){
-    if(!read(MARK)||!securitySettings204().appLock)return false;
-    const hidden=sessionStorage.getItem(HIDDEN204);
-    return sessionStorage.getItem(UNLOCK204)!==read(MARK)||
-      (hidden!==null&&Date.now()-Number(hidden)>=securitySettings204().timeout*1000);
+  function shouldLock204(security=securitySettings204()){
+    if(!read(MARK)||!security.appLock)return false;
+    if(sessionStorage.getItem(UNLOCK204)!==read(MARK))return true;
+    const last=activityAt209();
+    return security.timeout>0&&last!==null&&Date.now()-last>=security.timeout*1000;
+  }
+  function rememberLockReturn209(){
+    // Only restore an authorized local room for the same account. Never use
+    // an arbitrary URL or an old room from another account/browser session.
+    let room='';
+    try{room=typeof state!=='undefined'?String(state.roomId||''):'';}catch{}
+    if(!room)room=location.pathname.match(/^\/chat\/([A-Z0-9]{16})$/)?.[1]||'';
+    const prior=sessionStorage.getItem(RETURN209);
+    if(/^[A-Z0-9]{16}$/.test(room)&&read(ROOM+room)){
+      sessionStorage.setItem(RETURN209,JSON.stringify({account:read(MARK),room}));
+    }else if(!prior||location.pathname!=='/account')sessionStorage.removeItem(RETURN209);
+  }
+  function lockReturn209(){
+    let saved;try{saved=JSON.parse(sessionStorage.getItem(RETURN209)||'null');}catch{}
+    sessionStorage.removeItem(RETURN209);
+    return saved?.account===read(MARK)&&/^[A-Z0-9]{16}$/.test(saved.room)&&read(ROOM+saved.room)?'/chat/'+saved.room:'/';
+  }
+  function lockNow209(security=securitySettings204()){
+    if(locking209||!shouldLock204(security))return false;
+    locking209=true;clearTimeout(lockTimer209);lockTimer209=null;
+    rememberLockReturn209();
+    document.documentElement.classList.add('fp-lock204-pending');
+    sessionStorage.removeItem(UNLOCK204);
+    // The existing exclusive, server-verified lock screen remains the owner.
+    location.replace('/account?mode=unlock');return true;
+  }
+  function armDeadline209(){
+    clearTimeout(lockTimer209);lockTimer209=null;
+    if(!lockArmed209||locking209||!read(MARK)||!securitySettings204().appLock)return;
+    if(shouldLock204()){lockTimer209=setTimeout(lockNow209,0);return;}
+    const timeout=securitySettings204().timeout;
+    if(!timeout)return; // 0 = unlimited inactivity, not immediate lock.
+    let last=activityAt209();
+    if(last===null){last=Date.now();sessionStorage.setItem(LAST209,String(last));}
+    lockTimer209=setTimeout(()=>{
+      lockTimer209=null;if(!lockNow209())armDeadline209();
+    },Math.max(0,last+timeout*1000-Date.now()));
   }
   function navigateAccount204(path){
     const url=new URL(path,location.origin);
@@ -101,30 +160,35 @@
     location.assign(url.pathname+url.search);
   }
   function consumeNavigation204(){
-    let value;try{value=JSON.parse(sessionStorage.getItem(NAV204)||'null');}catch{}
+    // Existing one-use navigation marker is consumed, but a navigation is
+    // no longer proof of activity and must never reset the idle deadline.
     sessionStorage.removeItem(NAV204);
-    if(value?.account===read(MARK)&&value?.path===location.pathname+location.search&&value.until>Date.now()&&
-      sessionStorage.getItem(UNLOCK204)===read(MARK))sessionStorage.removeItem(HIDDEN204);
   }
   function armLock204(){
-    if(!read(MARK))return;
-    document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){
-        if(securitySettings204().appLock)sessionStorage.setItem(HIDDEN204,String(Date.now()));
-      }else if(shouldLock204()){
-        document.documentElement.classList.add('fp-lock204-pending');
-        sessionStorage.removeItem(UNLOCK204);location.replace('/account?mode=unlock');
-      }else sessionStorage.removeItem(HIDDEN204);
-    });
-    window.addEventListener('pagehide',()=>{
-      if(securitySettings204().appLock&&sessionStorage.getItem(HIDDEN204)===null)
-        sessionStorage.setItem(HIDDEN204,String(Date.now()));
-    });
-    window.addEventListener('pageshow',e=>{
-      if(e.persisted&&shouldLock204()){
-        document.documentElement.classList.add('fp-lock204-pending');location.replace('/account?mode=unlock');
-      }
-    });
+    if(lockArmed209||!read(MARK))return;
+    lockArmed209=true;
+    if(activityAt209()===null)sessionStorage.setItem(LAST209,String(Date.now()));
+    const activity=e=>{
+      if(!e.isTrusted||document.hidden||!read(MARK))return;
+      const security=securitySettings204(),now=Date.now();
+      if(!locking209&&(!security.appLock||((e.type==='pointermove'||e.type==='touchmove')&&now-lastWrite209<300)))return;
+      if(locking209||lockNow209(security)){
+        if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();return;
+      } // A late event must not revive an expired session or dispatch an action.
+      if(!security.timeout)return;
+      sessionStorage.setItem(LAST209,String(now));lastWrite209=now;
+      sessionStorage.removeItem(HIDDEN204);
+      if(lockTimer209===null)armDeadline209(); // the existing timer rechecks last activity
+    };
+    for(const type of ['pointerdown','pointermove','touchstart','touchmove','keydown','wheel','input','click'])
+      document.addEventListener(type,activity,{capture:true,passive:false});
+    const resume=()=>{if(!document.hidden&&!lockNow209())armDeadline209();};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('focus',resume);
+    window.addEventListener('pageshow',resume);
+    window.addEventListener('pagehide',()=>{clearTimeout(lockTimer209);lockTimer209=null;});
+    window.addEventListener('storage',e=>{if(e.key===SECURITY204)armDeadline209();});
+    armDeadline209();
   }
   const profileKey204=k=>k.startsWith('fpchat:')||k==='lastSelectedRoomId';
   function profileEntries204(){return Object.keys(localStorage).filter(profileKey204).map(k=>[k,read(k)]);}
@@ -141,7 +205,7 @@
   }
   function clearProfile204(){
     for(const k of Object.keys(localStorage))if(profileKey204(k))localStorage.removeItem(k);
-    sessionStorage.removeItem(UNLOCK204);sessionStorage.removeItem(HIDDEN204);sessionStorage.removeItem(NAV204);
+    sessionStorage.removeItem(UNLOCK204);sessionStorage.removeItem(HIDDEN204);sessionStorage.removeItem(NAV204);sessionStorage.removeItem(LAST209);sessionStorage.removeItem(RETURN209);
   }
   async function parked204(){
     const local=(await store('park-list')).filter(x=>x?.record?.session&&x?.snapshot);
@@ -603,8 +667,8 @@
   }
   async function boot(){
     if(!read(MARK))return true;
-    if(shouldLock204()){location.replace('/account?mode=unlock');return false;}
-    try{await sync();if(shouldLock204()){location.replace('/account?mode=unlock');return false;}void reconcileAvatar203();}
+    if(shouldLock204()){lockNow209();return false;}
+    try{await sync();if(shouldLock204()){lockNow209();return false;}void reconcileAvatar203();}
     catch(e){
       if(['SESSION_REQUIRED','LOCKED','DECRYPT'].includes(e.message)){location.replace('/account?mode=locked');return false;}
       // A transient API failure is not a logged-out account. Keep the last
@@ -705,5 +769,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203,securitySettings204,markUnlocked204,shouldLock204,stagePark204,parked204,resumePark204,recoverPark204,clearProfile204,navigateAccount204,consumeNavigation204,emptyBrowser205});
+    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203,securitySettings204,markUnlocked204,shouldLock204,armLock204,lockReturn209,stagePark204,parked204,resumePark204,recoverPark204,clearProfile204,navigateAccount204,consumeNavigation204,emptyBrowser205});
 })();

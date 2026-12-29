@@ -67,6 +67,9 @@
       root.querySelector('.fp-settings131-back').onclick = onBack;
       blockNativeLongPress(root);
       swipeCleanup = () => {};
+      const body=root.querySelector('.fp-settings131-body');
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        body.animate?.([{opacity:.85,transform:'translateX(12px)'},{opacity:1,transform:'none'}],{duration:150,easing:'ease-out'});
       return root;
     }
 
@@ -91,11 +94,66 @@
       root.querySelectorAll('[data-open]').forEach((el) => {
         el.onclick = () => {
           const page = el.dataset.open;
-          if (page === 'security204') return window.FPAccount200.navigateAccount204('/account?mode=security&from=settings');
-          if (page === 'profile-backup') return location.assign('/profile-transfer');
+          if (page === 'security204') return renderAccount209('security','settings',renderMain);
+          if (page === 'profile-backup') return location.assign('/profile-transfer?from=settings');
           openPage(page);
         };
       });
+    }
+
+    let accountUIAssets209=null;
+    function loadAccountUI209(){
+      if(accountUIAssets209)return accountUIAssets209;
+      const suffix='?v='+encodeURIComponent(release.build||'209');
+      const asset=(path,style=false)=>new Promise((resolve,reject)=>{
+        const node=document.createElement(style?'link':'script');
+        if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
+        node.onload=resolve;node.onerror=()=>{node.remove();reject(Error('asset'));};
+        document.head.append(node);
+      });
+      accountUIAssets209=Promise.all([
+        asset('/account-inline209.css',true),
+        window.SimpleWebAuthnBrowser?null:asset('/account-assets/webauthn.js'),
+        window.FPAccountUI209?null:asset('/account200.js')
+      ]).catch(error=>{accountUIAssets209=null;throw error;});
+      return accountUIAssets209;
+    }
+    async function renderAccount209(mode,from,parent,action=''){
+      currentPage=mode==='security'?'security204':mode==='devices'?'authorize209':mode;
+      const title=mode==='security'?'Безопасность':mode==='avatar'?'Изменить аватар':mode==='devices'?'Подключить новое устройство':'Аккаунт';
+      const root=mount(title,'<section class="fp-settings131-card fp-account209"><p>Загрузка…</p></section>',parent);
+      const host=root.querySelector('.fp-account209'),back=root.querySelector('.fp-settings131-back');
+      let controller=null,previousTitle='',screenVersion=0;
+      try{
+        await loadAccountUI209();
+        if(!root.isConnected)return;
+        controller=window.FPAccountUI209.mount(host,{
+          route:{mode,from,action},onBack:()=>{if(root.isConnected)parent();},
+          openChats:()=>{if(root.isConnected)setView('chats');},
+          setBusy:value=>{if(root.isConnected)back.disabled=value;},
+          onScreen:value=>{
+            if(!root.isConnected)return;
+            root.dataset.screen209=String(++screenVersion);
+            root.style.transform='';root.style.opacity='';root.classList.remove('fp-settings131-anim');
+            root.querySelector('.fp-settings131-header h2').textContent=value;
+            els.content.scrollTop=0;
+            if(previousTitle!==value&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+              host.animate?.([{opacity:.8,transform:'translateX(10px)'},{opacity:1,transform:'none'}],{duration:150,easing:'ease-out'});
+            previousTitle=value;
+          }
+        });
+        back.onclick=()=>controller.goBack();
+        const observer=new MutationObserver(()=>{
+          if(!root.isConnected){observer.disconnect();controller.dispose();}
+        });
+        observer.observe(els.content,{childList:true,subtree:true});
+        swipeCleanup=()=>{observer.disconnect();controller.dispose();};
+      }catch{
+        if(root.isConnected){
+          host.innerHTML='<p>Не удалось загрузить раздел.</p><button type="button" class="btn btn-primary">Повторить</button>';
+          host.querySelector('button').onclick=()=>renderAccount209(mode,from,parent,action);
+        }
+      }
     }
 
     async function renderDevices() {
@@ -124,7 +182,9 @@
         const r=element('div','');r.className='fp-device-row200';element('b',title,r);element('p',detail,r);if(activity)element('p',activity,r);return r;
       };
       const enterAccount = (mode, action='') => {
-        if(current())account.navigateAccount204('/account?mode='+mode+'&from=devices'+(action?'&action='+action:''));
+        if(!current())return;
+        if(identity&&mode==='devices'&&action==='authorize')return renderAccount209('devices','devices',renderDevices,'authorize');
+        account.navigateAccount204('/account?mode='+mode+'&from=devices'+(action?'&action='+action:''));
       };
       try{
         const info=identity?await account.sync():await account.api('guest',{principal,savedRooms:[...account.savedCodes().keys()]});
@@ -171,7 +231,11 @@
           el.setAttribute('aria-describedby', detail.id);
         }
         if(el.dataset.open==='logout')el.classList.add('fp-logout204');
-        el.onclick = () => window.FPAccount200.navigateAccount204('/account?mode=' + el.dataset.open + '&from=profile');
+        el.onclick = () => {
+          const mode=el.dataset.open;
+          if(signedIn&&['security','avatar','manage'].includes(mode))return renderAccount209(mode,'profile',renderProfile);
+          window.FPAccount200.navigateAccount204('/account?mode='+mode+'&from=profile');
+        };
       });
       const input = root.querySelector('#fpNick131');
       input.oninput = () => {
@@ -542,6 +606,7 @@
     }
 
     function openPage(page) {
+      if (page === 'security204'&&window.FPAccount200?.read(window.FPAccount200.MARK))return renderAccount209('security','settings',renderMain);
       if (page === 'devices200') return renderDevices();
       if (page === 'profile') return renderProfile();
       if (page === 'notifications') return renderNotifications();
@@ -638,7 +703,7 @@
     // Account pages use an exclusive profile lock and run in a separate document.
     // Reopen only the requested settings screen after the chat shell is ready.
     const target = new URLSearchParams(location.search).get('settings');
-    if (location.pathname === '/' && (['main','profile','devices200'].includes(target))) {
+    if (location.pathname === '/' && (['main','profile','devices200','security204'].includes(target))) {
       const restore = () => {
         const url = new URL(location.href);
         url.searchParams.delete('settings');

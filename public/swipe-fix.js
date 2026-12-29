@@ -18,6 +18,10 @@
   const isMobile = () => window.matchMedia("(max-width: 900px)").matches;
   const chatIsOpen = () => Boolean(document.querySelector(".chat-view") && document.getElementById("messages"));
   const modernSettingsRoot = () => document.querySelector('.fp-settings131');
+  const sectionBackRoot209=()=>{
+    try{return ['contacts','create','join','restore'].includes(state.view)&&!state.roomId?document.getElementById('contentPane')?.firstElementChild:null;}catch{return null;}
+  };
+  const pageBackRoot209=()=>modernSettingsRoot()||sectionBackRoot209();
   const mediaViewerIsOpen = () => {
     try {
       if (window.FPLayer173?.topLayer) return window.FPLayer173.topLayer() === 'viewer';
@@ -47,7 +51,7 @@
     catch { setTimeout(resetLegacyDrawerSwipe, 0); }
   };
   const resetModernSettingsVisual = (animate = true) => {
-    const root = modernSettingsRoot();
+    const root = pageBackRoot209();
     if (!root) return;
     if (animate) root.classList.add('fp-settings131-anim');
     root.style.transform = '';
@@ -55,7 +59,7 @@
     if (animate) setTimeout(() => root.classList.remove('fp-settings131-anim'), 180);
   };
   const moveModernSettingsVisual = (dx) => {
-    const root = modernSettingsRoot();
+    const root = pageBackRoot209();
     if (!root) return;
     root.classList.remove('fp-settings131-anim');
     const width = Math.max(1, root.clientWidth);
@@ -73,15 +77,40 @@
       resetModernSettingsVisual();return true;
     }
     committingSettingsRoot = root;
+    const screenVersion209=root.dataset.screen209;
     root.classList.add('fp-settings131-anim');
     root.style.transform = 'translate3d(105%,0,0)';
     root.style.opacity = '.7';
     setTimeout(() => {
       if (committingSettingsRoot === root) committingSettingsRoot = null;
-      if (root.isConnected && modernSettingsRoot() === root && back.isConnected) back.click();
+      if (root.isConnected && modernSettingsRoot() === root && back.isConnected) {
+        // A reused account root may already contain a different nested
+        // screen after a button or system Back during the swipe animation.
+        if(!back.disabled&&root.dataset.screen209===screenVersion209)back.click();
+        if(root.isConnected&&modernSettingsRoot()===root)resetModernSettingsVisual(false);
+      }
     }, 135);
     return true;
   };
+
+  let sectionCommit209=null;
+  function commitSectionBack209(){
+    const root=sectionBackRoot209();if(!root)return false;
+    if(sectionCommit209===root)return true;
+    const currentView=state.view,back=root.querySelector('#backBtn');
+    if(back?.disabled){resetModernSettingsVisual();return true;}
+    sectionCommit209=root;
+    root.classList.add('fp-settings131-anim');
+    root.style.transform='translate3d(105%,0,0)';root.style.opacity='.7';
+    setTimeout(()=>{
+      if(sectionCommit209===root)sectionCommit209=null;
+      if(!root.isConnected||sectionBackRoot209()!==root||state.view!==currentView)return;
+      if(back?.isConnected)back.click();else setView('chats');
+      if(root.isConnected&&sectionBackRoot209()===root)resetModernSettingsVisual(false);
+    },135);
+    return true;
+  }
+  window.fpCommitSectionBack209=commitSectionBack209;
 
   // Build 183: room-back animation reuses the existing chat-list/content panes.
   // This is visual state only; room/session state is not changed here.
@@ -432,7 +461,7 @@
     }
     if (drawerIsOpen()) return;
 
-    const modernSettings = modernSettingsRoot();
+    const modernSettings = pageBackRoot209();
     if (modernSettings) {
       // The settings page is mostly made of <button> rows. Do not apply the
       // generic button block here or the edge gesture will almost never start.
@@ -442,7 +471,7 @@
     }
 
     const touch = event.touches[0];
-    const mode = chatIsOpen() ? "chat" : settingsIsOpen() ? "settings" : "drawer";
+    const mode = chatIsOpen() ? "chat" : settingsIsOpen() ? "settings" : sectionBackRoot209() ? "section-back" : "drawer";
     const manager = gestureManager();
     if (manager && !manager.canNavigate(mode, event.target, event)) {
       resetLegacyDrawerSwipe();
@@ -451,11 +480,12 @@
 
     // Main/settings navigation gestures are deliberately edge-only. Chat back
     // remains edge-only as well; left-swipe reply stays owned by the message.
-    if ((mode === "drawer" || mode === "settings" || mode === "chat") && touch.clientX > EDGE_PX) return;
+    if ((mode === "drawer" || mode === "settings" || mode === "section-back" || mode === "chat") && touch.clientX > EDGE_PX) return;
 
     swipe = {
       mode,
-      modernSettings: mode === 'settings' && Boolean(modernSettings),
+      modernSettings: (mode === 'settings'||mode === 'section-back') && Boolean(modernSettings),
+      pageRoot209:modernSettings,
       startX: touch.clientX,
       startY: touch.clientY,
       dx: 0,
@@ -487,6 +517,7 @@
     }
     if (!swipe || swipe.canceled || event.touches?.length !== 1) return;
     if(swipe.overlayRoot&&!swipe.overlayRoot.isConnected){restore192();swipe=null;return;}
+    if(swipe.pageRoot209&&pageBackRoot209()!==swipe.pageRoot209){swipe=null;resetLegacyDrawerSwipe();return;}
 
     const manager = gestureManager();
     if (manager && !manager.canNavigate(swipe.mode, event.target, event)) {
@@ -551,7 +582,7 @@
     if (!swipe) return;
     const current = swipe;
     const manager = gestureManager();
-    const allowed=!manager||manager.canNavigate(current.mode,event.target,event);
+    const allowed=(!current.pageRoot209||pageBackRoot209()===current.pageRoot209)&&(!manager||manager.canNavigate(current.mode,event.target,event));
     swipe = null;
     if (!allowed) {
       if(current.route)restore192();
@@ -597,6 +628,8 @@
       if (!commitChatBackVisual()) runExistingChatListExit();
       return;
     }
+
+    if(current.mode==="section-back"){document.activeElement?.blur?.();commitSectionBack209();return;}
 
     if (current.mode === "settings") {
       if (!settingsIsOpen()) return;
