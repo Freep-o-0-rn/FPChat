@@ -183,7 +183,7 @@ run(async({newClient,origin,errors,temp})=>{
   await b(linked,'Войти по QR-коду');
   const qr=await linked.locator('img.qr').screenshot();
   await sender.locator('#qrFile204').setInputFiles({name:'qr.png',mimeType:'image/png',buffer:qr});
-  await b(sender,'Подтвердить вход');await sender.fill('#pin204','5742');
+  await b(sender,'Подтвердить вход');await sender.locator('#pin204').waitFor();for(const digit of '5742')await sender.locator('[data-pin-digit="'+digit+'"]').click();
   await linked.waitForURL(origin+'/');await ready(linked);await open(linked);
   await linked.locator('#messages .msg').filter({hasText:'Проверка двух устройств'}).waitFor();
   await sender.locator('#title').filter({hasText:'Устройства'}).waitFor();

@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const build=Number(require('../public/version.json').build),previous=String(build-1);
 const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 run(async({browser,newClient,origin,errors})=>{
  const p=await newClient(page=>page.setViewportSize({width:390,height:844}));
@@ -79,8 +80,8 @@ run(async({browser,newClient,origin,errors})=>{
  await p.locator('#msgInput').waitFor();
  console.log('PASS 207 room, editor and media library: no application refresh, draft survives');
  // Actual version endpoint; hold worker lookup to simulate navigation during update.
- await p.evaluate(async()=>{localStorage.setItem(APP_BUILD_KEY,'206');await checkAppVersionOnEntry();});
- assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[207,'206',id]);
+ await p.evaluate(async previous=>{localStorage.setItem(APP_BUILD_KEY,previous);await checkAppVersionOnEntry();},previous);
+ assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[build,previous,id]);
  assert.equal(await same(),nav);assert.equal(await p.inputValue('#msgInput'),'черновик 207');
  await p.evaluate(()=>{
   navigator.serviceWorker.getRegistrations=()=>new Promise(resolve=>window.updateGate207=()=>resolve([]));
@@ -89,11 +90,11 @@ run(async({browser,newClient,origin,errors})=>{
  await p.waitForFunction(()=>window.updateGate207&&appVersionCheckInFlight);
  await p.evaluate(async id=>{await openChat(id);updateGate207();window.updateGate207=null;},id);
  await p.waitForFunction(()=>!appVersionCheckInFlight&&state.roomId);
- assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[207,'206',id]);assert.equal(await same(),nav);
+ assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[build,previous,id]);assert.equal(await same(),nav);
  await p.evaluate(()=>showChatsList());await p.waitForFunction(()=>window.updateGate207&&appVersionCheckInFlight);
  await p.evaluate(()=>updateGate207());await p.waitForFunction(old=>performance.timeOrigin!==old,nav);
  await p.waitForFunction(()=>typeof isMainListRefreshSafe207==='function'&&isMainListRefreshSafe207());
- assert.equal(await p.evaluate(()=>localStorage.getItem(APP_BUILD_KEY)),'207');
+ assert.equal(await p.evaluate(()=>localStorage.getItem(APP_BUILD_KEY)),String(build));
  console.log('PASS 207 newer version deferred in a room and across update race; reload only on safe main list');
  await p.goto(origin+'/account?mode=register');
  await p.waitForFunction(()=>window.FPBrowserBoundary207);

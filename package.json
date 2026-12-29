@@ -182,7 +182,8 @@
     "test:204": "node scripts/regression204-auth-server.cjs && node scripts/regression204-auth-browser.cjs",
     "test:205": "node scripts/regression205-empty-browser.cjs",
     "test:206": "node scripts/regression203-avatars-server.cjs && node scripts/regression206-navigation-browser.cjs",
-    "test:207": "node scripts/regression207-browser-boundary.cjs"
+    "test:207": "node scripts/regression207-browser-boundary.cjs",
+    "test:208": "node scripts/regression208-face-id-pin-pad.cjs"
   },
   "license": "MIT",
   "dependencies": {

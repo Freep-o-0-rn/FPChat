@@ -69,7 +69,14 @@ button.danger{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
 :root.dark #loginStatus[data-state=ok]{color:#68dca7}
 
 /* 204: compact verification UI; no raw pairing data in the DOM. */
-.pin204-input{font-size:28px!important;text-align:center;letter-spacing:.6em;padding:12px 0 12px .6em;border-radius:18px}
+/* 208: a masked display, not an editable or focusable password field. */
+.pin208-display{min-height:58px;display:flex;align-items:center;justify-content:center;gap:20px;border-radius:18px;border:1px solid var(--line);background:var(--field);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pin208-dot{display:block;width:14px;height:14px;border:2px solid var(--muted);border-radius:50%;background:transparent}
+.pin208-dot.filled{border-color:var(--text);background:var(--text)}
+.pin208-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pin208-screen .pin204-pad button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pin208-screen .pin204-pad button:disabled{visibility:visible;opacity:.4;cursor:default}
+@media(max-height:690px){.pin208-screen .pin204-pad{gap:7px}.pin208-screen .pin204-pad button{min-height:47px;padding-block:8px}.pin208-display{min-height:48px}}
 .pin204-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;width:min(100%,300px);margin:0 auto}
 .pin204-pad button{font-size:25px;min-height:58px;border-radius:20px;background:var(--field);color:var(--text);touch-action:manipulation}
 .pin204-pad button:active{transform:scale(.97)}

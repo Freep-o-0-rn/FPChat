@@ -72,7 +72,7 @@ run(async({newClient,origin,errors})=>{
   await alex.getByText('Настройки сохранены',{exact:true}).waitFor();
   await alex.goto(origin+'/');await ready(alex);
   await alex.evaluate(()=>sessionStorage.removeItem('fpchat:unlocked204'));await alex.reload();
-  await alex.waitForURL(/account\?mode=unlock/);await alex.fill('#pin204','5742');
+  await alex.waitForURL(/account\?mode=unlock/);await alex.locator('#pin204').waitFor();for(const digit of '5742')await alex.locator('[data-pin-digit="'+digit+'"]').click();
   await alex.waitForURL(origin+'/');await ready(alex);
   console.log('PASS optional application lock and PIN unlock');
   await alex.goto(origin+'/account?mode=logout&from=profile');await click(alex,'Выйти');
