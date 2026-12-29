@@ -1,0 +1,27 @@
+/* Browser shell only. Feature gestures stay with FPGesture135 and their owners. */
+html,body{overscroll-behavior:none}
+#appRoot :is(#chatRows,#chatListPane,.content:not(.chat-content),.messages,.sidebar),
+.fp-settings131,.fp-media191-content,.fp-profile144-sheet,.fp-pins114-list,
+.fp-message-selection-bar,.fp-reaction-picker188,.fp-reaction-details188-overlay,
+.fp-loc-wheel194,dialog{overscroll-behavior:none}
+#chatRows,#chatListPane,#sidebar{touch-action:pan-y}
+:where(#appRoot,.fp-account-glass202,.fp-migration-page195,.fp-room-media191,.fp-profile144-sheet) :where(button,[role=button],a){touch-action:manipulation}
+:where(.p-face206,.fp-profile142-avatar,.fp-username-search143-avatar,.fp-media191-content,.fp-gallery134) img{
+  -webkit-touch-callout:none;-webkit-user-drag:none;-webkit-user-select:none;user-select:none
+}
+:where(#sidebar,#fpBottomNav201,.chat-header,.fp-media191-head,.fp-media191-tabs) :where(button,[role=button]){
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none
+}
+:where(#chatListPane){position:relative}
+.fp-pull207-indicator{
+  position:absolute;top:var(--fp-pull207-top,62px);left:50%;z-index:12;pointer-events:none;
+  transform:translate(-50%,var(--fp-pull207-y,0px));display:flex;align-items:center;gap:8px;
+  max-width:calc(100% - 24px);padding:8px 13px;border-radius:999px;
+  background:var(--panel);color:var(--accent-strong,var(--accent));box-shadow:0 3px 16px #0003;
+  font-size:13px;white-space:nowrap;opacity:var(--fp-pull207-opacity,1);
+}
+.fp-pull207-indicator[hidden]{display:none!important}
+.fp-pull207-icon{font-size:20px;line-height:1;display:inline-block}
+.fp-pull207-indicator[data-phase=ready] .fp-pull207-icon{transform:rotate(180deg)}
+.fp-pull207-indicator[data-phase=loading] .fp-pull207-icon{animation:fpRefresh206 .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.fp-pull207-indicator[data-phase=loading] .fp-pull207-icon{animation:none}}

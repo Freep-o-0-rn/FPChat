@@ -312,10 +312,98 @@
     }
   });
 
+  // Main-list pull-to-refresh lives in this existing navigation owner.
+  // It competes through FPGesture135, never through a second gesture manager.
+  const REFRESH_THRESHOLD_207=84;
+  let pull207=null,pullBusy207=false,pullFeedbackTimer207=null;
+  const safePull207=()=>typeof isMainListRefreshSafe207==='function'&&isMainListRefreshSafe207();
+  const list207=()=>document.getElementById('chatListPane');
+  const top207=()=>{const list=document.getElementById('chatRows');return !!list&&list.scrollTop<=1&&(list207()?.scrollTop||0)<=1;};
+  function indicator207(phase,distance=0){
+    const root=list207();if(!root)return;
+    let indicator=root.querySelector('#fpPull207');
+    if(!indicator){
+      if(phase==='hidden')return;
+      indicator=document.createElement('div');indicator.id='fpPull207';indicator.className='fp-pull207-indicator';
+      indicator.setAttribute('role','status');indicator.setAttribute('aria-live','polite');
+      const icon=document.createElement('span');icon.className='fp-pull207-icon';icon.setAttribute('aria-hidden','true');
+      const label=document.createElement('span');label.className='fp-pull207-label';indicator.append(icon,label);root.append(indicator);
+    }
+    if(phase==='hidden'){indicator.hidden=true;return;}
+    indicator.hidden=false;indicator.dataset.phase=phase;
+    indicator.style.setProperty('--fp-pull207-top',String((root.querySelector('.chat-list-top')?.offsetHeight||56)+6)+'px');
+    indicator.style.setProperty('--fp-pull207-y',phase==='loading'||phase==='error'?'0px':Math.min(18,Math.max(-8,distance*.22-8))+'px');
+    indicator.style.setProperty('--fp-pull207-opacity',phase==='loading'||phase==='error'?'1':String(Math.min(1,Math.max(.25,distance/32))));
+    indicator.querySelector('.fp-pull207-icon').textContent=phase==='loading'?'↻':phase==='error'?'!':'↓';
+    const text=phase==='loading'?'Обновление…':phase==='error'?'Не удалось обновить':phase==='ready'?'Отпустите для обновления':'Потяните для обновления';
+    const label=indicator.querySelector('.fp-pull207-label');if(label.textContent!==text)label.textContent=text;
+  }
+  function cancelPull207(){
+    pull207=null;
+    if(!pullBusy207){clearTimeout(pullFeedbackTimer207);pullFeedbackTimer207=null;indicator207('hidden');}
+  }
+  function beginPull207(event){
+    const target=event.target,root=list207();
+    if(pullBusy207||!safePull207()||!top207()||!root?.contains(target)||!gestureManager())return;
+    if(target.closest?.('input,textarea,select,[contenteditable=true],.chat-list-top,#fpBottomNav201')||
+      target.closest?.('button,a,[role=button]')&&!target.closest('.chat-row'))return;
+    const t=event.touches[0];pull207={x:t.clientX,y:t.clientY,dy:0,owned:false};
+  }
+  function movePull207(event){
+    const p=pull207;if(!p)return false;
+    const manager=gestureManager();
+    if(event.touches?.length!==1||!safePull207()||!top207()||!manager?.canNavigate('refresh207',event.target,event)){
+      cancelPull207();return false;
+    }
+    const touch=event.touches[0],dx=touch.clientX-p.x,dy=touch.clientY-p.y;
+    p.dy=dy;
+    if(!p.owned){
+      if(Math.hypot(dx,dy)<DIRECTION_LOCK_PX)return false;
+      if(dy<=0||Math.abs(dx)>=Math.abs(dy)){cancelPull207();return false;}
+      if(!manager.claimAction('navigate:refresh207',event)){cancelPull207();return false;}
+      p.owned=true;swipe=null;resetLegacyDrawerSwipe();
+    }
+    if(event.cancelable)event.preventDefault();
+    event.stopImmediatePropagation();
+    indicator207(dy>=REFRESH_THRESHOLD_207?'ready':'pull',Math.max(0,dy));
+    return true;
+  }
+  function endPull207(event){
+    const p=pull207;pull207=null;
+    if(!p?.owned){if(!pullBusy207)indicator207('hidden');return false;}
+    if(event.cancelable)event.preventDefault();
+    event.stopImmediatePropagation();
+    if(p.dy<REFRESH_THRESHOLD_207||!safePull207()||!top207()||!gestureManager()?.canNavigate('refresh207',event.target,event)){
+      indicator207('hidden');return true;
+    }
+    if(pullBusy207)return true;
+    clearTimeout(pullFeedbackTimer207);pullFeedbackTimer207=null;
+    pullBusy207=true;indicator207('loading');
+    Promise.resolve().then(()=>refreshMainList207()).then(ok=>{
+      if(!ok&&safePull207()){
+        indicator207('error');pullFeedbackTimer207=setTimeout(()=>{pullFeedbackTimer207=null;indicator207('hidden');},1200);
+      }else indicator207('hidden');
+    }).catch(()=>indicator207('hidden')).finally(()=>{pullBusy207=false;});
+    return true;
+  }
+
   document.addEventListener("touchstart", (event) => {
     if(swipe?.route)restore192();
-    swipe = null;
+    if(swipe?.mode==='chat')resetChatBackVisual();
+    if(swipe?.modernSettings)resetModernSettingsVisual();
+    swipe = null;cancelPull207();
     if (!isMobile() || event.touches?.length !== 1) return;
+    beginPull207(event);
+    // Left swipe inside an open drawer closes it. The shell boundary guards
+    // native Back/Forward on both edges, without converting right-edge swipes
+    // into application Back or interfering with message reply gestures.
+    if(drawerIsOpen()){
+      if(event.target.closest?.('#sidebar,#sidebarOverlay')&&!editableTarget(event.target)&&
+        gestureManager()?.canNavigate('drawer-close',event.target,event)){
+        const t=event.touches[0];swipe={mode:'drawer-close',startX:t.clientX,startY:t.clientY,dx:0,dy:0,axis:'pending',owned:false,canceled:false};
+      }
+      return;
+    }
 
     // Build 134 fallback. Build 135 normally rejects this through the manager,
     // but keep the proven viewer guard if the manager has not loaded yet.
@@ -389,6 +477,7 @@
   }, { capture: true, passive: false });
 
   document.addEventListener("touchmove", (event) => {
+    if(movePull207(event))return;
     if (mediaViewerIsOpen()) {
       if(swipe?.route)restore192();
       if (swipe?.mode === 'chat') resetChatBackVisual();
@@ -410,7 +499,7 @@
     }
 
     const touch = event.touches[0];
-    swipe.dx = touch.clientX - swipe.startX;
+    swipe.dx = (touch.clientX - swipe.startX)*(swipe.mode==='drawer-close'?-1:1);
     swipe.dy = touch.clientY - swipe.startY;
 
     if (swipe.axis === "pending") {
@@ -451,6 +540,7 @@
   }, { capture: true, passive: false });
 
   document.addEventListener("touchend", (event) => {
+    if(endPull207(event))return;
     if (mediaViewerIsOpen()) {
       if(swipe?.route)restore192();
       if (swipe?.mode === 'chat') resetChatBackVisual();
@@ -497,6 +587,10 @@
       return;
     }
 
+    if(current.mode==='drawer-close'){
+      if(drawerIsOpen())window.closeMobileMenu?.();
+      return;
+    }
     if (current.mode === "chat") {
       if (!chatIsOpen()) return;
       document.activeElement?.blur?.();
@@ -524,10 +618,13 @@
   }, { capture: true, passive: false });
 
   document.addEventListener("touchcancel", () => {
+    cancelPull207();
     if(swipe?.route)finish192(swipe.route,false);
     if (swipe?.modernSettings) resetModernSettingsVisual();
     if (swipe?.mode === 'chat') resetChatBackVisual();
     swipe = null;
     resetLegacyDrawerSwipe();
   }, { capture: true, passive: true });
+  window.addEventListener("pagehide",cancelPull207);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelPull207();});
 })();

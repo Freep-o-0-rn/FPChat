@@ -265,7 +265,7 @@ let mediaViewerState=null;
 const APP_BUILD_KEY='fpchat:app-build';
 const APP_UPDATE_RELOADING_KEY='fpchat:update-reloading';
 let activeChatDeviceId=null;let activeChatHistory=null;let pendingIncomingReadIds=[];const pendingReadQueue=new Map();const pendingReceivedQueue=new Map();const pendingTextSends=new Map();let unreadVisibleObserver=null;let initialMessagesScrollPending=false;let pendingMediaThumbLoads=0;let chatViewReadyRoomId=null;let chatOpenToken=0;let unreadDividerSession={roomId:null,messageId:null,dismissed:false};let unreadDividerOutgoingObserver=null;const roomKeyCache=new Map();const lastKnownMessageIdByRoom=new Map();const bufferedRoomMessages=new Map();let stableWsDesiredDeviceId=null;let stableWsConnectPromise=null;let stableWsConnectDeviceId=null;let stableWsSyncPromise=null;let unreadRefreshPromise=null;let appSyncWatchdogTimer=null;let unreadEventSequence=0;const unreadEventSequenceByRoom=new Map();let unreadSyncSequence=0;const unreadSyncSequenceByRoom=new Map();
-let appVersionCheckInFlight=false;
+let appVersionCheckInFlight=false,pendingAppBuild207=0,pendingAppUpdateTimer207=null,appRefreshFlight207=null;
 function setBootSplashText(title, text) {
   const titleEl = document.getElementById('bootTitle');
   const textEl = document.getElementById('bootText');
@@ -435,7 +435,7 @@ function leaveActiveChat(){++chatOpenToken;if(!state.roomId)return;const wasOpen
 function getSessionDeviceId(){if(state.roomId){const device=STORAGE.get(STORAGE.roomState(state.roomId))?.deviceId;if(device)return device;}const current=String(localStorage.getItem(STORAGE.deviceId)||'').trim(),pairs=getLocalRoomDevicePairs();const held=state.ws?.deviceId||stableWsDesiredDeviceId;if(held&&(held===current||pairs.some(p=>p.deviceId===held)))return held;return current||pairs[0]?.deviceId||'';}
 function hasKnownSessionRooms(){return Boolean(state.roomId||getLocalRoomDevicePairs().length);}
 function startAppSessionSync({resume=false}={}){if(document.visibilityState!=='visible'||!hasKnownSessionRooms())return;const deviceId=getSessionDeviceId();if(!deviceId)return;updateAppSyncWatchdog();if(!resume&&state.ws?.readyState===WebSocket.OPEN&&state.ws.deviceId===deviceId){sendStableClientState();return Promise.resolve(true);}return reconcileKnownChats(deviceId);}
-function setView(v){const was=state.view;if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
+function setView(v){const was=state.view;if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();queuePendingAppUpdate207();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
 function isMobileViewport(){return window.matchMedia('(max-width: 900px)').matches;}
 function isBackGestureBlockedTarget(target){
   if(!target)return true;
@@ -552,7 +552,7 @@ function removeStaleRoomFromSync(roomId){
   }
 }
 function openMobileMenu(){if(!isMobileViewport())return; els.sidebar?.classList.add('open'); els.sidebarOverlay?.classList.add('open','active'); els.appRoot?.classList.add('menu-open'); document.body.classList.add('menu-open');}
-function closeMobileMenu(){els.sidebar?.classList.remove('open'); els.sidebarOverlay?.classList.remove('open','active'); els.appRoot?.classList.remove('menu-open'); document.body.classList.remove('menu-open');}
+function closeMobileMenu(){els.sidebar?.classList.remove('open'); els.sidebarOverlay?.classList.remove('open','active'); els.appRoot?.classList.remove('menu-open'); document.body.classList.remove('menu-open');queuePendingAppUpdate207();}
 function toggleMobileMenu(){if(els.sidebar?.classList.contains('open')) closeMobileMenu(); else openMobileMenu();}
 let edgeSwipe={active:false,startX:0,startY:0,tracking:false};
 let roomMenuTouchLockUntil=0;
@@ -2237,22 +2237,80 @@ let initialNavigation193Done=false,pendingRoomPush193=null;
 function urlB64ToUint8Array(base64String){const padding='='.repeat((4-base64String.length%4)%4);const base64=(base64String+padding).replace(/-/g,'+').replace(/_/g,'/');const rawData=atob(base64);return Uint8Array.from([...rawData].map(c=>c.charCodeAt(0)));}
 async function registerServiceWorker(){if(!('serviceWorker' in navigator))return null;try{return await navigator.serviceWorker.register('/sw.js');}catch{return null;}}
 
+// One policy for the gesture and deferred version installation. A cold boot
+// has no active user interaction; once running, only the idle chat list qualifies.
+function isMainListRefreshSafe207(){
+  if(document.visibilityState!=='visible'||state.view!=='chats'||state.roomId||els.appRoot?.dataset.pane!=='list')return false;
+  if(els.sidebar?.classList.contains('open')||window.FPRoomContext170?.pending?.())return false;
+  if(window.FPLayer173?.topLayer?.()&&window.FPLayer173.topLayer()!=='base')return false;
+  if(els.search?.value?.trim()||document.activeElement?.closest?.('input,textarea,select,[contenteditable=true]'))return false;
+  return !document.querySelector('dialog[open],.media-viewer-overlay,.media-preview-overlay');
+}
+function canApplyAppUpdate207(){
+  return document.visibilityState==='visible'&&
+    (!initialNavigation193Done&&!!document.getElementById('bootSplash')&&!state.roomId||isMainListRefreshSafe207());
+}
+function queuePendingAppUpdate207(){
+  if(!pendingAppBuild207||pendingAppUpdateTimer207!==null)return;
+  pendingAppUpdateTimer207=setTimeout(()=>{
+    pendingAppUpdateTimer207=null;
+    if(canApplyAppUpdate207())void checkAppVersionOnEntry();
+  },0);
+}
+document.addEventListener('focusout',queuePendingAppUpdate207,{passive:true});
+els.search?.addEventListener('input',queuePendingAppUpdate207,{passive:true});
+async function refreshMainList207(){
+  if(!isMainListRefreshSafe207())return false;
+  if(appRefreshFlight207)return appRefreshFlight207;
+  const task=(async()=>{
+    if(navigator.onLine===false)return false;
+    if(await checkAppVersionOnEntry())return true;
+    if(!isMainListRefreshSafe207())return false;
+    let synced=true;
+    // Use existing account vault and room synchronization owners; no new
+    // storage or secondary session coordinator is introduced.
+    const account=window.FPAccount200;
+    if(account?.read?.(account.MARK))try{await account.sync();}catch{synced=false;}
+    if(!isMainListRefreshSafe207())return false;
+    if(hasKnownSessionRooms()){
+      const ready=await startAppSessionSync({resume:true});
+      synced=Boolean(ready)&&synced;
+    }
+    if(isMainListRefreshSafe207()){
+      window.FPChatAvatars206?.resync({connection:true});
+      renderChats();
+    }
+    return synced;
+  })().catch(()=>false).finally(()=>{if(appRefreshFlight207===task)appRefreshFlight207=null;});
+  appRefreshFlight207=task;return task;
+}
 async function applyAppUpdate(){
+  if(!pendingAppBuild207||!canApplyAppUpdate207())return false;
   try{
     if('serviceWorker' in navigator){
       const regs=await navigator.serviceWorker.getRegistrations();
       for(const reg of regs){
+        if(!canApplyAppUpdate207())return false;
         try{await reg.update();}catch{}
       }
     }
+    if(!canApplyAppUpdate207())return false;
     if('caches' in window){
       const keys=await caches.keys();
+      if(!canApplyAppUpdate207())return false;
       const managedMediaCache=String(window.FPStorage167?.cacheName||'fpchat-media-v167');
       await Promise.all(keys.filter((key)=>key!==managedMediaCache&&!String(key).startsWith('fpchat-media-v')).map((key)=>caches.delete(key)));
     }
-  }finally{
-    location.reload();
+  }catch{
+    // The existing update recovery still permits a reload, but never after
+    // the user has navigated into a room, form, viewer or another screen.
   }
+  if(!canApplyAppUpdate207())return false;
+  localStorage.setItem(APP_BUILD_KEY,String(pendingAppBuild207));
+  sessionStorage.setItem(APP_UPDATE_RELOADING_KEY,'1');
+  pendingAppBuild207=0;
+  location.reload();
+  return true;
 }
 async function checkAppVersionOnEntry(){
   if(appVersionCheckInFlight)return false;
@@ -2271,15 +2329,14 @@ async function checkAppVersionOnEntry(){
       return false;
     }
     if(serverBuild>localBuild){
-      localStorage.setItem(APP_BUILD_KEY,String(serverBuild));
-      sessionStorage.setItem(APP_UPDATE_RELOADING_KEY,'1');
+      pendingAppBuild207=serverBuild;
+      if(!canApplyAppUpdate207())return false;
       setBootSplashText('Обновление приложения...','Применяем новую версию');
-      await applyAppUpdate();
-      return true;
+      return await applyAppUpdate();
     }
-    if(serverBuild<=localBuild&&isReloading){
-      sessionStorage.removeItem(APP_UPDATE_RELOADING_KEY);
-    }
+    pendingAppBuild207=0;
+    if(serverBuild<=localBuild&&isReloading)sessionStorage.removeItem(APP_UPDATE_RELOADING_KEY);
+    return false;
   }catch{
     return false;
   }finally{

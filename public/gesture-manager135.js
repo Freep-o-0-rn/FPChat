@@ -263,6 +263,8 @@
     if (mode === 'chat') return layer === 'chat';
     if (mode === 'settings') return layer === 'settings';
     if (mode === 'drawer') return layer === 'base' || layer === 'drawer';
+    if (mode === 'drawer-close') return layer === 'drawer';
+    if (mode === 'refresh207') return layer === 'base';
     return false;
   }
 

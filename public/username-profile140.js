@@ -163,7 +163,7 @@
       const nick = currentNick() || 'Профиль';
       const photo=localStorage.getItem('fpchat:avatar200');
       if(photo&&photo.startsWith('data:image/jpeg;base64,')){
-        const img=document.createElement('img');img.src=photo;img.alt='';img.width=img.height=52;img.style.borderRadius='50%';avatar.replaceChildren(img);
+        const img=document.createElement('img');img.src=photo;img.alt='';img.draggable=false;img.width=img.height=52;img.style.borderRadius='50%';avatar.replaceChildren(img);
       }else avatar.textContent = initials(nick);
       actions?.(currentUsername,nick);
       heroName.textContent = nick;

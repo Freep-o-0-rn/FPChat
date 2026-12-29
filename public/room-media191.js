@@ -34,7 +34,7 @@ async function load(a,cursor=null,preserve=false){
   if(date!==month||!group){month=date;const label=date?new Date(date+'-01T12:00:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'}):'';a.content.append(el('h3','fp-media191-month',label));group=el('div',visual?'fp-media191-grid':'fp-media191-list');a.content.append(group);}
   if(visual){
     const b=button('',()=>{if(live(a))openMediaViewer([item],0);});b.className='fp-media191-tile';b.setAttribute('aria-label',item.media_kind==='video'?'Открыть видео':'Открыть фото');
-    const img=el('img');img.alt='';img.decoding='async';b.append(img);pending.push([img,item]);
+    const img=el('img');img.alt='';img.draggable=false;img.decoding='async';b.append(img);pending.push([img,item]);
     if(item.media_kind==='video')b.append(el('span','fp-media191-duration','▶ '+Math.round(Number(item.duration_seconds)||0)+' с'));
     group.append(b);
   }else{

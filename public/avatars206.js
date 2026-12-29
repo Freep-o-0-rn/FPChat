@@ -59,7 +59,7 @@
     const prev=node.querySelector('img');
     if(!src){if(prev||node.textContent!==fallback)node.textContent=fallback;return;}
     if(prev?.getAttribute('src')===src)return;
-    const img=document.createElement('img');img.alt='';img.src=src;
+    const img=document.createElement('img');img.alt='';img.draggable=false;img.src=src;
     const apply=()=>{
       if(painted.get(node)!==next)return;
       next.pending=false;
