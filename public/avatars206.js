@@ -350,7 +350,7 @@
     for(const challenge of Array.isArray(result.challenges)?result.challenges:[]){
       const item=requested.find(x=>x.roomId===challenge.roomId);
       if(!item||!roomValid(item.roomId)||roomInfo(item.roomId)?.deviceId!==item.deviceId)continue;
-      const keys=Array.isArray(challenge.keys)?challenge.keys:[];
+      const keys=Array.isArray(challenge.keys)?challenge.keys:[],proofs=[];
       for(const {room,salt} of keys.slice().sort((a,b)=>Number(b.room===item.roomId)-Number(a.room===item.roomId))){
         const info=roomInfo(room);
         if(info?.deviceId!==item.deviceId||!info.recoveryCode||typeof salt!=='string')continue;
@@ -360,9 +360,11 @@
           const key=await crypto.subtle.importKey('raw',enc.encode(verifier),{name:'HMAC',hash:'SHA-256'},false,['sign']);
           const mac=await crypto.subtle.sign('HMAC',key,enc.encode(JSON.stringify(['FPChat/avatar203',item.roomId,item.deviceId,account.read(account.MARK)||''])));
           const proof=Array.from(new Uint8Array(mac),byte=>byte.toString(16).padStart(2,'0')).join('');
-          retry.push({roomId:item.roomId,deviceId:item.deviceId,proofRoom:room,proof});break;
+          proofs.push({proofRoom:room,proof});
+          if(proofs.length===3)break;
         }catch{}
       }
+      if(proofs.length)retry.push({roomId:item.roomId,deviceId:item.deviceId,...proofs[0],...(proofs.length>1?{proofs213:proofs.slice(1)}:{})});
     }
     if(retry.length){
       const second=await account.api('room-faces201',{rooms:retry,...options},signal);

@@ -267,7 +267,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     return row.room?same(row.proof,proof):!!cookie(req,'guest')&&same(row.proof,hash(cookie(req,'guest')));
   }
   const ownerDevices=accountId=>{const row=byId.get(accountId);return row?[row.principal,...linked(accountId)]:[];};
-  require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
+  const avatarProofs213=require('./avatar-room-proofs213').installAvatarRoomProofs213(db);
+  require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices,avatarProofs213});
   const profileCards=require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
@@ -369,7 +370,17 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       const ids=new Set(checked.map(row=>row.deviceId));
       const selected=guests.transferable(b.selected===undefined?[]:b.selected);
       check(selected.length===(b.selected?.length??0),'LEGACY_CHANGED',409);
+      // The old login was proved above, but a proof for one room must never
+      // establish a global alias. Bind selected rooms only when the original
+      // identity (cookie/anchor) or that exact frozen room was verified.
+      const verifiedRoomClaims213=new Set();
       if(b.ticket&&status==='current'){
+        const ownSource=owns(req,source.principal,source.proof);
+        const supplied=new Map((Array.isArray(source.older)&&source.older.length<=1024?source.older:[]).map(x=>[x?.room,x?.proof]));
+        const proved=new Set(loginProofs.all(source.principal,login,now()).filter(x=>same(x.proof,supplied.get(x.room))).map(x=>x.room));
+        for(const {room,deviceId} of selected)
+          if(deviceId===source.principal&&(ownSource||proved.has(room)))verifiedRoomClaims213.add(room);
+        avatarProofs213.retain(source.principal);
         const moved=sql(`UPDATE user_profiles SET device_id=?,updated_at=datetime('now')
           WHERE device_id=? AND username_normalized=? AND role='user'`).run(id,source.principal,login);
         check(moved.changes===1,'LEGACY_CHANGED',409);
@@ -385,7 +396,12 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       sql(`INSERT INTO user_identities(device_id,display_name) VALUES(?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,name);
       for(const {room,deviceId} of selected){
-        if(deviceId!==id&&!ids.has(deviceId))addImport.run(aid,room,deviceId);
+        if(deviceId!==id&&!ids.has(deviceId)){
+          addImport.run(aid,room,deviceId);
+          if((verifiedRoomClaims213.has(room)||owns(req,deviceId))&&
+              sql("SELECT 1 FROM rooms WHERE public_id=? AND status='open' AND COALESCE(mode206,'') NOT LIKE 'private%'").get(room))
+            sql('INSERT OR IGNORE INTO avatar_room_claims203(account,room,device) VALUES(?,?,?)').run(aid,room,deviceId);
+        }
       }
       for(const other of ids)sql('INSERT INTO account_guests200(principal,account) VALUES (?,?)').run(other,aid);
       for(const deviceId of [id,...ids]){

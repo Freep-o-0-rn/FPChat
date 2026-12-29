@@ -3,7 +3,7 @@ const originals=require('./avatar-original206');
 // Account-owned phone book. No device IDs or account IDs leave this API.
 // A saved contact is not a friendship and never grants access to a room.
 const {randomUUID,createHmac,timingSafeEqual}=require('crypto');
-function installContacts201({db,post,authorized,current,owns,check,sockets,ownerDevices,userBlocks}){
+function installContacts201({db,post,authorized,current,owns,check,sockets,ownerDevices,userBlocks,avatarProofs213}){
   db.exec(`CREATE TABLE IF NOT EXISTS contacts201(
     id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE,
     subject TEXT NOT NULL, name TEXT NOT NULL, alias TEXT NOT NULL DEFAULT '',
@@ -83,29 +83,40 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
     if(me&&!importedRoom)return {};
     if(importedRoom&&claim.get(id,device)?.account===me.account)
       return {data:{...d,principal:me.principal,verified:true}};
-    if(!me&&owns(req,device))return {data:{...d,principal:device,verified:true}};
-    // Preserve the existing room-only import path, but an unproved import
-    // grants neither a peer audience nor an identity mapping by itself.
     const fallback=importedRoom?{data:{...d,principal:me.principal,verified:false}}:{};
-    const anchor=enrollment.get(device),older=olderProof.get(device,id);
-    const keys=[anchor,older].filter(x=>x?.proof&&x.room&&x.salt);
-    if(typeof entry.proof==='string'&&/^[a-f0-9]{64}$/.test(entry.proof)&&typeof entry.proofRoom==='string'){
-      const key=keys.find(x=>x.room===entry.proofRoom);
-      if(key){
-        const expected=createHmac('sha256',key.proof).update(JSON.stringify(['FPChat/avatar203',id,device,me?.account||''])).digest();
-        if(timingSafeEqual(expected,Buffer.from(entry.proof,'hex'))){
-          if(importedRoom){
-            const previous=claim.get(id,device);
-            saveClaim.run(me.account,id,device);
-            if(d.peer){
-              const peer=d.peer.device_id,peerOwner=registered.get(peer,peer)||claim.get(id,peer);
-              const targets=[peer,...(peerOwner?ownerDevices(peerOwner.id||peerOwner.account):[])];
-              notify(targets,{type:'room:avatar201',roomId:id,hasPhoto:!previous});
-            }
-            if(previous&&previous.account!==me.account)notify(ownerDevices(previous.account),{type:'room:avatar201',roomId:id,hasPhoto:false});
-          }
-          return {data:{...d,principal:me?.principal||device,verified:true}};
+    function verifiedAccess({roomSnapshot=false}={}){
+      if(importedRoom){
+        const previous=claim.get(id,device);
+        // A newly migrated room-scoped key can fill an absent binding but
+        // must not replace an established association with another account.
+        if(roomSnapshot&&previous&&previous.account!==me.account)return fallback;
+        saveClaim.run(me.account,id,device);
+        if(d.peer){
+          const peer=d.peer.device_id,peerOwner=registered.get(peer,peer)||claim.get(id,peer);
+          const targets=[peer,...(peerOwner?ownerDevices(peerOwner.id||peerOwner.account):[])];
+          notify(targets,{type:'room:avatar201',roomId:id,hasPhoto:!previous});
         }
+        if(previous&&previous.account!==me.account)notify(ownerDevices(previous.account),{type:'room:avatar201',roomId:id,hasPhoto:false});
+      }
+      return {data:{...d,principal:me?.principal||device,verified:true}};
+    }
+    // An authenticated guest cookie can also prove a selected room after
+    // a detached registration. An import alone still grants no identity.
+    if(owns(req,device))return verifiedAccess();
+    const anchor=enrollment.get(device),older=olderProof.get(device,id),roomProof=avatarProofs213?.read(device,id);
+    // Prior frozen evidence wins when keys refer to the same room. Exact
+    // room evidence is available even when the enrollment anchor is absent
+    // from the client's saved chats.
+    const keys=[...new Map([roomProof,older,anchor].filter(x=>x?.proof&&x.room&&x.salt).map(x=>[x.room,x])).values()];
+    const submitted=[{proofRoom:entry.proofRoom,proof:entry.proof},
+      ...(Array.isArray(entry.proofs213)?entry.proofs213.slice(0,2):[])];
+    const supplied=submitted.filter(x=>typeof x?.proof==='string'&&/^[a-f0-9]{64}$/.test(x.proof)&&typeof x.proofRoom==='string');
+    if(supplied.length){
+      for(const item of supplied){
+        const key=keys.find(x=>x.room===item.proofRoom);
+        if(!key)continue;
+        const expected=createHmac('sha256',key.proof).update(JSON.stringify(['FPChat/avatar203',id,device,me?.account||''])).digest();
+        if(timingSafeEqual(expected,Buffer.from(item.proof,'hex')))return verifiedAccess({roomSnapshot:key===roomProof});
       }
       return fallback;
     }
