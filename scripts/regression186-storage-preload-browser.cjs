@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {run}=require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 
 run(async({browser,origin,errors})=>{
   let passed=0;const pass=name=>{passed++;console.log('PASS 186.5 '+name);};
@@ -24,7 +24,7 @@ run(async({browser,origin,errors})=>{
       },true);
     });
     if(prepare)await prepare(page);
-    await page.goto(origin,{waitUntil:'domcontentloaded'});return page;
+    await page.goto(origin,{waitUntil:'domcontentloaded'});await chooseGuestIfWelcome(page);return page;
   };
   const ready=page=>page.waitForFunction(()=>window.__fpBootReady169At&&!document.getElementById('bootHold152'));
   let releaseOwner,releaseStorage;

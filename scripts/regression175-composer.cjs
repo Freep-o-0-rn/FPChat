@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {run} = require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 
 run(async ({browser, origin, errors}) => {
   let passed = 0;
@@ -9,7 +9,7 @@ run(async ({browser, origin, errors}) => {
   page.setDefaultTimeout(5000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.dismiss());
-  await page.goto(origin);
+  await page.goto(origin);await chooseGuestIfWelcome(page);
   // Also runs against the unchanged Build 168 checkout: no new owner required.
   await page.waitForFunction(() => window.FPVoice && typeof openChat === 'function' && !document.getElementById('bootHold152'));
   const rooms = await page.evaluate(async () => {

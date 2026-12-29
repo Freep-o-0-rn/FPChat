@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {run}=require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 
 const root=process.env.FPCHAT_TEST_ROOT||path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
@@ -70,7 +70,7 @@ run(async({browser,origin,errors})=>{
   const page=await browser.newPage({viewport:{width:390,height:844}});
   page.setDefaultTimeout(7000);
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(origin);await chooseGuestIfWelcome(page);
   await page.waitForFunction(()=>window.FPSendManager177?.dispatch&&window.FPTextSend170&&!document.getElementById('bootHold152'));
 
   const result=await page.evaluate(async()=>{

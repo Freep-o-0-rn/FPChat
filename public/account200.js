@@ -14,7 +14,7 @@
     back.querySelector('span').textContent=fromDevices?'Назад':title;
   }
   const backLink=$('back'),backLabel=backLink.querySelector('span').textContent,backAria=backLink.getAttribute('aria-label');
-  let stop=()=>{},busy=false,guest,meta,submit;
+  let stop=()=>{},busy=false,guest,meta,submit,enteredWelcome205=false;
   const messages={
     PIN_SETUP:'Сначала настройте PIN-код в разделе «Безопасность».',
     PIN_WEAK:'Выберите четыре цифры, отличные от простых последовательностей и повторов.',
@@ -69,7 +69,7 @@
     stop();stop=()=>{};submit=null;
     $('title').textContent=title;$('summary').textContent=summary;$('summary').removeAttribute('aria-live');
     backLink.onclick=null;backLink.querySelector('span').textContent=backLabel;backLink.setAttribute('aria-label',backAria);
-    form.replaceChildren();form.classList.remove('registration206');delete form.dataset.registrationStep;foot.replaceChildren();notice('');
+    form.replaceChildren();form.classList.remove('registration206','welcome205');delete form.dataset.registrationStep;foot.replaceChildren();notice('');
     const img=$('hero').querySelector('img');
     img.src=A.read(A.MARK)&&A.read(A.AVATAR)||'/icons/icon-192x192.png';
     window.scrollTo(0,0);
@@ -138,7 +138,7 @@
     backLink.querySelector('span').textContent='Назад';backLink.setAttribute('aria-label','Назад');
     return button(label,fn,'',foot);
   };
-  function link(label,href){const a=el('a',label);a.href=href;foot.append(a);}
+  function link(label,href){const a=el('a',label);a.href=href;foot.append(a);return a;}
   async function library(path){
     if(document.querySelector('script[data-lib="'+path+'"]'))return;
     await new Promise((ok,no)=>{
@@ -173,6 +173,7 @@
     row(label(),'Гостевой профиль');
   }
   function backFromGuest(){
+    if(enteredWelcome205&&!A.read(A.ID))return welcome205();
     if(mode==='devices')return guestDevices();
     if(fromDevices)return returnToDevices();
     if(fromProfile)return returnToProfile();
@@ -185,7 +186,7 @@
     button('Войти по QR-коду',()=>pair());
     button('Восстановить доступ',reset);
     link('Резервная копия профиля','/profile-transfer');
-    if(!guest.registered)link('Продолжить как гость','/');
+    if(!guest.registered)guestLink205();
   }
   function guestSummary(){
     const prefix='fpchat:room:';
@@ -537,7 +538,7 @@
     button('Войти по QR-коду',()=>pair());button('Забыли пароль?',reset,'',foot);
     if(!A.read(A.MARK)){
       backTo(backFromGuest);
-      if(!guest?.registered)link('Продолжить как гость','/');
+      if(!guest?.registered)guestLink205();
       if(!A.read(A.ID))button('Создать аккаунт',()=>location.replace('/account?mode=register'),'',foot);
       void A.store('park-list').then(rows=>{
         if(name.isConnected&&rows.some(x=>x?.record?.session&&x.snapshot))button('Другие аккаунты',()=>accounts204(false),'',foot);
@@ -892,7 +893,7 @@
       await A.stagePark204();await clearGuestCaches();location.replace('/account?mode=login');
     },'primary');
     else button('Войти в другой аккаунт',login,'primary');
-    if(signed)backTo(returnToProfile);else link('Продолжить как гость','/');
+    if(signed)backTo(returnToProfile);else guestLink205();
   }
   async function logout(){
     const info=await A.sync();
@@ -972,11 +973,71 @@
       await A.api('logout');location.reload();
     });
   }
+  async function currentSession205(){
+    return A.api('me').catch(e=>{if(e.message==='SESSION_REQUIRED')return null;throw e;});
+  }
+  async function loadGuest205(){
+    if(!A.read(A.ID))localStorage.setItem(A.ID,crypto.randomUUID());
+    if(!A.read(A.NICK))localStorage.setItem(A.NICK,'Гость-'+(10000+crypto.getRandomValues(new Uint32Array(1))[0]%90000));
+    try{guest=await A.api('guest',{principal:A.read(A.ID),savedRooms:[...A.savedCodes().keys()]});}
+    catch(e){if(e.message==='ALREADY_SIGNED_IN'){detach();return false;}throw e;}
+    return true;
+  }
+  async function continueGuest205(){
+    if(!A.read(A.ID)){
+      if(await currentSession205())return detach();
+      if(!await loadGuest205())return;
+    }
+    location.replace('/');
+  }
+  function guestLink205(){
+    const a=link('Продолжить как гость','/');
+    if(!A.read(A.ID))a.onclick=e=>{e.preventDefault();run(async()=>{
+      if(await A.emptyBrowser205())return continueGuest205();
+      location.assign('/');
+    });};
+  }
+  function welcome205(){
+    enteredWelcome205=true;
+    screen('FPChat','Войдите в аккаунт или начните пользоваться FPChat как гость.');
+    form.classList.add('welcome205');
+    button('Войти в аккаунт',()=>beginWelcome205('login'),'primary');
+    button('Войти по QR-коду',()=>beginWelcome205('qr'));
+    button('Создать аккаунт',()=>beginWelcome205('register'));
+    button('Продолжить как гость',()=>beginWelcome205('guest'),'guest205');
+  }
+  async function beginWelcome205(action){
+    // No account operations or credential collection before a secure context
+    // and the existing exclusive profile lock. Insecure public entry may show
+    // the welcome screen, but never submit login credentials on that origin.
+    if(!window.isSecureContext){
+      if(location.protocol==='http:'&&location.hostname==='fpchat.ru'){
+        const url=new URL(location.href);url.protocol='https:';location.replace(url.href);return;
+      }
+      notice('Для входа откройте FPChat по защищённому адресу HTTPS.');return;
+    }
+    const lock=window.FPProfileLock195;
+    if(lock.freezeRecord()||!await lock.acquire('exclusive')||lock.freezeRecord()){
+      notice(navigator.locks?messages.PROFILE_BUSY:'Браузер не поддерживает безопасную работу с профилем. Откройте FPChat в поддерживаемом браузере.');return;
+    }
+    // Recheck after obtaining the lock; another tab could have populated the
+    // shared storage while this read-only welcome screen was displayed.
+    if(!await A.emptyBrowser205()){location.replace('/account?mode=accounts');return;}
+    if(await currentSession205())return detach();
+    guest={registered:false,canEnroll:false};
+    if(action==='login')return login();
+    if(action==='qr')return pair();
+    if(!await loadGuest205())return;
+    if(action==='guest'){location.replace('/');return;}
+    return register();
+  }
   async function init(){
     const theme=A.read('fpchat:theme');
     document.documentElement.classList.toggle('dark',theme==='dark'||(!theme||theme==='auto')&&matchMedia('(prefers-color-scheme:dark)').matches);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',document.documentElement.classList.contains('dark')?'#162337':'#f6f9fd');
+    if((!mode||mode==='welcome')&&await A.emptyBrowser205())return welcome205();
     if(!await window.FPProfileLock195.acquire('exclusive')||window.FPProfileLock195.freezeRecord()){
+      if(await A.emptyBrowser205())return welcome205();
       screen('Профиль занят','Закройте другие вкладки FPChat на этом устройстве и повторите попытку.');
       button('Повторить',()=>location.reload());return;
     }
@@ -999,17 +1060,14 @@
         $('back').hidden=true;login();notice('Для доступа к профилю подтвердите вход заново.');return;
       }
     }
-    if(!A.read(A.ID)&&['login','accounts','locked'].includes(mode)){
+    if(!A.read(A.ID)&&['login','accounts','locked','welcome'].includes(mode)){
       // A logout does not silently create a new guest identity.
       guest={registered:false,canEnroll:false};
       if(await A.api('me').catch(e=>{if(e.message==='SESSION_REQUIRED')return null;throw e;}))return detach();
-      if(mode==='accounts')await accounts204();else login();
+      if(mode==='accounts'||mode==='welcome')await accounts204();else login();
       return;
     }
-    if(!A.read(A.ID))localStorage.setItem(A.ID,crypto.randomUUID());
-    if(!A.read(A.NICK))localStorage.setItem(A.NICK,'Гость-'+(10000+crypto.getRandomValues(new Uint32Array(1))[0]%90000));
-    try{guest=await A.api('guest',{principal:A.read(A.ID),savedRooms:[...A.savedCodes().keys()]});}
-    catch(e){if(e.message==='ALREADY_SIGNED_IN')return detach();throw e;}
+    if(!await loadGuest205())return;
     if(guest.registered||mode==='login')login();
     else if(mode==='devices'){guestDevices();if(params.get('action')==='pair')await run(()=>pair());}
     else if(mode==='register')await register();

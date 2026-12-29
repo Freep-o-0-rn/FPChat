@@ -8,6 +8,15 @@ let playwright;
 try { playwright = require('playwright'); }
 catch { playwright = require(path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES || '', 'playwright')); }
 
+// Historical browser tests that start a new guest explicitly select the
+// guest entry on Build 205. On earlier builds, continue the original boot.
+async function chooseGuestIfWelcome(page) {
+  await page.waitForFunction(() => document.querySelector('.welcome205') ||
+    window.FPBoot152 || window.FPMediaSend170 || window.FPVoice);
+  if(await page.locator('.welcome205').count())await page.getByRole('button',{name:'Продолжить как гость',exact:true}).click();
+}
+exports.chooseGuestIfWelcome=chooseGuestIfWelcome;
+
 exports.run = async function run(task,{engine='chromium',hostname='127.0.0.1'}={}) {
   const root = process.env.FPCHAT_TEST_ROOT || path.resolve(__dirname, '..');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fpchat-174-'));
@@ -38,6 +47,7 @@ exports.run = async function run(task,{engine='chromium',hostname='127.0.0.1'}={
       page.on('dialog', dialog => dialog.dismiss());
       if(prepare)await prepare(page);
       await page.goto(origin);
+      await chooseGuestIfWelcome(page);
       await page.waitForFunction(() => window.FPMediaSend170 && window.FPVoice && window.FPViewport173 && !document.getElementById('bootHold152'));
       return page;
     };

@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {run}=require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 run(async({browser,origin,errors})=>{
  const page=await browser.newPage({viewport:{width:390,height:844}});
  page.on('pageerror',error=>errors.push(error.message));
@@ -9,7 +9,7 @@ run(async({browser,origin,errors})=>{
  await page.route('**/gesture-manager135.js*',async route=>{gestureRequested=true;await gestureGate;await route.continue();});
  await page.route('**/media-gallery134.js*',async route=>{galleryRequested=true;assert(await page.evaluate(()=>Boolean(window.FPGesture135)),'gallery loaded before arbiter installed');await route.continue();});
  try{
-  await page.goto(origin,{waitUntil:'domcontentloaded'});
+  await page.goto(origin,{waitUntil:'domcontentloaded'});await chooseGuestIfWelcome(page);
   await page.waitForFunction(()=>window.FPMediaSend170&&window.FPViewerStartup192);
   await page.evaluate(async()=>{
    const deviceId=getOrCreateDeviceId(),secret='viewer-ready1925',recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);

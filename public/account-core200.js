@@ -122,6 +122,17 @@
   }
   const profileKey204=k=>k.startsWith('fpchat:')||k==='lastSelectedRoomId';
   function profileEntries204(){return Object.keys(localStorage).filter(profileKey204).map(k=>[k,read(k)]);}
+  // A welcome screen is read-only. An active, orphaned, parked or migrating
+  // profile is never classified as an empty browser merely because its ID is absent.
+  async function emptyBrowser205(){
+    const emptyLocal=()=>!matchMedia('(display-mode: standalone)').matches&&navigator.standalone!==true&&
+      !Object.keys(localStorage).some(k=>profileKey204(k)&&k!=='fpchat:theme'&&k!=='fpchat:pwa-installed');
+    try{
+      if(!emptyLocal())return false;
+      const records=await store('park-list');
+      return Array.isArray(records)&&!records.length&&emptyLocal();
+    }catch{return false;}
+  }
   function clearProfile204(){
     for(const k of Object.keys(localStorage))if(profileKey204(k))localStorage.removeItem(k);
     sessionStorage.removeItem(UNLOCK204);sessionStorage.removeItem(HIDDEN204);sessionStorage.removeItem(NAV204);
@@ -688,5 +699,5 @@
     });
   }
   window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
-    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203,securitySettings204,markUnlocked204,shouldLock204,stagePark204,parked204,resumePark204,recoverPark204,clearProfile204,navigateAccount204,consumeNavigation204});
+    answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203,securitySettings204,markUnlocked204,shouldLock204,stagePark204,parked204,resumePark204,recoverPark204,clearProfile204,navigateAccount204,consumeNavigation204,emptyBrowser205});
 })();

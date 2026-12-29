@@ -78,3 +78,8 @@ button.danger{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
 .spinner204{width:44px;height:44px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;margin:10px auto;animation:spin204 .8s linear infinite}
 @keyframes spin204{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spinner204{animation:none;border-color:var(--accent)}}
+
+/* 205: read-only account welcome for a truly empty browser. */
+body:has(.welcome205) nav{visibility:hidden}
+.welcome205 button:not(.primary){border-color:var(--line);background:var(--card);color:var(--text)}
+.welcome205 button.guest205{border-color:transparent;background:transparent;color:var(--muted);font-weight:500}

@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { run } = require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 
 const root = process.env.FPCHAT_TEST_ROOT || path.resolve(__dirname, '..');
 const appSource = fs.readFileSync(path.join(root, 'public/app.js'), 'utf8');
@@ -80,7 +80,7 @@ run(async ({browser,origin,errors})=>{
   page.setDefaultTimeout(7000);
   page.on('pageerror',error=>errors.push(error.message));
   page.on('dialog',dialog=>dialog.dismiss());
-  await page.goto(origin);
+  await page.goto(origin);await chooseGuestIfWelcome(page);
   await page.waitForFunction(() =>
     window.FPComposer177?.enterEditMode &&
     window.FPComposer177?.exitEditMode &&

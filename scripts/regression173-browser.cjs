@@ -1,4 +1,5 @@
 'use strict';
+const {chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 // Local-only integration tests. Requires Playwright and Chromium; no production
 // database, credentials, push subscriptions or external recipients are used.
 const assert = require('node:assert/strict');
@@ -51,7 +52,7 @@ async function main() {
         const Native=window.WebSocket;window.auditSockets=[];
         window.WebSocket=class extends Native {constructor(...args){super(...args);auditSockets.push(this);}};
       });
-      await page.goto(origin);
+      await page.goto(origin);await chooseGuestIfWelcome(page);
       await page.waitForFunction(()=>window.FPMediaSend170&&window.FPVoice&&window.FPViewport173&&!document.getElementById('bootHold152'));
       return page;
     };

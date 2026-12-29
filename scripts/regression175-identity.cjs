@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const {run} = require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 
 const storeFile = path.join(process.env.FPCHAT_TEST_ROOT || path.resolve(__dirname, '..'), 'public/message-store172.js');
 if (fs.existsSync(storeFile)) {
@@ -25,7 +25,7 @@ console.log('PASS ACK, older history and late optimistic content keep the numeri
 run(async ({browser, origin, errors}) => {
   const page = await browser.newPage();
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(origin);await chooseGuestIfWelcome(page);
   await page.waitForFunction(() => window.FPVoice && typeof openChat === 'function' && !document.getElementById('bootHold152'));
   const room = await page.evaluate(async () => {
     const deviceId = getOrCreateDeviceId(), secret = 'identity-regression-175';

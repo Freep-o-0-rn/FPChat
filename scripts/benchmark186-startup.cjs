@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
-const {run}=require('./browser-harness174.cjs');
+const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 
 run(async({browser,origin,root,errors})=>{
   const baseline=process.env.FPCHAT_BOOT_BASE_REF||'d960e5cba2cc43f9b10acac1fb6335561f7ac35e';
@@ -20,7 +20,7 @@ run(async({browser,origin,root,errors})=>{
       if(version==='baseline'&&old[name])return route.fulfill({contentType:name.endsWith('.html')?'text/html':'application/javascript',body:old[name]});
       return route.continue();
     });
-    await page.goto(origin,{waitUntil:'domcontentloaded'});
+    await page.goto(origin,{waitUntil:'domcontentloaded'});await chooseGuestIfWelcome(page);
     await page.waitForFunction(()=>window.__fpBootReady169At&&window.FPRuntime169);
     const result=await page.evaluate(()=>({bootMs:__fpBootReady169At,points:FPBoot152.timings186().points,completed:FPBoot152.timings186().completed}));
     results.push({sample,version,...result});await page.close();

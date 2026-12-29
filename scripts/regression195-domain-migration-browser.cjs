@@ -1,4 +1,5 @@
 'use strict';
+const {chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process');
@@ -300,7 +301,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     console.log('PASS file conflict, declined confirmation, optional encrypted backup and replacement');
     const guestRestoreContext=await browser.newContext();
     const guestRestore=await guestRestoreContext.newPage();
-    await guestRestore.goto(to+'/');
+    await guestRestore.goto(to+'/');await chooseGuestIfWelcome(guestRestore);
     await guestRestore.waitForFunction(()=>window.__fpBootReady169At,null,{timeout:20000});
     assert.notEqual(await guestRestore.evaluate(()=>localStorage.getItem('fpchat:device-id')),device);
     // Simulate the initial nickname auto-sync done by 195.5.
@@ -390,7 +391,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     // Reproduce a prior ordinary browser visit to the new domain before using
     // the old PWA on the same phone. No manual seeding on the receiving side.
     const visited=await noticeContext.newPage();
-    await visited.goto(to+'/');
+    await visited.goto(to+'/');await chooseGuestIfWelcome(visited);
     await visited.waitForFunction(()=>window.__fpBootReady169At,null,{timeout:20000});
     const guest=await visited.evaluate(()=>localStorage.getItem('fpchat:device-id'));
     assert(guest&&guest!==device);
@@ -459,7 +460,7 @@ const device='9f54d874-048f-4c91-bc99-48c73b42b059',secret='browser-test-room-ke
     const busyApp=await busyContext.newPage();
     const busyTransfer=await busyContext.newPage();
     // An app on destination prevents the handoff even while source is migrating.
-    await busyApp.goto(to+'/');await busyApp.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
+    await busyApp.goto(to+'/');await chooseGuestIfWelcome(busyApp);await busyApp.waitForFunction(()=>window.__fpBootReady169At,{timeout:30000});
     await busyTransfer.goto(from+'/domain-migration');
     await busyTransfer.getByRole('button',{name:'Переезжаем',exact:true}).waitFor();
     await busyTransfer.evaluate(entries=>{for(const [key,value] of entries)localStorage.setItem(key,value);},data.entries);
