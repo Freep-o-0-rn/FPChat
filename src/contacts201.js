@@ -226,7 +226,7 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
         const rel=peer&&photos.relation(principal,photoPerson,{roomViewer:viewer,roomSubject:peer.device_id});
         const peerPhoto=peer?photos.photoFor(principal,photoPerson,{roomKnown:!!verified,roomViewer:viewer,roomSubject:peer.device_id}):'';
         faces.push({roomId:room.public_id,privateRoom:true,creator,revision:room.avatar201_revision,
-          peerParticipantId:peer?.id||null,peerUsername:!rel?.blocked&&p?.visible?p.username:null,peerPhoto,
+          peerParticipantId:peer?.id||null,peerUsername:!rel?.blocked&&p?.visible?p.username:null,peerDisplayName:rel?.blocked?'':(p?.visible?p.name:peer?.display_name)||'',peerPhoto,
           iv:room.avatar201_iv,ciphertext:room.avatar201_ciphertext,
           ...(b.original206===true&&room.avatar201_ciphertext?roomOriginal(room,b.knownOriginal206):{})});
       }else{

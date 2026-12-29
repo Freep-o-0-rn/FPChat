@@ -155,7 +155,7 @@
     if(id&&v.messageMedia.some(i=>Number(i.__fpMessageId||i.message_id)===Number(id)))closeGallery(v);
   }
   window.addEventListener('fpchat:media-invalidated191',e=>invalidate191(e.detail?.roomId,e.detail?.messageId));
-  function disposeViewer191(v){v?.fpController?.abort();pruneAssetCache(new Set());if(v?.fpAvatar206&&!v.fpClosed206){v.fpClosed206=true;v.messageMedia[0]?.avatar206?.closed?.();}}
+  function disposeViewer191(v){disposeFilm216(v);v?.fpController?.abort();pruneAssetCache(new Set());if(v?.fpAvatar206&&!v.fpClosed206){v.fpClosed206=true;v.messageMedia[0]?.avatar206?.closed?.();}}
   function download191(v){
     const item=v?.messageMedia[v.index];if(!item)return;
     void loadAsset(v.fpRoomId,item).then(asset=>{
@@ -165,6 +165,93 @@
       a.download='FPChat-'+item.public_id+'.'+ext;a.click();
     }).catch(()=>{if(live191(v))alert('Не удалось скачать медиа');});
   }
+  // Build 216: a bounded strip of existing encrypted thumbnails. It never
+  // requests original files, never changes the gesture/zoom owner, and waits
+  // until the active original is available. Only visible thumbnails are held.
+  const gallerySvg216=(path)=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  function clearFilmEntry216(entry){
+    entry.controller?.abort();entry.controller=null;
+    if(entry.url)URL.revokeObjectURL(entry.url);entry.url='';
+    entry.image?.removeAttribute('src');entry.button?.classList.remove('has-thumb216');
+  }
+  function disposeFilm216(v){
+    const film=v?.fpFilm216;if(!film)return;
+    v.fpFilm216=null;film.observer?.disconnect();for(const item of film.entries.values())clearFilmEntry216(item);
+    film.entries.clear();film.queue.clear();
+  }
+  function pumpFilm216(v){
+    const film=v.fpFilm216,overlay=currentOverlay();
+    if(!film||!live191(v)||!film.ready||overlay?.classList.contains('fp-gallery191-hide'))return;
+    while(film.running<2&&film.queue.size){
+      const entry=film.queue.values().next().value;film.queue.delete(entry);
+      if(!entry.visible||entry.url||entry.controller||entry.failed||!entry.button.isConnected)continue;
+      const controller=new AbortController();entry.controller=controller;film.running++;
+      void (async()=>{
+        try{
+          const info=STORAGE.get(STORAGE.roomState(v.fpRoomId));if(!info?.deviceId)throw Error('gallery device unavailable');
+          const key=await getRoomKey(v.fpRoomId);if(controller.signal.aborted)return;
+          const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(entry.item.public_id)+'/thumb?deviceId='+encodeURIComponent(info.deviceId),'image/webp',key,{signal:controller.signal,fpConsumer186:'gallery-thumb216'});
+          if(controller.signal.aborted||v.fpFilm216!==film||!live191(v)||!entry.visible||!entry.button.isConnected)return;
+          entry.url=URL.createObjectURL(blob);entry.image.src=entry.url;entry.button.classList.add('has-thumb216');
+        }catch{if(!controller.signal.aborted)entry.failed=true;}
+        finally{if(entry.controller===controller)entry.controller=null;film.running--;if(v.fpFilm216===film){if(entry.visible&&!entry.url&&!entry.failed&&entry.button.isConnected)film.queue.add(entry);pumpFilm216(v);}}
+      })();
+    }
+  }
+  function readyFilm216(v,item,node){
+    const film=v.fpFilm216;
+    if(!film||!live191(v)||!node.isConnected||String(v.messageMedia[v.index]?.public_id)!==String(item.public_id))return;
+    film.ready=true;for(const entry of film.entries.values())if(entry.visible&&!entry.url&&!entry.failed)film.queue.add(entry);
+    pumpFilm216(v);
+  }
+  function syncFilm216(v,overlay){
+    const rail=overlay.querySelector('.fp-gallery216-thumbs'),show=!v.fpAvatar206&&v.messageMedia.length>1;
+    rail.hidden=!show;overlay.classList.toggle('fp-gallery216-has-thumbs',show);
+    if(!show){disposeFilm216(v);rail.replaceChildren();return;}
+    let film=v.fpFilm216;
+    if(!film||film.rail!==rail){
+      disposeFilm216(v);film={rail,entries:new Map(),queue:new Set(),running:0,ready:false,key:'',observer:null};v.fpFilm216=film;
+      if(typeof IntersectionObserver==='function')film.observer=new IntersectionObserver(entries=>{
+        if(v.fpFilm216!==film)return;
+        for(const e of entries){const entry=film.entries.get(e.target.dataset.publicId);if(!entry)continue;entry.visible=e.isIntersecting;
+          if(entry.visible){if(!entry.url&&!entry.controller&&!entry.failed)film.queue.add(entry);}else{film.queue.delete(entry);clearFilmEntry216(entry);}
+        }pumpFilm216(v);
+      },{root:rail,rootMargin:'0px 42px'});
+    }
+    const current=String(v.messageMedia[v.index]?.public_id||''),changed=film.key!==current;
+    if(changed){film.key=current;film.ready=false;for(const entry of film.entries.values())if(entry.controller)entry.controller.abort();}
+    const ids=new Set(v.messageMedia.map(i=>String(i.public_id)));
+    for(const [id,entry] of film.entries)if(!ids.has(id)){film.observer?.unobserve(entry.button);film.queue.delete(entry);clearFilmEntry216(entry);entry.button.remove();film.entries.delete(id);}
+    for(const [order,item] of v.messageMedia.entries()){
+      const id=String(item.public_id);let entry=film.entries.get(id);
+      if(!entry){
+        const button=document.createElement('button');button.type='button';button.className='fp-gallery216-thumb';button.dataset.publicId=id;button.setAttribute('aria-label',item.media_kind==='video'?'Открыть видео':'Открыть фото');
+        button.innerHTML=gallerySvg216(item.media_kind==='video'?'M8 5l12 7-12 7z':'M3 3h18v18H3zM3 16l5-5 4 4 3-3 6 6');
+        const image=document.createElement('img');image.alt='';image.decoding='async';image.draggable=false;button.append(image);
+        entry={item,button,image,visible:!film.observer,url:'',controller:null,failed:false};film.entries.set(id,entry);
+        button.onclick=()=>{
+          const z=viewerInteraction;if(!live191(v)||!isLive185(z)||pointerGesture||z.transition)return;
+          const index=v.messageMedia.findIndex(x=>String(x.public_id)===id);
+          if(index<0||index===v.index)return;
+          if(Math.abs(index-v.index)===1){void navigateGallery(index-v.index,true);return;}
+          v.index=index;renderMediaViewer134();
+        };
+        film.observer?.observe(button);if(!film.observer)film.queue.add(entry);
+      }
+      entry.item=item;entry.button.setAttribute('aria-current',String(id===current));if(rail.children[order]!==entry.button)rail.insertBefore(entry.button,rail.children[order]||null);
+    }
+    if(changed){const target=film.entries.get(current)?.button;
+      if(target)rail.scrollLeft=Math.max(0,target.offsetLeft-(rail.clientWidth-target.offsetWidth)/2);}
+    const currentElement=overlay.querySelector('[data-slot=current] img,[data-slot=current] video');
+    if(currentElement&&(currentElement.tagName==='IMG'?currentElement.complete&&currentElement.naturalWidth:currentElement.readyState>=1))readyFilm216(v,v.messageMedia[v.index],currentElement);
+  }
+  function toggleChrome216(overlay,v){
+    const hidden=overlay.classList.toggle('fp-gallery191-hide');
+    if(!v)return;
+    if(!hidden)pumpFilm216(v);
+    else for(const entry of v.fpFilm216?.entries.values()||[])entry.controller?.abort();
+  }
+
   function renderMediaViewer134() {
     const root = document.getElementById('mediaViewerRoot') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'mediaViewerRoot' }));
     const v = typeof mediaViewerState !== 'undefined' ? mediaViewerState : null;
@@ -218,8 +305,8 @@
     const canPrev = stateNow.index > 0||stateNow.fpOlder;
     const canNext = stateNow.index < stateNow.messageMedia.length - 1||stateNow.fpNewer;
     if(!sameOverlay)root.innerHTML = `<div class="media-viewer-overlay fp-gallery134" data-fp-gallery-index="${stateNow.index}">
-      <button class="media-viewer-close" type="button" aria-label="Закрыть">×</button>
-      <div class="fp-gallery134-counter"></div><div class="fp-gallery191-info"></div><div class="fp-gallery191-tools"><button type="button" data-action="jump">К сообщению</button><button type="button" data-action="download">Скачать</button></div>
+      <header class="fp-gallery216-header"><button class="media-viewer-close" type="button" aria-label="Закрыть">${gallerySvg216('M6 6l12 12M18 6L6 18')}</button><div class="fp-gallery216-heading"><div class="fp-gallery191-info"></div><div class="fp-gallery134-counter"></div></div></header>
+      <div class="fp-gallery216-bottom"><div class="fp-gallery216-thumbs" aria-label="Миниатюры" hidden></div><div class="fp-gallery191-tools"><button type="button" data-action="jump">${gallerySvg216('M20 11a7 7 0 0 1-7 7H6l-4 3 1-5V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5z')}<span>К сообщению</span></button><button type="button" data-action="download">${gallerySvg216('M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4')}<span>Скачать</span></button></div></div>
       <div class="fp-gallery134-stage">
         <div class="fp-gallery134-track">
           <div class="fp-gallery134-slide" data-slot="prev"><div class="media-viewer-content"></div></div>
@@ -227,8 +314,8 @@
           <div class="fp-gallery134-slide" data-slot="next"><div class="media-viewer-content"></div></div>
         </div>
       </div>
-      <button class="media-viewer-nav prev" type="button" aria-label="Предыдущее" ${canPrev ? '' : 'disabled'}>←</button>
-      <button class="media-viewer-nav next" type="button" aria-label="Следующее" ${canNext ? '' : 'disabled'}>→</button>
+      <button class="media-viewer-nav prev" type="button" aria-label="Предыдущее" ${canPrev ? '' : 'disabled'}>${gallerySvg216('m15 5-7 7 7 7')}</button>
+      <button class="media-viewer-nav next" type="button" aria-label="Следующее" ${canNext ? '' : 'disabled'}>${gallerySvg216('m9 5 7 7-7 7')}</button>
     </div>`;
 
     const overlay = root.querySelector('.fp-gallery134');
@@ -236,6 +323,7 @@
     overlay.classList.toggle('fp-avatar-viewer206',!!stateNow.fpAvatar206);
     overlay.dataset.fpGalleryIndex=String(stateNow.index);
     const currentItem=stateNow.messageMedia[stateNow.index];
+    overlay.classList.toggle('fp-gallery216-video',currentItem.media_kind==='video');
     overlay.querySelector('.fp-gallery134-counter').textContent=(stateNow.fpOlder?'… ':'')+(stateNow.index+1)+' / '+stateNow.messageMedia.length+(stateNow.fpNewer?' …':'');
     overlay.querySelector('.fp-gallery134-counter').style.display=stateNow.fpAvatar206?'none':'';
     overlay.querySelector('.fp-gallery191-tools').style.display=stateNow.fpAvatar206?'none':'';
@@ -256,6 +344,7 @@
     mountSlot(overlay.querySelector('[data-slot="prev"] .media-viewer-content'), canPrev ? stateNow.messageMedia[stateNow.index - 1] : null, false, stateNow);
     mountSlot(overlay.querySelector('[data-slot="current"] .media-viewer-content'), stateNow.messageMedia[stateNow.index], true, stateNow);
     mountSlot(overlay.querySelector('[data-slot="next"] .media-viewer-content'), canNext ? stateNow.messageMedia[stateNow.index + 1] : null, false, stateNow);
+    syncFilm216(stateNow,overlay);
 
     overlay.querySelector('.media-viewer-close').onclick = (event) => {
       event.preventDefault();
@@ -274,9 +363,12 @@
     };
     if(!sameOverlay)overlay.addEventListener('click', (event) => {
       if (Date.now() < suppressClickUntil) return;
-      if(event.target?.matches?.('[data-slot="current"] img')){overlay.classList.toggle('fp-gallery191-hide');return;}
+      if(event.target?.matches?.('[data-slot="current"] img')){toggleChrome216(overlay,currentGalleryState());return;}
+      // Keep native video controls, including their timeline, intact. Only a
+      // tap away from that control region toggles the surrounding Glass UI.
+      if(event.target?.matches?.('[data-slot="current"] video')){const rect=event.target.getBoundingClientRect();if(event.clientY<rect.bottom-56)toggleChrome216(overlay,currentGalleryState());return;}
       if (event.target === overlay || event.target === stage || event.target.classList?.contains('fp-gallery134-slide') || event.target.classList?.contains('media-viewer-content')) {
-        closeGallery();
+        if(overlay.classList.contains('fp-gallery191-hide'))toggleChrome216(overlay,currentGalleryState());else closeGallery();
       }
     });
 
@@ -321,6 +413,7 @@
         if (active) {
           video.controls = true;
           video.autoplay = true;
+          video.addEventListener('loadedmetadata',()=>readyFilm216(viewerState,item,video),{once:true});
           video.addEventListener('loadeddata', () => video.play().catch(() => {}), { once: true });
         } else {
           video.muted = true;
@@ -330,6 +423,7 @@
       } else {
         const image = document.createElement('img');
         diagnostic186?.watchElement(trace186,image);
+        if(active)image.addEventListener('load',()=>readyFilm216(viewerState,item,image),{once:true});
         image.src = asset.url;
         image.alt = item.avatar206?.label||'media';
         if(item.avatar206&&asset.legacy){const info=container.closest('.fp-gallery134')?.querySelector('.fp-gallery191-info');if(info)info.textContent=item.avatar206.label+' · доступна только миниатюра';}

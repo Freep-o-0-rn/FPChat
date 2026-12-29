@@ -1,0 +1,36 @@
+/* Presentation polish only: native safe-area is reserved once per surface. */
+@media(max-width:900px){
+  #appRoot {
+    --fp-nav-bottom216:max(6px,env(safe-area-inset-bottom,0px));
+    --fp-nav-body216:56px;
+  }
+  html.fp-keyboard-open #appRoot{--fp-nav-bottom216:6px}
+  body #appRoot[data-main-tab201]:not(.mobile-chat) {
+    padding-bottom:calc(var(--fp-nav-body216) + var(--fp-nav-bottom216));
+  }
+  body #appRoot #fpBottomNav201{
+    box-sizing:border-box;min-height:0;height:calc(var(--fp-nav-body216) + var(--fp-nav-bottom216));
+    padding:5px max(10px,env(safe-area-inset-right,0px)) var(--fp-nav-bottom216) max(10px,env(safe-area-inset-left,0px));
+    align-items:center;gap:6px;
+  }
+  body #appRoot #fpBottomNav201 button{min-height:48px;height:48px;gap:1px;padding:2px}
+  /* The app already reserves the bottom navigation's geometry. Scrollable
+     settings/empty states need ordinary content spacing, not another inset. */
+  body #appRoot[data-main-tab201]:not(.mobile-chat) .fp-settings131{padding-bottom:24px}
+  body #appRoot[data-main-tab201]:not(.mobile-chat) .empty-state{padding-bottom:16px}
+}
+body #messages .fp-read216-trigger{color:var(--g202-link,#3390ec);border:0;background:transparent;font:inherit;font-weight:700;padding:2px 3px;cursor:pointer;line-height:1;border-radius:5px;touch-action:manipulation}
+body #messages .fp-read216-trigger:focus-visible{outline:2px solid var(--g202-link)}
+body #messages .fp-read216-line{display:block;min-width:0;max-width:100%;border:0;background:none;text-align:end;color:var(--g202-muted);font:inherit;font-size:11px;line-height:1.25;padding:3px 0 0;align-self:flex-end;cursor:pointer}
+body #messages .fp-read216-line[hidden]{display:none!important}
+body #messages .fp-read216-line:disabled{opacity:1;cursor:default}
+.fp-read216-overlay{position:fixed;inset:0;z-index:4550;background:#080d1666;backdrop-filter:blur(7px);display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));box-sizing:border-box}
+.fp-read216-sheet{width:min(100%,380px);max-height:80dvh;overflow:auto;background:var(--g202-glass);color:var(--g202-text);border:1px solid var(--g202-edge);border-radius:var(--fp-radius215);padding:12px;box-shadow:var(--g202-shadow)}
+.fp-read216-head,.fp-read216-reader{display:flex;align-items:center;gap:10px;padding:8px}
+.fp-read216-head{justify-content:space-between;border-bottom:1px solid var(--g202-edge)}
+.fp-read216-close{border:0;background:var(--g202-field);color:var(--g202-link);width:36px;height:36px;border-radius:50%;font:inherit;font-size:23px;cursor:pointer}
+.fp-read216-face{width:36px;height:36px;flex:0 0 36px;border-radius:50%;overflow:hidden;display:grid;place-items:center}
+.fp-read216-face img{width:100%;height:100%;object-fit:cover}
+.fp-read216-reader small{margin-left:auto;color:var(--g202-muted)}
+.fp-read-setting216 .fp-privacy155-option{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.message-context-root[data-fp-context-guard216] .message-context-cluster{pointer-events:none}

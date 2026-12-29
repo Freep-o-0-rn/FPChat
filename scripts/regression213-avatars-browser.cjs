@@ -98,7 +98,7 @@ run(async({newClient,origin,temp,errors})=>{
       await page.waitForFunction(()=>!document.querySelector('#fpBlockForward215')?.disabled);
       if(await page.locator('#fpBlockForward215').isChecked()!==value){
         await page.locator('label[for=fpBlockForward215]').click();
-        await page.waitForFunction(()=>document.querySelector('[data-page=messages215] [role=status]')?.textContent==='Сохранено');
+        await page.waitForFunction(()=>document.querySelector('#fpForwardStatus215')?.textContent==='Сохранено');
       }
       assert.equal(await page.locator('#fpBlockForward215').isChecked(),value);
       await page.evaluate(id=>{showChatsList();return openChat(id);},room.id);

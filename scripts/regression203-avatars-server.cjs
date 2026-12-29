@@ -121,7 +121,7 @@ async function run(){
     assert.equal(await face(cb,r2,imported),undefined);
     db.prepare('UPDATE participants SET access_revoked=0 WHERE room_id=? AND device_id=?').run(importRoom,imported);
     await scope('none');assert.equal(await read(cb),'');assert.equal((await face('',r1,legacy,proof)).photo,'');
-    const priv=await face(cb,r4,B);assert.deepEqual(priv,{roomId:r4,privateRoom:true,creator:false,revision:1,iv:'iv',ciphertext:'encrypted-avatar',peerParticipantId:db.prepare('SELECT id FROM participants WHERE room_id=? AND device_id=?').get(privateRoom,A).id,peerUsername:null,peerPhoto:''});
+    const priv=await face(cb,r4,B);assert.deepEqual(priv,{roomId:r4,privateRoom:true,creator:false,revision:1,iv:'iv',ciphertext:'encrypted-avatar',peerParticipantId:db.prepare('SELECT id FROM participants WHERE room_id=? AND device_id=?').get(privateRoom,A).id,peerUsername:null,peerDisplayName:db.prepare('SELECT display_name FROM participants WHERE room_id=? AND device_id=?').get(privateRoom,A).display_name,peerPhoto:''});
     console.log('PASS all/peers/contacts/none independent of discovery; blocks, revocation and encrypted private room photo remain enforced');
     db.prepare("UPDATE profile_cards206 SET photo='',photo_scope='all',photo_state203='legacy' WHERE account='A'").run();
     assert.equal((await api('avatar-bootstrap201',{photo,version:0},ca)).card.photo,'');

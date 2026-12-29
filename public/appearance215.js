@@ -15,7 +15,7 @@
   function prefs(){
     let p;try{p=JSON.parse(read(KEY)||'null');}catch{}
     const wallpaper=papers.has(p?.wallpaper)?p.wallpaper:defaults.wallpaper;
-    return {font:clamp(p?.font,12,24,16),radius:clamp(p?.radius,2,30,18),wallpaper:wallpaper==='custom'&&!picture()?'default':wallpaper};
+    return {font:clamp(p?.font,12,24,16),radius:clamp(p?.radius,2,30,18),wallpaper:wallpaper==='custom'&&!picture()?'default':wallpaper,alwaysRead:p?.alwaysRead===true};
   }
   function theme(){const v=read(THEME);return themes.has(v)?v:'auto';}
   function refresh(){
@@ -36,7 +36,7 @@
   function applyTheme(value){if(!themes.has(value))return false;localStorage.setItem(THEME,value);refresh();return true;}
   function set(change){
     const next={...prefs(),...change};
-    next.font=clamp(next.font,12,24,16);next.radius=clamp(next.radius,2,30,18);
+    next.alwaysRead=next.alwaysRead===true;next.font=clamp(next.font,12,24,16);next.radius=clamp(next.radius,2,30,18);
     if(!papers.has(next.wallpaper)||next.wallpaper==='custom'&&!picture())next.wallpaper='default';
     localStorage.setItem(KEY,JSON.stringify(next));refresh();return next;
   }

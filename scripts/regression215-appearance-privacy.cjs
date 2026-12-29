@@ -24,11 +24,11 @@ run(async({newClient,errors})=>{
   await a.waitForFunction(()=>FPAppearance215.prefs().wallpaper==='custom');
   assert.equal(await a.evaluate(()=>performance.timeOrigin),nav);
   await a.reload();await a.waitForFunction(()=>window.FPAppearance215&&window.FPVoice&&!document.getElementById('bootHold152'));
-  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:23,radius:5,wallpaper:'custom'});
+  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:23,radius:5,wallpaper:'custom',alwaysRead:false});
   await settings(a);await open(a,main,'appearance');
   await a.setViewportSize({width:320,height:568});assert(await a.locator('.fp-appearance215').evaluate(e=>e.scrollWidth<=e.clientWidth));
   await a.locator('#fpDeleteWallpaper215').click();await a.locator('#fpResetShape215').click();
-  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:16,radius:18,wallpaper:'default'});
+  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:16,radius:18,wallpaper:'default',alwaysRead:false});
   await back(a,main);
   console.log('PASS 215 theme/meta/app background, system theme change, live sliders, 3 wallpapers, custom offline image, reload, reset, mobile width');
   const create=label=>a.evaluate(async label=>{
@@ -49,7 +49,7 @@ run(async({newClient,errors})=>{
   assert.equal(await row.locator('.message-text').evaluate(e=>getComputedStyle(e).fontSize),'24px');
   assert.equal(await row.locator('.bubble').evaluate(e=>getComputedStyle(e).borderTopLeftRadius),'26px');
   assert.match(await b.locator('.content.chat-content').evaluate(e=>getComputedStyle(e).backgroundImage),/repeating-linear-gradient/);
-  await b.evaluate(()=>FPAppearance215.set({font:16,radius:18,wallpaper:'default'}));
+  await b.evaluate(()=>FPAppearance215.set({font:16,radius:18,wallpaper:'default',alwaysRead:false}));
 
   const check=page=>page.evaluate(({r,id})=>FPForward214.eligible(r,[id]),{r:from.roomId,id});
   assert.equal(await check(b),true);
@@ -60,7 +60,7 @@ run(async({newClient,errors})=>{
   },{from:from.roomId,to:to.roomId,id,receiver});
   await settings(a);await open(a,main,'privacy');await open(a,privacy,'messages215');
   await a.locator('#fpBlockForward215').waitFor();await a.waitForFunction(()=>!document.querySelector('#fpBlockForward215').disabled);assert.equal(await a.locator('#fpBlockForward215').isChecked(),false);
-  await a.locator('label[for=fpBlockForward215]').click();await a.waitForFunction(()=>document.querySelector('[data-page=messages215] [role=status]').textContent==='Сохранено');
+  await a.locator('label[for=fpBlockForward215]').click();await a.waitForFunction(()=>document.querySelector('#fpForwardStatus215').textContent==='Сохранено');
   assert.equal(await check(b),false);assert.equal(await check(a),true);
   const tamper=await b.evaluate(async deviceId=>(await fetch('/api/profile/messages215',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,blockForwarding:false})})).status,from.deviceId);
   assert.equal(tamper,403);assert.equal(await check(b),false);
@@ -72,7 +72,7 @@ run(async({newClient,errors})=>{
   await row.locator('.bubble').click({button:'right'});await b.waitForTimeout(400);assert.equal(await b.getByRole('button',{name:'Переслать',exact:true}).count(),0);await b.evaluate(()=>FPBack192.back());
   const time=await a.evaluate(()=>performance.timeOrigin);await a.evaluate(()=>history.back());await a.locator(privacy).waitFor();assert.equal(await a.evaluate(()=>performance.timeOrigin),time);
   await open(a,privacy,'messages215');await a.waitForFunction(()=>!document.querySelector('#fpBlockForward215').disabled);assert.equal(await a.locator('#fpBlockForward215').isChecked(),true);
-  await a.locator('label[for=fpBlockForward215]').click();await a.waitForFunction(()=>document.querySelector('[data-page=messages215] [role=status]').textContent==='Сохранено');assert.equal(await check(b),true);
+  await a.locator('label[for=fpBlockForward215]').click();await a.waitForFunction(()=>document.querySelector('#fpForwardStatus215').textContent==='Сохранено');assert.equal(await check(b),true);
   const accepted=await send(prepared);assert.equal(accepted.data.ok,true);
   await chat(b,to);await b.locator('#messages .msg').filter({hasText:'Protected215'}).waitFor();
   await b.locator('#msgInput').fill('Normal215');await b.locator('#sendBtn').click();await b.locator('#messages .msg').filter({hasText:'Normal215'}).waitFor();

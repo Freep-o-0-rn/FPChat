@@ -137,7 +137,7 @@ function installMessageActionsServer({
       event_actor_name: row.event_actor_name || null,
       created_at: toIsoUtc(row.created_at),
       delivered_at: toIsoUtc(row.delivered_at),
-      read_at: toIsoUtc(row.read_at),
+      read_at: null,
       edited_at: toIsoUtc(row.edited_at),
       deleted_for_all: Boolean(row.deleted_for_all),
       deleted_at: toIsoUtc(row.deleted_at),

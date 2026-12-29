@@ -73,6 +73,21 @@ run(async({newClient,errors,temp})=>{
  await page.locator('.fp-media191-footer button').first().click();await page.waitForFunction(()=>document.querySelector('.fp-media191-footer span')?.textContent==='Страница 1');
  await page.getByRole('tab',{name:'Фото',exact:true}).click();await page.locator('.fp-media191-tile').first().waitFor();
  await page.locator('.fp-media191-tile').first().click();await page.waitForFunction(()=>document.querySelector('[data-slot="current"] img')?.naturalWidth>0&&mediaViewerState.messageMedia.length>1);
+ // Build 216 extends the same viewer: a compact rail, bounded thumb fetch,
+ // and tap-to-hide panels without replacing the original/overlay.
+ const strip=page.locator('.fp-gallery216-thumbs');await strip.waitFor();
+ await page.waitForFunction(()=>!!document.querySelector('.fp-gallery216-thumb.has-thumb216 img')?.naturalWidth);
+ assert.equal(await strip.locator('.fp-gallery216-thumb[aria-current=true]').count(),1);
+ assert.equal(await strip.locator('.fp-gallery216-thumb').first().evaluate(e=>e.getBoundingClientRect().width),36);
+ const visibleThumbs=await page.evaluate(()=>[...document.querySelectorAll('.fp-gallery216-thumb.has-thumb216')].length);
+ assert(visibleThumbs<60,'only visible thumbnails should retain a decoded image');
+ await page.locator('[data-slot=current] img').click();assert(await page.locator('.fp-gallery134').evaluate(e=>e.classList.contains('fp-gallery191-hide')));
+ await page.locator('[data-slot=current] img').click();assert.equal(await page.locator('.fp-gallery134').evaluate(e=>e.classList.contains('fp-gallery191-hide')),false);
+ // Select an earlier item directly, then restore the last item for the original navigation test.
+ const oldIndex=await page.evaluate(()=>mediaViewerState.index);
+ const jumpIndex=Math.max(0,oldIndex-3);
+ if(jumpIndex!==oldIndex){await strip.locator('.fp-gallery216-thumb').nth(jumpIndex).click();await page.waitForFunction(i=>mediaViewerState.index===i&&document.querySelector('[data-slot=current] img')?.naturalWidth>0,jumpIndex);await strip.locator('.fp-gallery216-thumb').nth(oldIndex).click();await page.waitForFunction(i=>mediaViewerState.index===i&&document.querySelector('[data-slot=current] img')?.naturalWidth>0,oldIndex);}
+ console.log('PASS 216 compact lazy filmstrip, direct selection, single-tap Glass controls');
  const initial=await page.evaluate(()=>{window.auditOverlay191=document.querySelector('.fp-gallery134');return mediaViewerState.messageMedia[mediaViewerState.index].public_id;});
  await page.locator('.media-viewer-nav.prev').click();await page.waitForFunction(id=>mediaViewerState.messageMedia[mediaViewerState.index].public_id!==id,initial);
  assert(await page.evaluate(()=>window.auditOverlay191===document.querySelector('.fp-gallery134')),'viewer overlay was recreated on navigation');

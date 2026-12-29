@@ -266,6 +266,7 @@
     const ranked=roots.map((root,index)=>({root,index,z:Number(getComputedStyle(root).zIndex)||0})).sort((x,y)=>x.z-y.z||x.index-y.index);
     const root=ranked.at(-1)?.root;
     if(root){
+      if(root.matches('.fp-read216-overlay'))return route192('read216','modal',root,()=>window.FPRead216?.back(),root.querySelector('.fp-read216-sheet')||root);
       if(root.matches('.fp-forward214-overlay'))return route192('forward214','modal',root,()=>window.FPForward214?.back(),root.querySelector('.fp-fwd214-panel')||root);
       if(root.matches('.fp-profile144-overlay'))return route192('profile','modal',root,()=>window.FPUsernameSearch143?.closeProfile(),root.querySelector('.fp-profile144-sheet')||root);
       if(root.matches('.fp-reaction-details188-overlay'))return route192('reaction-details','modal',root,()=>window.FPReactionDetails188?.close('back'),root.querySelector('.fp-reaction-details188-sheet')||root);
@@ -283,7 +284,7 @@
     if(context){
       const panel=context.querySelector('.fp-reaction-picker188:not([hidden])');
       if(visible192(panel))return route192('reaction-picker','context',panel,()=>window.FPReactionPicker188?.closePanel(panel),panel,context);
-      return route192('message-context','context',context,()=>click192(context,'.message-context-backdrop'));
+      return route192('message-context','context',context,()=>window.FPMessageContext216?.back()||click192(context,'.message-context-backdrop'));
     }
     const selection=lastVisible192('.chat-view.fp-selection-mode');
     if(selection&&document.body.classList.contains('fp-message-selection-open'))return route192('selection','selection',selection,()=>click192(selection,'.message-selection-close'),selection.querySelector('.message-selection-topbar'),selection);

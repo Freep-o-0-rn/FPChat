@@ -2,6 +2,7 @@
    Isolated from message transport, unread/read logic, lazy history and scroll coordinator. */
 (() => {
   const LONG_PRESS_MS = 450;
+  const ACTION_SETTLE_MS216 = 400;
   const MOVE_CANCEL_PX = 12;
   const VIEWER_RETURN_SWIPE_PX = 72;
   const MOBILE_QUERY = '(max-width: 900px)';
@@ -234,6 +235,7 @@
     const current = contextState;
     if (!current) return;
     contextState = null;
+    clearTimeout(current.settleTimer216);
     current.root?.remove();
     document.body.classList.remove('message-context-open');
     if (restoreScroll) restoreBackgroundScroll(current.background);
@@ -584,8 +586,8 @@
     const numericId = Number(contextState.messageId);
     if (!Number.isSafeInteger(numericId) || numericId <= 0) return;
     const replyTo = getMessageReplyMeta(numericId);
-    setSelectedReply(state.roomId, replyTo);
     closeContext();
+    setSelectedReply(state.roomId, replyTo);
   }
 
   async function copySelectedContent() {
@@ -628,11 +630,23 @@
     return menu;
   }
 
+  function guardActions216(context,delay=ACTION_SETTLE_MS216) {
+    clearTimeout(context.settleTimer216);
+    context.readyAt216=performance.now()+delay;
+    context.root.dataset.fpContextGuard216='1';
+    context.cluster.inert=true;
+    context.settleTimer216=setTimeout(()=>{
+      if(contextState!==context)return;
+      context.cluster.inert=false;delete context.root.dataset.fpContextGuard216;
+    },delay);
+  }
+
   function openContext(messageEl, sourceTarget, point = null) {
     if (!messageEl?.isConnected) return;
     closeContext();
     try { hideMessageReplyMenu?.(); } catch {}
     try { hideMenu?.(); } catch {}
+    const focused=document.activeElement;if(focused?.closest?.('.composer')&&focused.matches('input,textarea,[contenteditable=true]'))focused.blur();
 
     const messageId = getMessageId(messageEl);
     if (!messageId) return;
@@ -700,7 +714,16 @@
     document.body.appendChild(root);
     document.body.classList.add('message-context-open');
     contextState = nextState;
-
+    nextState.viewportWidth216=window.innerWidth;
+    guardActions216(nextState);
+    // Do not let the touch that opened the context activate a command. New
+    // actions inserted by other existing managers inherit this same guard.
+    root.addEventListener('click',event=>{
+      if(performance.now()<nextState.readyAt216){event.preventDefault();event.stopImmediatePropagation();}
+    },true);
+    root.addEventListener('pointerdown',event=>{
+      if(performance.now()<nextState.readyAt216){event.preventDefault();event.stopImmediatePropagation();}
+    },true);
     scroll.addEventListener('click', (event) => {
       if (event.target === scroll || event.target === stage || event.target === cluster) closeContext();
     });
@@ -731,7 +754,7 @@
   }
 
   document.addEventListener('contextmenu', (event) => {
-    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194')) return;
+    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line')) return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;
     event.preventDefault();
@@ -741,7 +764,7 @@
 
   document.addEventListener('touchstart', (event) => {
     if (contextState || event.touches?.length !== 1) return;
-    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194')) return;
+    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line')) return;
     if(window.FPGesture135&&FPGesture135.currentLayer(event,event.target)!=='chat')return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;
@@ -791,22 +814,35 @@
     }
   }, { capture: true, passive: false });
 
-  document.addEventListener('touchend', () => {
+  document.addEventListener('touchend', event => {
+    if(touchSession?.triggered&&contextState){
+      suppressUnderlyingClickUntil=Date.now()+400;
+      // A user can hold longer than the initial 400 ms. Still consume the
+      // opening touch's release, then allow the next deliberate gesture.
+      guardActions216(contextState,Math.max(120,contextState.readyAt216-performance.now()));
+      if(event.cancelable)event.preventDefault();
+    }
     cancelContextTouch178();
-  }, { capture: true, passive: true });
+  }, { capture: true, passive: false });
 
   document.addEventListener('touchcancel', () => {
     cancelContextTouch178({ closeTriggered: true });
   }, { capture: true, passive: true });
 
   document.addEventListener('click', (event) => {
+    if (event.target?.closest?.('.message-context-root')) {
+      if(contextState&&performance.now()<contextState.readyAt216){event.preventDefault();event.stopImmediatePropagation();}
+      return;
+    }
     if (Date.now() >= suppressUnderlyingClickUntil) return;
-    if (event.target.closest('.message-context-root')) return;
     if (!getMessageElement(event.target)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
 
+  document.addEventListener('focusin',event=>{
+    if(contextState&&event.target?.closest?.('.composer')&&event.target.matches('input,textarea,[contenteditable=true]'))event.target.blur();
+  },true);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && contextState) {
       event.preventDefault();
@@ -815,8 +851,11 @@
   });
 
   window.addEventListener('resize', () => {
-    if (contextState) closeContext();
+    if (contextState&&window.innerWidth!==contextState.viewportWidth216) closeContext();
   });
+
+  // Back/Escape must remain responsive during the action-only guard.
+  window.FPMessageContext216=Object.freeze({back:()=>{if(!contextState)return false;closeContext();return true;}});
 
   window.FPDOM173?.on?.('chat', 'unmounted', () => {
     closeContextBoundary178();

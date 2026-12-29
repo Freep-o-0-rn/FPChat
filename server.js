@@ -286,7 +286,7 @@ function serializeMessages(messages) {
     ...m,
     created_at: toIsoUtc(m.created_at),
     delivered_at: toIsoUtc(m.delivered_at),
-    read_at: toIsoUtc(m.read_at)
+    read_at: null
   }));
 }
 function getMessageHistoryPage(roomId, beforeCursor = null, limit = HISTORY_PAGE_SIZE, viewerParticipantId = null, includeReactions = true) {
@@ -356,7 +356,7 @@ function messageToDto(row) {
     event_actor_name: row.event_actor_name || null,
     created_at: toIsoUtc(row.created_at),
     delivered_at: toIsoUtc(row.delivered_at),
-    read_at: toIsoUtc(row.read_at),
+    read_at: null,
     sender_name: row.sender_name,
     sender_device_id: row.sender_device_id,
     type: row.type || 'text',
@@ -1238,7 +1238,7 @@ function sendTextMessageAck(ws, room, message) {
     messageId: message.id,
     status: message.status,
     deliveredAt: message.delivered_at,
-    readAt: message.read_at,
+    readAt: null,
     message
   });
 }
@@ -1514,20 +1514,13 @@ wss.on('connection', (ws, req) => {
       const reader = q.findParticipant.get(room.id, ws.deviceId);
       if (!reader) return;
       const ids = [...new Set(payload.messageIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
-      for (const id of ids) {
-        const target = q.findMessageForRead.get(id, room.id);
-        if (!target || target.sender_id === reader.id) continue;
-        const info = q.markReadBulk.run(room.id, id, reader.id);
-        if (!info.changes) continue;
-        const readAt = new Date().toISOString();
-        sendToRoomParticipants(room.public_id, {
-          type: 'message:status',
-          roomId: room.public_id,
-          messageId: id,
-          clientMessageId: target.client_message_id || null,
-          status: 'read',
-          readAt
+      for (const {id,status} of readReceipts216.capture(room,reader,ids)) {
+        const target=q.findMessageForRead.get(id,room.id);
+        if(status)sendToRoomParticipants(room.public_id,{
+          type:'message:status',roomId:room.public_id,messageId:id,
+          clientMessageId:target?.client_message_id||null,status:'read'
         });
+        else sendToRoomParticipants(room.public_id,{type:'read:changed216',roomId:room.public_id,messageId:id});
       }
       sendUnreadStateToDevice(room.public_id, ws.deviceId);
     }
@@ -1555,6 +1548,7 @@ installMessageActionsServer({
 });
 fpMessageReactions188.installRoutes(app);
 forwardPrivacy215.install({app,db,q,accounts:accounts200});
+const readReceipts216=require("./src/read-receipts216").install({app,db,q,accounts:accounts200,notify:sendToRoomParticipants});
 // Forwarding reads one exact visible source message and never grants room access.
 app.get('/api/rooms/:publicId/forward214/:id',(req,res)=>{
   res.set('Cache-Control','no-store');

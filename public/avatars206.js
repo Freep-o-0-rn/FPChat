@@ -285,7 +285,16 @@
     const ids=new Set([...roomBindings.values()].filter(b=>!b.privateRoom).map(b=>b.id));
     for(const id of [...roomInflight.keys(),...pendingRooms])if(!roomInfo(id)?.mode206?.startsWith('private'))ids.add(id);
     for(const [key,entry] of roomCache)if(!entry.privateRoom){roomCache.delete(key);if(entry.roomId)ids.add(entry.roomId);}
-    for(const id of ids)invalidateRoom(id,{hard:true});
+    for(const id of ids)if(!isPrivateRoom(id))invalidateRoom(id,{hard:true});
+    // A private room's encrypted cover is separate from its peer's identity.
+    // Generic access/contacts changes must also discard stale participant photos.
+    const privateIds=new Set([...roomInflight.keys(),...pendingRooms].filter(isPrivateRoom));
+    for(const b of roomBindings.values())if(b.participantId!=null&&isPrivateRoom(b.id))privateIds.add(b.id);
+    for(const entry of roomCache.values())if(entry.privateRoom){entry.peerPhoto='';entry.ts=0;privateIds.add(entry.roomId);}
+    for(const id of privateIds){
+      roomVersions.set(id,(roomVersions.get(id)||0)+1);roomRetry.delete(id);
+      for(const [node,b] of roomBindings)if(b.id===id&&b.participantId!=null){drawRoom(node,b,cachedRoom(id));if(b.visible)queueRoom(id);}
+    }
   }
 
   function watch(fn,username='') {
@@ -319,10 +328,14 @@
       paint(node,b.name,entry?.privateRoom?'':entry?.photo||'',b.id);return;
     }
     if(b.participantId!==null&&b.participantId!==undefined){
-      const self=b.self&&typeof state!=='undefined'&&state.roomId===b.id&&Number(state.me?.id)===Number(b.participantId)&&roomValid(b.id);
+      const self=typeof state!=='undefined'&&state.roomId===b.id&&Number(state.me?.id)===Number(b.participantId)&&roomValid(b.id);
       const photo=self?localStorage.getItem('fpchat:avatar200')||'':Number(entry?.peerParticipantId)===Number(b.participantId)?(entry.privateRoom?entry.peerPhoto:entry.photo):'';
 
-      paint(node,b.name,photo,b.id+':'+b.participantId);return;
+      const ownName=self?(state.me?.displayName||state.nick):null;
+      const peerName=Number(entry?.peerParticipantId)===Number(b.participantId)?(entry.peerDisplayName||entry.displayName):null;
+      const presence=typeof state!=='undefined'&&state.roomId===b.id?Object.values(state.presence||{}).find(p=>Number(p.participantId)===Number(b.participantId))?.displayName:null;
+      const name=b.name&&b.name!=='FP'?b.name:ownName||peerName||presence||b.name||'FP';
+      paint(node,name,photo,b.id+':'+b.participantId);return;
     }
     const privateRoom=b.privateRoom||entry?.privateRoom;
     const photo=entry?.photo||'',name=b.name||entry?.displayName||'FP';
@@ -411,7 +424,7 @@
           if(face?.privateRoom&&face.ciphertext)try{photo=await decryptRoomText(item.roomId,face);}catch{photo='';}
           if(epoch!==myEpoch||(roomVersions.get(item.roomId)||0)!==item.version||roomKey(item.roomId)!==item.key){finish();continue;}
           finish();
-          const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',peerParticipantId:face?.peerParticipantId,peerUsername:face?.peerUsername||'',peerPhoto:isPhoto(face?.peerPhoto)&&roomValid(item.roomId)?face.peerPhoto:'',displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,missing:!face,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
+          const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',peerParticipantId:face?.peerParticipantId,peerUsername:face?.peerUsername||'',peerDisplayName:face?.peerDisplayName||'',peerPhoto:isPhoto(face?.peerPhoto)&&roomValid(item.roomId)?face.peerPhoto:'',displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,missing:!face,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
           const previous=roomCache.get(item.key);
           if(previous&&(previous.photo!==entry.photo||previous.revision!==entry.revision))discardOriginal(s=>s.roomId===item.roomId);
           roomRetry.delete(item.roomId);roomCache.set(item.key,entry);
@@ -487,7 +500,7 @@
   });
   window.addEventListener('online', resync);
   window.addEventListener('fpchat:block-list-changed',revokeAccess);
-  window.addEventListener('fpchat:account-change',()=>{for(const [node,b] of roomBindings)if(b.self&&live(node,roomBindings,b))drawRoom(node,b,cachedRoom(b.id));});
-  window.addEventListener('storage',e=>{if(e.key==='fpchat:account200'||e.key==='fpchat:device-id'||e.key===null)clear();});
+  window.addEventListener('fpchat:account-change',()=>{for(const [node,b] of roomBindings)if(b.participantId!=null&&live(node,roomBindings,b))drawRoom(node,b,cachedRoom(b.id));});
+  window.addEventListener('storage',e=>{if(e.key==='fpchat:avatar200'){for(const [node,b] of roomBindings)if(b.participantId!=null&&live(node,roomBindings,b))drawRoom(node,b,cachedRoom(b.id));}if(e.key==='fpchat:account200'||e.key==='fpchat:device-id'||e.key===null)clear();});
   setInterval(()=>{if(!document.hidden)refreshVisible();},15000);
 })();

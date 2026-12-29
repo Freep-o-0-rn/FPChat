@@ -878,7 +878,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   // forwarding policy. Modern guests use the existing HttpOnly guest cookie;
   // old guests use a single-use, operation-bound proof of the enrollment room.
   const privacyChallenges215=new Map();
-  function privacy215(req,id,wanted,provided){
+  function privacy215(req,id,wanted,provided,scope215='forward-privacy215'){
     const account=principal.get(id),session=current(req);
     const authenticated=account?session?.account===account.id:!session&&owns(req,id);
     if(wanted===undefined){
@@ -888,16 +888,16 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       if(!anchor?.proof||!anchor.room||!anchor.salt)return {canChange215:false};
       for(const [nonce,entry] of privacyChallenges215)if(entry.until<=now())privacyChallenges215.delete(nonce);
       if(privacyChallenges215.size>=2048)return {canChange215:false};
-      const nonce=token();privacyChallenges215.set(nonce,{id,until:now()+300000});
+      const nonce=token();privacyChallenges215.set(nonce,{id,scope215,until:now()+300000});
       return {canChange215:true,challenge215:{nonce,room:anchor.room,salt:anchor.salt}};
     }
     if(!sameSite(req))return false;
     if(authenticated)return true;
     if(account||session||typeof provided?.nonce!=='string'||typeof provided?.mac!=='string'||!(/^[a-f0-9]{64}$/.test(provided.mac)))return false;
     const challenge=privacyChallenges215.get(provided.nonce),anchor=legacy.get(id);
-    if(challenge?.id!==id||challenge.until<=now()||!anchor?.room||!anchor.proof)return false;
+    if(challenge?.id!==id||challenge.scope215!==scope215||challenge.until<=now()||!anchor?.room||!anchor.proof)return false;
     privacyChallenges215.delete(provided.nonce);
-    const expected=crypto.createHmac('sha256',anchor.proof).update(JSON.stringify(['FPChat/forward-privacy215',id,provided.nonce,wanted])).digest();
+    const expected=crypto.createHmac('sha256',anchor.proof).update(JSON.stringify(['FPChat/'+scope215,id,provided.nonce,wanted])).digest();
     return crypto.timingSafeEqual(expected,Buffer.from(provided.mac,'hex'));
   }
 

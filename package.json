@@ -190,7 +190,8 @@
     "test:212": "node scripts/regression212-background-media.cjs",
     "test:213": "node scripts/regression213-avatars-server.cjs && node scripts/regression213-avatars-browser.cjs",
     "test:214": "node scripts/regression214-forwarding.cjs",
-    "test:215": "node scripts/regression215-appearance-privacy.cjs && node scripts/regression213-avatars-browser.cjs"
+    "test:215": "node scripts/regression215-appearance-privacy.cjs && node scripts/regression213-avatars-browser.cjs",
+    "test:216": "node scripts/regression216-read-context.cjs && node scripts/regression191-media-browser.cjs"
   },
   "license": "MIT",
   "dependencies": {
