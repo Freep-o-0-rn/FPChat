@@ -2,6 +2,7 @@
 const wizard=require('./account-registration-steps.cjs');
 const {run}=require('./browser-harness174.cjs');
 const assert=require('node:assert/strict');
+const sec210=require('./security210-steps.cjs');
 const Database=require('better-sqlite3');
 const path=require('node:path');
 const engine=process.env.FPCHAT_ACCOUNT_ENGINE||'chromium';
@@ -161,9 +162,7 @@ run(async({newClient,origin,errors,temp})=>{
   assert.equal(await sender.getByRole('button',{name:'Создать аккаунт'}).count(),0);
   await b(sender,'Изменить аватар');await sender.locator('#avatar').waitFor();
   await b(sender,'Назад');await sender.locator(profile).waitFor();
-  await b(sender,'Безопасность');await sender.locator('#password').waitFor();
-  await b(sender,'Настроить PIN-код');await sender.fill('#password',pw);await sender.fill('#nextPin204','5742');await sender.fill('#repeatPin204','5742');
-  await b(sender,'Сохранить');await sender.getByText('Настроен',{exact:true}).waitFor();
+  await b(sender,'Безопасность');await sec210.setup(sender,pw,'5742');
   await sender.locator('.fp-settings131-back').click();await sender.locator(profile).waitFor();
   await b(sender,'Управление аккаунтом');
   await sender.getByText('ID аккаунта',{exact:true}).waitFor();
@@ -226,12 +225,12 @@ run(async({newClient,origin,errors,temp})=>{
       hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
     require('node:child_process').execFileSync(process.execPath,['scripts/account-role200.cjs','private_test200','owner'],{
       env:{...process.env,DATABASE_PATH:path.join(temp,'test.sqlite'),FPCHAT_AUDIT_KEY_FILE:path.join(temp,'audit.key')}});
-    await account(reset,origin);await b(reset,'Безопасность');await reset.fill('#password',newPw);
-    await b(reset,'Добавить ключ доступа');
+    await account(reset,origin);await b(reset,'Безопасность');await reset.getByRole('button',{name:/^Данные биометрии/}).click();
+    await b(reset,'Добавить ключ доступа');await reset.fill('#password',newPw);await b(reset,'Подключить');
     await reset.waitForFunction(()=>document.getElementById('status').textContent.length>0);
     assert.equal(await reset.innerText('#status'),'Ключ добавлен');
     assert.equal(await check(reset,'roles/read',{login:'private_test200'}),'STEP_UP');
-    await b(reset,'Назад');await b(reset,'Открыть управление');await reset.fill('#password',newPw);
+    await b(reset,'Назад');await b(reset,'Назад');await b(reset,'Открыть управление');await reset.fill('#password',newPw);
     await b(reset,'Подтвердить ключом доступа');await reset.getByRole('button',{name:'Роли аккаунтов'}).waitFor();
     assert.equal(await check(reset,'roles/read',{login:'private_test200'}),'SELF_ROLE');
     assert.equal((await check(reset,'me')).staffUnlocked,true);

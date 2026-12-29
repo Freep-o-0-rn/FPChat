@@ -34,6 +34,7 @@
     ACCOUNT_BLOCKED:'Доступ к аккаунту приостановлен.',LAST_ADMIN:'Нельзя снять роль последнего администратора.',
     AUDIT_INTEGRITY:'Проверка журнала не пройдена. Результат недоступен.',NO_SESSION:'Этот сеанс уже завершён.',
     ALREADY_SIGNED_IN:'Устройство уже авторизовано. Вернитесь в настройки аккаунта.',
+    PASSWORD_STEP:'Время подтверждения истекло. Начните смену пароля заново.',KEY_NAME:'Введите название от 1 до 48 символов.',
     PASSWORD_LENGTH:'Пароль должен содержать от 6 до 256 символов.',PASSWORD_MATCH:'Пароли не совпадают.',
     USERNAME_INVALID:'Используйте от 1 до 32 латинских букв, цифр или знак подчёркивания. Некоторые имена зарезервированы.',
     LOGIN_PROOF:'Это логин текущего гостя. На этом устройстве не удалось подтвердить право на него. Попробуйте исходный браузер или выберите другой логин.',
@@ -78,7 +79,7 @@
     screenVersion209++;stop();stop=()=>{};submit=null;
     $('title').textContent=title;$('summary').textContent=summary;$('summary').removeAttribute('aria-live');
     backLink.onclick=null;backLink.querySelector('span').textContent=backLabel;backLink.setAttribute('aria-label',backAria);
-    form.replaceChildren();form.classList.remove('registration206','welcome205');delete form.dataset.registrationStep;foot.replaceChildren();notice('');
+    form.replaceChildren();form.classList.remove('registration206','welcome205','security210');delete form.dataset.registrationStep;foot.replaceChildren();notice('');
     const img=$('hero').querySelector('img');
     img.src=A.read(A.MARK)&&A.read(A.AVATAR)||'/icons/icon-192x192.png';
     if(embedded)embedded.onScreen(title);else window.scrollTo(0,0);
@@ -97,11 +98,6 @@
   }
   const loginField=()=>field('Логин','login','text','username');
   const passwordField=()=>field('Пароль','password','password','current-password');
-  function pinField(title,id='pin204'){
-    const input=field(title,id,'password','off');input.inputMode='numeric';input.maxLength=4;
-    input.pattern='[0-9]{4}';input.required=true;input.addEventListener('input',()=>{input.value=input.value.replace(/[^0-9]/g,'').slice(0,4);});
-    return input;
-  }
   function pinPad(title,summary,action,back,biometric,{autoBiometric=false,pinLocked=false}={}){
     screen(title,summary);
     form.classList.add('pin208-screen');
@@ -161,7 +157,7 @@
       }
     }
     if(biometric){
-      retry=button(bioRetry208,verifyBiometric,'primary');
+      retry=button(autoBiometric?bioRetry208:'Подтвердить через '+bioLabel208,verifyBiometric,'primary');
       retry.id='bioRetry208';retry.hidden=autoBiometric;
     }
     const onKey=e=>{
@@ -859,77 +855,216 @@
     });
   }
   const securityBack=()=>embedded?embedded.onBack():fromSettings?location.replace('/?settings=main'):fromProfile?returnToProfile():home();
-  async function configure204(sec,values,{reset=false}={}){
+  const delays210=[[0,'Безлимит'],[30,'30 секунд'],[60,'1 минута'],[300,'5 минут'],[900,'15 минут']];
+  const delayLabel210=value=>delays210.find(([v])=>v===value)?.[1]||'Безлимит';
+  const keyCount210=n=>n+' '+(n%100>=11&&n%100<=14?'ключей':n%10===1?'ключ':n%10>=2&&n%10<=4?'ключа':'ключей');
+  async function securityInfo210(){
+    // A fresh server snapshot is required after a write (sync() may share
+    // an already running vault request).
+    const info=await A.api('me');
+    if(info.account!==A.read(A.MARK))fail('SESSION_REQUIRED');
+    A.securitySettings204(info.security204);
+    return info;
+  }
+  function securityScreen210(title,summary=''){
+    screen(title,summary);form.classList.add('security210');
+  }
+  function group210(title){
+    if(title)form.append(el('h2',title,'security210-heading'));
+    const group=el('div','','security210-group');form.append(group);return group;
+  }
+  function glyph210(kind){
+    const paths={
+      lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
+      face:'<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M8 10h.01M16 10h.01M12 10v3m-4 2c2 3 6 3 8 0"/>',
+      key:'<circle cx="8" cy="8" r="4"/><path d="m11 11 9 9m-3-3 3-3m-6 0 3-3"/>',
+      next:'<path d="m9 5 7 7-7 7"/>',check:'<path d="m5 12 4 4 10-10"/>',
+      more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+      close:'<path d="m6 6 12 12M18 6 6 18"/>',plus:'<path d="M12 5v14M5 12h14"/>',
+      edit:'<path d="m14 5 5 5M4 20l1-5L16 4a2 2 0 0 1 4 4L9 19z"/>',
+      trash:'<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>'
+    };
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    // Only fixed, locally defined icon paths; no user text is interpolated.
+    svg.innerHTML=paths[kind]||paths.key;
+    return svg;
+  }
+  function menuRow210(group,title,action,{icon='',value='',switchValue,disabled=false,selected}={}){
+    const b=button('',action,'security210-row',group);
+    if(icon){const badge=el('span','','security210-icon '+icon);badge.append(glyph210(icon));b.append(badge);}
+    b.append(el('span',title,'security210-label'));
+    if(value)b.append(el('span',value,'security210-value'));
+    if(switchValue!==undefined){
+      b.setAttribute('role','switch');b.setAttribute('aria-checked',String(switchValue));b.setAttribute('aria-label',title);
+      b.append(el('span','','security210-switch'));
+    }else if(selected!==undefined){
+      b.setAttribute('role','radio');b.setAttribute('aria-checked',String(selected));b.setAttribute('aria-label',title);
+      if(selected){const check=el('span','','security210-check');check.append(glyph210('check'));b.append(check);}
+    }else{const next=el('span','','security210-next');next.append(glyph210('next'));b.append(next);}
+    b.disabled=disabled;return b;
+  }
+  function proof210(sec,title,summary,action,back){
+    const biometric=sec.biometric&&window.PublicKeyCredential?async()=>{
+      const grant=await passkey('security204',{});await action({approval:grant.approval});
+    }:null;
+    if(sec.hasPin){
+      pinPad(title,summary,action,back,biometric,{pinLocked:sec.pinLocked});return;
+    }
+    securityScreen210(title,'Введите пароль аккаунта.');
+    const pass=passwordField();pass.required=true;
+    primary('Продолжить',()=>action({password:pass.value}));
+    backTo(back);
+  }
+  function configure204(sec,values,{reset=false,returnTo=security,cancelTo=returnTo,unlock=false}={}){
     const initial=!sec.hasPin||reset;
-    screen(reset?'Восстановление PIN-кода':values.nextPin===true?'PIN-код':'Подтвердите изменение',
-      initial?'Подтвердите аккаунт паролем в настройках безопасности. Это делается отдельно от QR-входа.':'Для изменения защиты подтвердите действие.');
-    const pass=initial?passwordField():null;
-    const pin=!initial?pinField('Текущий PIN-код','currentPin204'):null;
-    const next=values.nextPin===true?pinField('Новый PIN-код','nextPin204'):null;
-    const repeat=next?pinField('Повторите PIN-код','repeatPin204'):null;
-    async function save(proof){
-      if(next&&(next.value.length!==4||next.value!==repeat.value))fail('PIN_WEAK');
+    const title=reset?'Восстановление PIN-кода':values.nextPin===true?(initial?'Настроить PIN-код':'Сменить PIN-код'):'Подтвердите изменение';
+    async function save(proof,nextPin){
       const payload={...values,...proof,reset};
-      if(next)payload.nextPin=next.value;
+      if(nextPin!==undefined)payload.nextPin=nextPin;
       const result=await A.api('security204/config',payload);
       A.securitySettings204(result.security204);A.markUnlocked204();
-      if(mode==='unlock'){location.replace(A.lockReturn209());return;}
-      await security();notice('Настройки сохранены',true);
+      if(unlock||mode==='unlock'){location.replace(A.lockReturn209());return;}
+      await returnTo();notice('Настройки сохранены',true);
     }
-    primary('Сохранить',()=>save(initial?{password:pass.value}:{pin:pin.value}));
-    if(!initial&&sec.biometric&&window.PublicKeyCredential)button(faceID208?'Подтвердить через Face ID':'Подтвердить биометрией',async()=>{
-      const grant=await passkey('security204',{});await save({approval:grant.approval});
-    });
+    function chooseNew(proof,back){
+      const choose=()=>pinPad('Новый PIN-код','Придумайте PIN-код из четырёх цифр.',async({pin})=>{
+        if(/^(\d)\1{3}$/.test(pin)||['1234','4321','0123','3210','1122','1212','2580','0000'].includes(pin))fail('PIN_WEAK');
+        pinPad('Повторите PIN-код','Введите те же четыре цифры.',async({pin:repeat})=>{
+          if(repeat!==pin){choose();notice('PIN-коды не совпадают. Попробуйте ещё раз.');return;}
+          if(proof){
+            try{await save(proof,pin);}catch(e){if(['CREDENTIALS','STEP_UP','RETRY'].includes(e.message)){back();error(e);return;}throw e;}
+          }else proof210(sec,title,'Подтвердите изменение текущим PIN-кодом.',p=>save(p,pin),choose);
+        },choose,null);
+      },back,null);
+      choose();
+    }
+    if(values.nextPin===true){
+      if(initial){
+        const ask=()=>{
+          securityScreen210(title,'Подтвердите аккаунт текущим паролем.');
+          const pass=passwordField();pass.required=true;
+          primary('Продолжить',async()=>{const {setupProof}=await A.api('security204/prepare-pin',{password:pass.value,reset});pass.value='';chooseNew({setupProof},ask);});
+          backTo(cancelTo);
+        };ask();
+      }else chooseNew(null,cancelTo);
+    }else proof210(sec,title,'Подтвердите действие текущим PIN-кодом.',p=>save(p),cancelTo);
+  }
+  async function enrollBiometric204(sec,{enable=false,returnTo=security}={}){
+    securityScreen210(enable?bioLabel208:'Добавить ключ доступа','Подтвердите аккаунт паролем. Системный способ проверки выбирает устройство.');
+    const pass=passwordField();pass.required=true;
+    primary('Подключить',async()=>{
+      const password=pass.value;
+      await passkey('register',{password});
+      if(!enable){await returnTo();notice('Ключ добавлен',true);return;}
+      const activate=async proof=>{
+        const result=await A.api('security204/config',{biometric:true,...proof});
+        A.securitySettings204(result.security204);A.markUnlocked204();
+        await returnTo();notice(faceID208?'Face ID подключён':'Биометрия подключена',true);
+      };
+      if(sec.hasPin)proof210(sec,'Подтвердите изменение','Ключ добавлен. Подтвердите включение текущим PIN-кодом.',activate,returnTo);
+      else await activate({password});
+    });backTo(returnTo);
+  }
+  async function autoLock210(){
+    const {security204:sec}=await securityInfo210();
+    securityScreen210('Автоблокировка','Блокировать приложение после указанного времени бездействия.');
+    const group=group210('Время бездействия');group.setAttribute('role','radiogroup');group.setAttribute('aria-label','Автоблокировка');
+    for(const [value,label] of delays210)menuRow210(group,label,()=>value===sec.timeout?security():configure204(sec,{timeout:value,...(value>0?{appLock:true}:{})},{cancelTo:autoLock210}),{selected:value===sec.timeout});
     backTo(security);
   }
-  async function enrollBiometric204(sec){
-    screen(bioLabel208,'Подключите системный ключ доступа. Способ проверки выбирает операционная система.');
-    const pass=passwordField(),pin=sec.hasPin?pinField('PIN-код','currentPin204'):null;
-    primary('Подключить',async()=>{
-      await passkey('register',{password:pass.value});
-      const result=await A.api('security204/config',{biometric:true,...(pin?{pin:pin.value}:{password:pass.value})});
-      A.securitySettings204(result.security204);await security();notice(faceID208?'Face ID подключён':'Биометрия подключена',true);
+  async function keys210(){
+    const info=await securityInfo210();
+    securityScreen210('Данные '+(faceID208?'Face ID':'биометрии'),'Ключи доступа аккаунта. Названия можно менять; данные лица или отпечатка здесь не хранятся.');
+    const group=group210('Ключи доступа');let openMenu=null;
+    const closeMenu=()=>{if(openMenu){openMenu.menu.hidden=true;openMenu.trigger.setAttribute('aria-expanded','false');openMenu=null;}};
+    for(const key of info.passkeys){
+      const entry=el('div','','security210-key-entry'),line=el('div','','security210-key-row');
+      const avatar=el('span','','security210-icon face');avatar.append(glyph210('face'));
+      const copy=el('div','','security210-key-copy');copy.append(el('b',key.name),el('small','Добавлен '+stamp(key.created)));
+      line.append(avatar,copy);entry.append(line);group.append(entry);
+      const trigger=el('button','','security210-icon-button');trigger.type='button';trigger.setAttribute('aria-label','Действия: '+key.name);trigger.setAttribute('aria-expanded','false');trigger.append(glyph210('more'));line.append(trigger);
+      const remove=()=>removeKey210(key);
+      const cross=button('',remove,'security210-icon-button danger',line);cross.setAttribute('aria-label','Удалить: '+key.name);cross.append(glyph210('close'));
+      const menu=el('div','','security210-key-menu');menu.hidden=true;entry.append(menu);
+      const rename=button('Изменить название',()=>renameKey210(key),'security210-menu-item',menu);rename.prepend(glyph210('edit'));
+      const del=button('Удалить',remove,'security210-menu-item danger',menu);del.prepend(glyph210('trash'));
+      trigger.onclick=()=>{if(busy)return;const wasOpen=openMenu?.trigger===trigger;closeMenu();if(!wasOpen){menu.hidden=false;trigger.setAttribute('aria-expanded','true');openMenu={menu,trigger};}};
+    }
+    if(!info.passkeys.length)group.append(el('p','Нет сохранённых ключей доступа.','security210-empty'));
+    if(window.PublicKeyCredential)menuRow210(group,'Добавить ключ доступа',()=>enrollBiometric204(info.security204,{returnTo:keys210}),{icon:'plus'});
+    const outside=e=>{if(openMenu&&!openMenu.menu.contains(e.target)&&!openMenu.trigger.contains(e.target))closeMenu();};
+    const escape=e=>{if(e.key==='Escape'&&openMenu){e.preventDefault();closeMenu();}};
+    document.addEventListener('click',outside);document.addEventListener('keydown',escape);
+    stop=()=>{document.removeEventListener('click',outside);document.removeEventListener('keydown',escape);};
+    backTo(()=>openMenu?closeMenu():security());
+  }
+  function renameKey210(key){
+    securityScreen210('Изменить название','Название ключа видно на всех устройствах аккаунта.');
+    const name=field('Название ключа','keyName210','text', 'off',key.name);name.required=true;
+    primary('Сохранить',async()=>{if(!name.value.trim())fail('KEY_NAME');await A.api('passkey/rename',{id:key.id,name:name.value});await keys210();notice('Название изменено',true);});
+    backTo(keys210);
+  }
+  function removeKey210(key){
+    securityScreen210('Удалить ключ доступа?','«'+key.name+'» будет удалён из аккаунта на всех устройствах. Подтвердите пароль.');
+    const pass=passwordField();pass.required=true;
+    primary('Удалить',async()=>{
+      await A.api('passkey/remove',{id:key.id,password:pass.value});await keys210();notice('Ключ удалён',true);
+    });form.querySelector('button.primary').classList.add('security210-danger-primary');
+    backTo(keys210,'Отмена');
+  }
+  function passwordChange210(){
+    securityScreen210('Смена пароля','Шаг 1 · Подтвердите текущий пароль.');
+    const pass=passwordField();pass.required=true;
+    primary('Продолжить',async()=>{
+      const {flow,security204:sec}=await A.api('password/start',{password:pass.value});
+      pass.value='';
+      const cancel=async()=>{await A.api('password/cancel',{flow}).catch(()=>{});passwordChange210();};
+      function next(){
+        securityScreen210('Новый пароль','Последний шаг · Придумайте новый пароль.');
+        const password=newPassword();
+        note('После изменения пароля все остальные устройства будут отключены. Чаты и история сохранятся.');
+        primary('Сменить пароль',async()=>{
+          try{await A.api('password',{flow,next:password()});}
+          catch(e){if(e.message==='PASSWORD_STEP'){await cancel();error(e);return;}throw e;}
+          await security();notice('Пароль изменён',true);
+        });backTo(cancel);
+      }
+      async function verify(proof){
+        try{await A.api('password/confirm',{flow,...proof});}
+        catch(e){if(e.message==='PASSWORD_STEP'){await cancel();error(e);return;}throw e;}
+        next();
+      }
+      if(!sec.hasPin&&!sec.biometric){next();return;}
+      const biometric=sec.biometric&&window.PublicKeyCredential?async()=>{
+        const grant=await passkey('password210',{flow});await verify({approval:grant.approval});
+      }:null;
+      if(sec.hasPin)pinPad('Подтвердите личность','Шаг 2 · Введите PIN-код FPChat.',verify,cancel,biometric,{pinLocked:sec.pinLocked});
+      else{
+        securityScreen210('Подтвердите личность','Шаг 2 · Подтвердите системную проверку.');
+        if(biometric)primary('Подтвердить через '+bioLabel208,biometric);else note('Системная проверка недоступна на этом устройстве.');
+        backTo(cancel);
+      }
     });backTo(security);
   }
   async function security(){
-    const info=await A.sync(),sec=info.security204;
-    screen('Безопасность','Подтверждение входа и защита приложения на этом устройстве.');
-    row('PIN-код',sec.hasPin?(sec.pinLocked?'Заблокирован':'Настроен'):'Не настроен');
-    button(sec.hasPin?'Изменить PIN-код':'Настроить PIN-код',()=>configure204(sec,{nextPin:true}));
-    if(sec.hasPin)button('Забыли PIN-код?',()=>configure204(sec,{nextPin:true},{reset:true}));
-    row(bioLabel208,sec.biometric?(faceID208?'Включён':'Включена'):(faceID208?'Выключен':'Выключена'));
-    if(sec.biometric)button('Отключить '+bioAction208,()=>configure204(sec,{biometric:false}));
-    else if(window.PublicKeyCredential)button('Включить '+bioAction208,()=>info.passkeys.length?configure204(sec,{biometric:true}):enrollBiometric204(sec));
-    else note('Системная проверка недоступна в этом браузере.');
-    row('Блокировка приложения',sec.appLock?'Включена':'Выключена');
-    if(sec.hasPin)button(sec.appLock?'Выключить блокировку':'Включить блокировку',()=>configure204(sec,sec.appLock?{appLock:false,timeout:0}:{appLock:true}));
-    else note('Для блокировки сначала установите PIN-код.');
+    const info=await securityInfo210(),sec=info.security204;
+    securityScreen210('Безопасность');
+    const protection=group210('Защита приложения');
+    menuRow210(protection,'Защита PIN-кодом',()=>configure204(sec,sec.appLock?{appLock:false,timeout:0}:sec.hasPin?{appLock:true}:{nextPin:true,appLock:true}),{icon:'lock',switchValue:sec.appLock});
     if(sec.hasPin){
-      const delay=el('select');delay.setAttribute('aria-label','Автоблокировка');
-      for(const [v,t] of [[0,'Безлимит'],[30,'30 секунд'],[60,'1 минута'],[300,'5 минут'],[900,'15 минут']]){
-        const option=el('option',t);option.value=v;delay.append(option);
-      }
-      delay.value=String(sec.timeout);const l=el('label','Автоблокировка');l.append(delay);form.append(l);
-      button('Сохранить время',()=>configure204(sec,{timeout:Number(delay.value),...(Number(delay.value)>0?{appLock:true}:{})}));
+      menuRow210(protection,'Сменить PIN-код',()=>configure204(sec,{nextPin:true}));
+      menuRow210(protection,'Автоблокировка',autoLock210,{value:delayLabel210(sec.timeout),disabled:!sec.appLock});
+      menuRow210(protection,'Забыли PIN-код?',()=>configure204(sec,{nextPin:true},{reset:true}));
     }
-    form.append(el('h2','Пароль и ключи доступа'));
-    note(info.hasQuestion?'Для входа без подключённого устройства нужен секретный ответ.':'Для переноса истории нужен резервный ключ или доверенное устройство.');
-    const pass=passwordField();
-    for(const key of info.passkeys){
-      const r=row('Ключ доступа',stamp(key.created));
-      button('Убрать',async()=>{
-        if(!confirm('Удалить ключ доступа из аккаунта?'))return;
-        await A.api('passkey/remove',{id:key.id,password:pass.value});await security();
-      },'danger',r);
-    }
-    if(window.PublicKeyCredential)button('Добавить ключ доступа',async()=>{
-      await passkey('register',{password:pass.value});await security();notice('Ключ добавлен',true);
-    });
-    const password=newPassword();
-    primary('Сменить пароль',async()=>{
-      if(!confirm('Сменить пароль и завершить другие сеансы?'))return;
-      await A.api('password',{password:pass.value,next:password()});await security();notice('Пароль изменён',true);
-    });backTo(securityBack);
+    if(sec.hasPin&&!sec.appLock)note('PIN-код сохранён для подтверждения входа по QR-коду.');
+    const bio=group210(bioLabel208);
+    menuRow210(bio,bioLabel208,()=>sec.biometric?configure204(sec,{biometric:false}):info.passkeys.length?configure204(sec,{biometric:true}):enrollBiometric204(sec,{enable:true}),{icon:'face',switchValue:sec.biometric,disabled:!sec.biometric&&!window.PublicKeyCredential});
+    menuRow210(bio,'Данные '+(faceID208?'Face ID':'биометрии'),keys210,{value:keyCount210(info.passkeys.length)});
+    if(!window.PublicKeyCredential)note('Системная проверка недоступна в этом браузере.');
+    const account=group210('Защита аккаунта');
+    menuRow210(account,'Сменить пароль',passwordChange210,{icon:'key'});
+    backTo(securityBack);
   }
   async function unlock204({autoBiometric=true}={}){
     const {security204:sec}=await A.api('me');
@@ -938,7 +1073,7 @@
     const bio=sec.biometric&&window.PublicKeyCredential?async()=>{const g=await passkey('unlock204',{});await finish({approval:g.approval});}:null;
     pinPad('FPChat защищён','Введите PIN-код для доступа к приложению.',finish,()=>unlock204({autoBiometric:false}),bio,{autoBiometric,pinLocked:sec.pinLocked});
     if(sec.pinLocked)notice(messages.PIN_LOCKED);
-    button('Восстановить PIN-код',()=>configure204(sec,{nextPin:true},{reset:true}),'',foot);
+    button('Восстановить PIN-код',()=>configure204(sec,{nextPin:true},{reset:true,returnTo:()=>unlock204({autoBiometric:false}),unlock:true}),'',foot);
   }
   async function accounts204(auto=false){
     const {local,available}=await A.parked204();

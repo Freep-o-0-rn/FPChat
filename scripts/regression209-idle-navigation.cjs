@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 const wizard=require('./account-registration-steps.cjs');
+const sec210=require('./security210-steps.cjs');
 const password='test password 209',pin='5742';
 const ready=p=>p.waitForFunction(()=>window.FPAccount200&&window.FPMediaSend170&&window.__fpSettings131Installed&&!document.getElementById('bootHold152'));
 const api=(p,name,body={})=>p.evaluate(({name,body})=>FPAccount200.api(name,body),{name,body});
@@ -26,19 +27,19 @@ run(async({newClient,origin,errors})=>{
    return {start,move,animated,end:evt(end,12+dx,302)};
  },{selector,dx,end});
  const waitTitle=title=>p.waitForFunction(title=>document.querySelector('.fp-settings131-header h2')?.textContent===title,title);
- await settings();await enter('security204');await p.locator(security).waitFor();await click(p,'Настроить PIN-код');
- await waitTitle('PIN-код');
+ await settings();await enter('security204');await p.locator(security).waitFor();await sec210.toggle(p).click();
+ await waitTitle('Настроить PIN-код');
  await swipe('.fp-account209');await p.evaluate(()=>document.querySelector('.fp-settings131-back').click());
- await p.getByRole('button',{name:'Настроить PIN-код',exact:true}).waitFor();await p.waitForTimeout(350);
+ await sec210.toggle(p).waitFor();await p.waitForTimeout(350);
  await waitTitle('Безопасность');assert.equal(await p.locator(security).count(),1);
- await click(p,'Настроить PIN-код');await waitTitle('PIN-код');
- const short=await swipe('.fp-account209',35);assert(short.move&&short.animated);await p.waitForTimeout(250);await waitTitle('PIN-код');
- const cancel=await swipe('.fp-account209',140,'touchcancel');assert(cancel.animated);await p.waitForTimeout(250);await waitTitle('PIN-код');
- const full=await swipe('.fp-account209');assert(full.move&&full.animated&&full.end);await click(p,'Настроить PIN-код');await waitTitle('PIN-код');
- await p.fill('#password',password);await p.fill('#nextPin204',pin);await p.fill('#repeatPin204',pin);await click(p,'Сохранить');
- await p.getByText('Настроен',{exact:true}).waitFor();assert.equal(await p.getByLabel('Автоблокировка').inputValue(),'0');await same();
+ await sec210.toggle(p).click();await waitTitle('Настроить PIN-код');
+ const short=await swipe('.fp-account209',35);assert(short.move&&short.animated);await p.waitForTimeout(250);await waitTitle('Настроить PIN-код');
+ const cancel=await swipe('.fp-account209',140,'touchcancel');assert(cancel.animated);await p.waitForTimeout(250);await waitTitle('Настроить PIN-код');
+ const full=await swipe('.fp-account209');assert(full.move&&full.animated&&full.end);await sec210.toggle(p).click();await waitTitle('Настроить PIN-код');
+ await sec210.finishSetup(p,password,pin);
+ assert.equal((await api(p,'me')).security204.timeout,0);await same();
  await p.locator('.fp-settings131-back').click();await p.locator(main).waitFor();await same();
- await enter('profile');await enter('security',profile);await p.getByText('Настроен',{exact:true}).waitFor();
+ await enter('profile');await enter('security',profile);await sec210.toggle(p).waitFor();
  await p.evaluate(()=>history.back());await p.locator(profile).waitFor();await same();
  await enter('avatar',profile);await p.locator('#avatar').waitFor();await swipe('.fp-account209');await p.locator(profile).waitFor();await same();
  await enter('manage',profile);await p.getByText('ID аккаунта',{exact:true}).waitFor();await p.locator('.fp-settings131-back').click();await p.locator(profile).waitFor();await same();
@@ -57,8 +58,7 @@ run(async({newClient,origin,errors})=>{
  // Real settings save and real clock-driven timers. FastForward advances the
  // browser clock only, leaving the server and all account proofs intact.
  await p.clock.install({time:new Date()});
- await settings();await enter('security204');await p.getByLabel('Автоблокировка').selectOption('60');await click(p,'Сохранить время');
- await p.fill('#currentPin204',pin);await click(p,'Сохранить');await p.getByText('Настройки сохранены',{exact:true}).waitFor();
+ await settings();await enter('security204');await sec210.delay(p,'1 минута',pin);
  assert.equal((await api(p,'me')).security204.timeout,60);
  assert.equal((await api(p,'me')).security204.appLock,true);
  await p.locator('.fp-settings131-back').click();await p.locator(main).waitFor();await p.locator('.fp-settings131-back').click();await p.waitForFunction(()=>state.view==='chats');
@@ -90,13 +90,12 @@ run(async({newClient,origin,errors})=>{
  for(const digit of pin)await p.locator('[data-pin-digit="'+digit+'"]').click();
  await p.waitForURL(origin+'/chat/'+room);await ready(p);
  console.log('PASS 209 elapsed wall clock is checked on visibility resume even without timer callbacks');
- await p.evaluate(()=>showChatsList());await settings();await enter('security204');await p.getByLabel('Автоблокировка').selectOption('0');await click(p,'Сохранить время');
- await p.fill('#currentPin204',pin);await click(p,'Сохранить');await p.getByText('Настройки сохранены',{exact:true}).waitFor();
+ await p.evaluate(()=>showChatsList());await settings();await enter('security204');await sec210.delay(p,'Безлимит',pin);
  const unlimited=(await api(p,'me')).security204;assert.equal(unlimited.timeout,0);assert.equal(unlimited.appLock,true);
  await p.clock.fastForward(180000);assert.equal(await p.locator(security).count(),1);
  console.log('PASS 209 unlimited persisted as 0, no automatic locking');
  await p.goto(origin+'/account?mode=security');
- await click(p,'Изменить PIN-код');await p.getByText('Подтвердите изменение',{exact:true}).or(p.locator('#title').filter({hasText:'PIN-код'})).first().waitFor();
+ await click(p,'Сменить PIN-код');await p.locator('#pin204').waitFor();
  const standalone=await p.evaluate(()=>performance.timeOrigin);
  await swipe('#content');await p.locator('#title').filter({hasText:'Безопасность'}).waitFor();
  assert.equal(await p.evaluate(()=>performance.timeOrigin),standalone);

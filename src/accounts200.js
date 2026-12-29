@@ -31,7 +31,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     CREATE INDEX IF NOT EXISTS sessions_account200 ON sessions200(account);
     CREATE TABLE IF NOT EXISTS credentials200(
       id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts200(id), public_key BLOB NOT NULL,
-      counter INTEGER NOT NULL, created INTEGER NOT NULL);
+      counter INTEGER NOT NULL, created INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '');
     CREATE TABLE IF NOT EXISTS subscriptions200(endpoint TEXT PRIMARY KEY, session TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS parked_sessions204(session TEXT PRIMARY KEY, token_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS session_security204(
@@ -49,6 +49,21 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       question TEXT NOT NULL, salt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS account_meta200(key TEXT PRIMARY KEY);
   `);
+  // 210: additive migration; preserve existing credential IDs, public keys and counters.
+  function nextCredentialName210(account){
+    const existing=sql('SELECT name FROM credentials200 WHERE account=?').all(account).filter(x=>x.name);
+    const names=new Set(existing.map(x=>x.name));
+    let n=existing.length+1;while(names.has('Пользователь '+n))n++;
+    return 'Пользователь '+n;
+  }
+  db.transaction(()=>{
+    if(!sql('PRAGMA table_info(credentials200)').all().some(c=>c.name==='name'))
+      db.exec("ALTER TABLE credentials200 ADD COLUMN name TEXT NOT NULL DEFAULT ''");
+    for(const key of sql("SELECT id,account FROM credentials200 WHERE name='' ORDER BY created,id").all())
+      sql('UPDATE credentials200 SET name=? WHERE id=?').run(nextCredentialName210(key.account),key.id);
+    // Repair legacy states where the last key had already been removed.
+    sql('UPDATE session_security204 SET biometric=0 WHERE biometric=1 AND session IN (SELECT s.id FROM sessions200 s WHERE NOT EXISTS (SELECT 1 FROM credentials200 c WHERE c.account=s.account))').run();
+  }).immediate();
   // Freeze the legacy ownership evidence once. A later room/recovery update must
   // never be able to claim a historical name, list of contacts or membership.
   db.transaction(()=>{
@@ -146,6 +161,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     for(const [key,p] of pending)if(p.issuer===id)pending.delete(key);
     for(const [key,c] of challenges)if(c.session===id)challenges.delete(key);
     for(const [key,c] of approvals)if(c.session===id)approvals.delete(key);
+    for(const [key,c] of passwordFlows210)if(c.session===id)passwordFlows210.delete(key);
   }
   function revoke(account,id){
     if(!sql('DELETE FROM sessions200 WHERE id=? AND account=?').run(id,account).changes)return;
@@ -158,6 +174,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     for(const [key,p] of pending)if(p.account===id)pending.delete(key);
     for(const [key,c] of challenges)if(c.account===id)challenges.delete(key);
     for(const [key,c] of approvals)if(c.account===id)approvals.delete(key);
+    for(const [key,c] of passwordFlows210)if(c.account===id)passwordFlows210.delete(key);
   }
   function issue(req,res,a){
     check(!roles.until(a.id),'ACCOUNT_BLOCKED',403);
@@ -171,7 +188,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   }
   const question=sql('SELECT question,salt FROM account_questions206 WHERE account=?');
   const freshProfiles=new Map();
-  const limits=new Map(),pending=new Map(),challenges=new Map(),elevated=new Map(),approvals=new Map();
+  const limits=new Map(),pending=new Map(),challenges=new Map(),elevated=new Map(),approvals=new Map(),passwordFlows210=new Map();
   const privileged=new Set(['roles/read','roles/write','support/read','moderation/block','moderation/revoke','announcement','audit/check']);
   const unlocked=s=>elevated.get(s.id)?.until>now();
   function staffGate(s){
@@ -187,12 +204,12 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     check(++row.n<=max,'RATE_LIMIT',429);
   }
   function cleanup(){
-    for(const table of [limits,pending,challenges,elevated,freshProfiles,approvals])for(const [key,row] of table)if(row.until<=now())table.delete(key);
+    for(const table of [limits,pending,challenges,elevated,freshProfiles,approvals,passwordFlows210])for(const [key,row] of table)if(row.until<=now())table.delete(key);
     for(const s of sql('SELECT id,account FROM sessions200 WHERE expires<=?').all(now()))revoke(s.account,s.id);
   }
   setInterval(cleanup,30000).unref();
   const base='/api/accounts200/';
-  const logged=new Set(['login','register','claim','authorize','vault','logout','revoke','revoke-others','password','reset','passkey/verify','passkey/remove','security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
+  const logged=new Set(['login','register','claim','authorize','vault','logout','revoke','revoke-others','password','password/start','password/confirm','reset','passkey/verify','passkey/remove','passkey/rename','security204/prepare-pin','security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
   function record(req,path,success){
     if(!logged.has(path))return;
     const actor=req.auditActor||null;
@@ -211,7 +228,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
         if(privileged.has(path))staffGate(authorized(req));
         if(path==='claim'&&req.body.recovery)limit('claim:'+req.ip,40);
         if(path==='vault')limit('vault:'+authorized(req).id,100);
-        if(['register','login','reset','authorize','passkey/options','passkey/remove','password','roles/write','moderation/block','moderation/revoke','announcement'].includes(path)){
+        if(['register','login','reset','authorize','passkey/options','passkey/remove','password','password/start','password/confirm','roles/write','moderation/block','moderation/revoke','announcement'].includes(path)){
           limit('password:'+req.ip,40);limit('login:'+loginOf(req.body.login||current(req)?.login),14);
         }
         const result=await fn(req,res,req.body);
@@ -395,7 +412,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     return {security204:securityInfo(s),hasQuestion:!!question.get(s.account),access:roles.get(s.account),linked:linked(s.account),imports:imports.all(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
       vault:req.body.version===a.version?undefined:a.vault,
       devices:sql('SELECT id,label,created,seen,expires FROM sessions200 WHERE account=? AND expires>? ORDER BY seen DESC').all(a.id,now()),
-      passkeys:sql('SELECT id,created FROM credentials200 WHERE account=?').all(a.id)};
+      passkeys:sql('SELECT id,created,name FROM credentials200 WHERE account=? ORDER BY created,id').all(a.id)};
   });
   post('roles/read',(req,res,b)=>{
     const s=authorized(req);
@@ -504,16 +521,34 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     if(b.approval)consumeApproval(s,b,purpose,pairId);
     else verifyPin(s,b.pin);
   }
+  post('security204/prepare-pin',async(req,res,b)=>{
+    const s=authorized(req),before=securityRow.get(s.id),reset=b.reset===true;
+    check(!before?.verifier||reset,'RETRY',409);
+    limit('pin-setup:'+s.account,6,300000);
+    const a=await confirm(req,b.password),latest=securityRow.get(s.id);
+    check(authorized(req).id===s.id&&byId.get(a.id).verifier===a.verifier&&
+      latest?.verifier===before?.verifier&&latest?.failures===before?.failures,'RETRY',409);
+    for(const [id,c] of approvals)if(c.session===s.id&&c.purpose==='pinSetup210')approvals.delete(id);
+    check(approvals.size<10000,'RATE_LIMIT',429);
+    const setupProof=token();
+    approvals.set(setupProof,{purpose:'pinSetup210',pairId:reset?'reset':'initial',session:s.id,account:s.account,until:now()+300000});
+    return {setupProof};
+  });
   post('security204/config',async(req,res,b)=>{
     const s=authorized(req), before=securityRow.get(s.id), prior=securityInfo(s);
     // Initial enrollment and explicit PIN recovery require the account password,
     // outside the QR flow. All other changes require the configured factor.
+    if(b.setupProof)check(!before?.verifier||b.reset===true,'STEP_UP',403);
     if(!before?.verifier||b.reset===true){
-      limit('pin-setup:'+s.account,6,300000);
-      await confirm(req,b.password);
-      check(authorized(req).id===s.id,'SESSION_REQUIRED',401);
-      const latest=securityRow.get(s.id);
-      check(latest?.verifier===before?.verifier&&latest?.failures===before?.failures,'RETRY',409);
+      if(b.setupProof)consumeApproval(s,{approval:b.setupProof},'pinSetup210',b.reset===true?'reset':'initial');
+      else{
+        // Older clients can still confirm their account password directly.
+        limit('pin-setup:'+s.account,6,300000);
+        const a=await confirm(req,b.password);
+        check(authorized(req).id===s.id&&byId.get(a.id).verifier===a.verifier,'SESSION_REQUIRED',401);
+        const latest=securityRow.get(s.id);
+        check(latest?.verifier===before?.verifier&&latest?.failures===before?.failures,'RETRY',409);
+      }
     }else securityProof(s,b,'security204');
     let salt=before?.salt||null,verifier=before?.verifier||null,failures=securityRow.get(s.id)?.failures||0;
     if(b.nextPin!==undefined){
@@ -533,6 +568,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       .run(s.id,salt,verifier,failures,Number(biometric),Number(appLock),timeout);
     for(const [key,c] of approvals)if(c.session===s.id)approvals.delete(key);
     for(const [key,c] of challenges)if(c.session===s.id&&c.purpose)challenges.delete(key);
+    for(const [key,c] of passwordFlows210)if(c.session===s.id)passwordFlows210.delete(key);
     return {security204:securityInfo(s)};
   });
   post('security204/unlock',(req,res,b)=>{
@@ -685,21 +721,53 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     return {...issue(req,res,byId.get(a.id)),wrapped:a.wrapped};
   });
 
+  // 210: password changes require a short-lived, session-bound proof of the
+  // current password AND the configured second factor. No legacy direct write.
+  function passwordFlow210(s,id){
+    const f=typeof id==='string'&&passwordFlows210.get(id),r=securityRow.get(s.id);
+    check(f&&f.until>now()&&f.session===s.id&&f.account===s.account&&
+      f.verifier===byId.get(s.account).verifier&&f.pinVerifier===(r?.verifier||null)&&
+      f.biometric===!!r?.biometric,'PASSWORD_STEP',403);
+    return f;
+  }
+  post('password/start',async(req,res,b)=>{
+    const s=authorized(req),a=await confirm(req,b.password);
+    check(authorized(req).id===s.id&&byId.get(a.id).verifier===a.verifier,'RETRY',409);
+    for(const [key,f] of passwordFlows210)if(f.session===s.id)passwordFlows210.delete(key);
+    check(passwordFlows210.size<10000,'RATE_LIMIT',429);
+    const id=token(),r=securityRow.get(s.id),sec=securityInfo(s);
+    passwordFlows210.set(id,{session:s.id,account:a.id,verifier:a.verifier,pinVerifier:r?.verifier||null,
+      biometric:sec.biometric,verified:!sec.hasPin&&!sec.biometric,until:now()+300000});
+    return {flow:id,security204:sec};
+  });
+  post('password/confirm',(req,res,b)=>{
+    const s=authorized(req),f=passwordFlow210(s,b.flow);
+    check(!f.verified,'PASSWORD_STEP',403);
+    securityProof(s,b,'password210',b.flow);
+    f.verified=true;
+  });
+  post('password/cancel',(req,res,b)=>{
+    const s=authorized(req),f=passwordFlows210.get(b.flow);
+    if(f?.session===s.id)passwordFlows210.delete(b.flow);
+  });
   post('password',async(req,res,b)=>{
-    const a=await confirm(req,b.password),sid=authorized(req).id;
+    const s=authorized(req),f=passwordFlow210(s,b.flow);
+    check(f.verified,'PASSWORD_STEP',403);
     const salt=token(),v=await derive(b.next,salt);
-    check(authorized(req).id===sid&&byId.get(a.id).verifier===a.verifier,'RETRY',409);
-    sql('UPDATE accounts200 SET salt=?,verifier=? WHERE id=?').run(salt,v,a.id);
-    revokeOthers(a.id,sid);
+    check(authorized(req).id===s.id&&passwordFlow210(s,b.flow)===f&&f.verified,'PASSWORD_STEP',403);
+    passwordFlows210.delete(b.flow);
+    sql('UPDATE accounts200 SET salt=?,verifier=? WHERE id=?').run(salt,v,s.account);
+    revokeOthers(s.account,s.id);
   });
   post('passkey/options',async(req,res,b)=>{
     const enroll=b.action==='register',elevate=b.action==='elevate';
-    const purpose=['approve204','security204','unlock204'].includes(b.action)?b.action:null;
+    const purpose=['approve204','security204','unlock204','password210'].includes(b.action)?b.action:null;
     check(enroll||elevate||purpose||b.action==='login','INVALID');
     if(!enroll&&!elevate&&!purpose)noSession(req);
     const s=purpose?authorized(req):null;
     if(purpose){
       check(securityInfo(s).biometric,'PASSKEY',403);
+      if(purpose==='password210')check(!passwordFlow210(s,b.flow).verified,'PASSWORD_STEP',403);
       if(purpose==='approve204'){
         const p=pair(b);check(p.issuer===s.id&&p.account===s.account&&p.status==='scanned','WRONG_PAIR',409);
       }
@@ -718,7 +786,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       allowCredentials:credentials.length?credentials:[{id:token()}]});
     const id=token();
     challenges.set(id,{challenge:options.challenge,account:a?.id,verifier:a?.verifier,
-      enroll,elevate,purpose,pairId:purpose==='approve204'?b.id:null,session:enroll||elevate||purpose?authorized(req).id:null,until:now()+120000,origin:site(req)});
+      enroll,elevate,purpose,pairId:purpose==='approve204'?b.id:purpose==='password210'?b.flow:null,session:enroll||elevate||purpose?authorized(req).id:null,until:now()+120000,origin:site(req)});
     return {id,options};
   });
   post('passkey/verify',async(req,res,b)=>{
@@ -734,7 +802,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
         check(result.verified&&authorized(req).id===c.session&&byId.get(a.id).verifier===c.verifier);
         keyGate(authorized(req));
         const key=result.registrationInfo.credential;
-        sql('INSERT INTO credentials200 VALUES (?,?,?,?,?)').run(key.id,a.id,Buffer.from(key.publicKey),key.counter,now());
+        sql('INSERT INTO credentials200(id,account,public_key,counter,created,name) VALUES (?,?,?,?,?,?)').run(key.id,a.id,Buffer.from(key.publicKey),key.counter,now(),nextCredentialName210(a.id));
         return;
       }
       if(c.elevate||c.purpose)check(authorized(req).id===c.session);
@@ -753,6 +821,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       if(c.purpose){
         const s=authorized(req);
         check(s.id===c.session&&securityInfo(s).biometric);
+        if(c.purpose==='password210')check(!passwordFlow210(s,c.pairId).verified,'PASSWORD_STEP',403);
         if(c.purpose==='approve204'){
           const p=pair({id:c.pairId});check(p.issuer===s.id&&p.account===s.account&&p.status==='scanned');
         }
@@ -764,17 +833,29 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       return startPair(a,'passkey',req);
     }catch{fail(403,'PASSKEY');}
   });
+  post('passkey/rename',(req,res,b)=>{
+    const s=authorized(req),name=typeof b.name==='string'?b.name.trim():'';
+    check(name.length>=1&&name.length<=48&&!/[\x00-\x1f\x7f]/.test(name),'KEY_NAME');
+    check(typeof b.id==='string'&&b.id.length<=1500);
+    check(sql('UPDATE credentials200 SET name=? WHERE id=? AND account=?').run(name,b.id,s.account).changes,'PASSKEY',404);
+  });
   post('passkey/remove',async(req,res,b)=>{
-    await confirm(req,b.password);
+    const a=await confirm(req,b.password);
     const s=authorized(req);
+    check(s.account===a.id&&byId.get(a.id).verifier===a.verifier,'RETRY',409);
     keyGate(s);
     if(roles.get(s.account).level)check(sql('SELECT count(*) n FROM credentials200 WHERE account=?').get(s.account).n>1,'LAST_KEY',409);
     check(typeof b.id==='string'&&b.id.length<=1500);
-    sql('DELETE FROM credentials200 WHERE id=? AND account=?').run(b.id,s.account);
+    db.transaction(()=>{
+      check(sql('DELETE FROM credentials200 WHERE id=? AND account=?').run(b.id,s.account).changes,'PASSKEY',404);
+      if(!sql('SELECT 1 FROM credentials200 WHERE account=?').get(s.account))
+        sql('UPDATE session_security204 SET biometric=0 WHERE session IN (SELECT id FROM sessions200 WHERE account=?)').run(s.account);
+    }).immediate();
     for(const {id} of sql('SELECT id FROM sessions200 WHERE account=?').all(s.account))elevated.delete(id);
     for(const [key,p] of pending)if(p.account===s.account&&p.method==='passkey')pending.delete(key);
     for(const [key,c] of approvals)if(c.account===s.account)approvals.delete(key);
     for(const [key,c] of challenges)if(c.account===s.account)challenges.delete(key);
+    for(const [key,c] of passwordFlows210)if(c.account===s.account)passwordFlows210.delete(key);
   });
 
   // Every legacy handler still receives the stable participant id. Registered

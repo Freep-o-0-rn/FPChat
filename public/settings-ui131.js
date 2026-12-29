@@ -104,7 +104,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'209');
+      const suffix='?v='+encodeURIComponent(release.build||'210');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -113,6 +113,7 @@
       });
       accountUIAssets209=Promise.all([
         asset('/account-inline209.css',true),
+        asset('/security210.css',true),
         window.SimpleWebAuthnBrowser?null:asset('/account-assets/webauthn.js'),
         window.FPAccountUI209?null:asset('/account200.js')
       ]).catch(error=>{accountUIAssets209=null;throw error;});

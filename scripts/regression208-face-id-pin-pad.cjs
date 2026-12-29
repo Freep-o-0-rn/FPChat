@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 const wizard=require('./account-registration-steps.cjs');
+const sec210=require('./security210-steps.cjs');
 const password='test password 208',pin='5742';
 const click=(p,name)=>p.getByRole('button',{name,exact:true}).first().click();
 const ready=p=>p.waitForFunction(()=>window.FPAccount200&&window.FPMediaSend170&&!document.getElementById('bootHold152'));
@@ -29,17 +30,13 @@ run(async({newClient,origin,errors})=>{
  await wizard.fill(p,'Проверка','face208',password,'Какая фраза?','ответ 208');
  await wizard.submit(p);await p.waitForURL(origin+'/');await ready(p);
  await p.goto(origin+'/account?mode=security');
- await click(p,'Настроить PIN-код');await p.fill('#password',password);await p.fill('#nextPin204',pin);await p.fill('#repeatPin204',pin);await click(p,'Сохранить');
- await p.getByText('Настроен',{exact:true}).waitFor();
- assert.equal(await p.getByText('Face ID',{exact:true}).count(),1);
+ await sec210.setup(p,password,pin);
+ assert.equal(await p.getByRole('switch',{name:'Face ID',exact:true}).count(),1);
  assert.equal(await p.getByText('Биометрия',{exact:true}).count(),0);
  const cdp=await p.context().newCDPSession(p);
  await cdp.send('WebAuthn.enable');
  await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
- await click(p,'Включить Face ID');await p.fill('#password',password);await p.fill('#currentPin204',pin);await click(p,'Подключить');
- await p.getByText('Face ID подключён',{exact:true}).waitFor();
- await click(p,'Включить блокировку');await p.fill('#currentPin204',pin);await click(p,'Сохранить');
- await p.getByText('Настройки сохранены',{exact:true}).waitFor();
+ await sec210.enableBiometric(p,password,pin,'Face ID');
  assert.equal((await api(p,'me')).security204.biometric,true);
  async function lock(outcome){
   await p.evaluate(outcome=>{sessionStorage.removeItem('fpchat:unlocked204');sessionStorage.setItem('testBio208Outcome',outcome);sessionStorage.setItem('testBio208Count','0');},outcome);
@@ -89,8 +86,8 @@ run(async({newClient,origin,errors})=>{
  for(const digit of pin)await p.keyboard.press(digit);
  await p.waitForURL(origin+'/');await ready(p);assert.equal(await calls(),1);
  console.log('PASS 208 physical keyboard PIN fallback after biometric cancellation');
- await p.goto(origin+'/account?mode=security');await click(p,'Отключить Face ID');
- await p.fill('#currentPin204',pin);await click(p,'Сохранить');await p.getByText('Настройки сохранены',{exact:true}).waitFor();
+ await p.goto(origin+'/account?mode=security');await sec210.toggle(p,'Face ID').click();
+ await sec210.enterPin(p,pin);await p.getByText('Настройки сохранены',{exact:true}).waitFor();
  await lock('cancel');await pad();assert.equal(await retry.count(),0);await p.waitForTimeout(350);assert.equal(await calls(),0);
  for(const digit of pin)await p.locator('[data-pin-digit="'+digit+'"]').click();
  await p.waitForURL(origin+'/');await ready(p);

@@ -5,10 +5,10 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const crypto=require('node:crypto');
-const actions=new Set(['register','login','claim','logout','revoke','revoke-others','reset','password',
-  'authorize','passkey/verify','passkey/remove','vault','roles/write','roles/read','audit/check',
+const actions=new Set(['register','login','claim','logout','revoke','revoke-others','reset','password','password/start','password/confirm',
+  'authorize','passkey/verify','passkey/remove','passkey/rename','vault','roles/write','roles/read','audit/check',
   'sync','moderation/block','moderation/revoke','announcement','support/read','expire',
-  'security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
+  'security204/prepare-pin','security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
 const code='AUDIT_INTEGRITY';
 function assert(ok){if(!ok)throw Object.assign(Error(code),{code,status:409});}
 const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');

@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 const wizard=require('./account-registration-steps.cjs');
+const sec210=require('./security210-steps.cjs');
 const click=(p,name)=>p.getByRole('button',{name,exact:true}).first().click();
 const api=(p,name,body={})=>p.evaluate(({name,body})=>FPAccount200.api(name,body),{name,body});
 const ready=p=>p.waitForFunction(()=>window.FPAccount200&&window.FPMediaSend170&&!document.getElementById('bootHold152'));
@@ -18,9 +19,7 @@ run(async({newClient,origin,errors})=>{
   }
   const a=await register(alex,'Александр','alex204browser'),n=await register(nikita,'Никита','nikita204browser');
   async function setupPin(p,pin){
-    await p.goto(origin+'/account?mode=security');await click(p,'Настроить PIN-код');
-    await p.fill('#password',password);await p.fill('#nextPin204',pin);await p.fill('#repeatPin204',pin);
-    await click(p,'Сохранить');await p.getByText('Настроен',{exact:true}).waitFor();await fit(p);
+    await p.goto(origin+'/account?mode=security');await sec210.setup(p,password,pin);await fit(p);
   }
   await setupPin(nikita,'6391');
   await setupPin(alex,'5742');
@@ -28,7 +27,7 @@ run(async({newClient,origin,errors})=>{
   const cdp=await nikita.context().newCDPSession(nikita);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
-  await click(nikita,'Включить биометрию');await nikita.fill('#password',password);await nikita.fill('#currentPin204','6391');await click(nikita,'Подключить');
+  await sec210.enableBiometric(nikita,password,'6391');
   await nikita.getByText('Биометрия подключена',{exact:true}).waitFor();
   assert.equal((await api(nikita,'me')).security204.biometric,true);
   await alex.goto(origin+'/');await ready(alex);
@@ -67,9 +66,8 @@ run(async({newClient,origin,errors})=>{
   await recipient.getByText('Вход отклонён',{exact:true}).waitFor();
   assert.equal(await recipient.evaluate(()=>localStorage.getItem('fpchat:account200')),null);
   console.log('PASS explicit denial leaves requester unauthorized');
-  await alex.goto(origin+'/account?mode=security');await click(alex,'Включить блокировку');
-  await alex.fill('#currentPin204','5742');await click(alex,'Сохранить');
-  await alex.getByText('Настройки сохранены',{exact:true}).waitFor();
+  await alex.goto(origin+'/account?mode=security');await sec210.toggle(alex).waitFor();
+  assert.equal(await sec210.toggle(alex).getAttribute('aria-checked'),'true');
   await alex.goto(origin+'/');await ready(alex);
   await alex.evaluate(()=>sessionStorage.removeItem('fpchat:unlocked204'));await alex.reload();
   await alex.waitForURL(/account\?mode=unlock/);await alex.locator('#pin204').waitFor();for(const digit of '5742')await alex.locator('[data-pin-digit="'+digit+'"]').click();

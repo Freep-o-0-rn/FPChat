@@ -204,8 +204,9 @@ async function test(){
     assert.equal((await checkLogin('demo',source)).status,'taken');
     assert.equal(db.prepare('SELECT count(*) n FROM account_guests200 WHERE principal=?').get(named).n,0);
     const auth=accepted.cookie.split(';')[0];
-    assert.equal((await request('password',{password:form.password,next:'short'},auth)).body.code,'PASSWORD_LENGTH');
-    assert.equal((await request('password',{password:form.password,next:'pass_6'},auth)).status,200);
+    const change=await request('password/start',{password:form.password},auth);assert.equal(change.status,200);
+    assert.equal((await request('password',{flow:change.body.flow,next:'short'},auth)).body.code,'PASSWORD_LENGTH');
+    assert.equal((await request('password',{flow:change.body.flow,next:'pass_6'},auth)).status,200);
     assert.equal((await request('login',{login:'DEMO',password:'pass_6'})).status,200);
     console.log('PASS 1-character login availability, 6-character password, prior username proof, revocation and conflict checks');
     const shortTicket=(await request('fresh',{})).body;
