@@ -314,3 +314,13 @@
     animation-duration: 1.4s;
   }
 }
+
+/* Build 217: actual measured viewport; bounded preview and actions. */
+.message-context-root .message-context-scroll{padding:0;box-sizing:border-box;touch-action:pan-y}
+.message-context-root .message-context-stage{min-height:100%;padding:0 0 12px;box-sizing:border-box}
+.message-context-root .message-context-cluster{display:flow-root;box-sizing:border-box}
+.message-context-root .message-context-copy{box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+.message-context-root .message-context-menu{box-sizing:border-box;max-width:calc(100% - 16px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+.message-context-root .fp-reaction-quick188{max-width:calc(100% - 16px);overflow-x:auto;touch-action:pan-x}
+.message-context-root .fp-reaction-picker188{max-width:calc(100% - 16px)}
+.message-context-root .message-context-action[hidden]{display:none!important}

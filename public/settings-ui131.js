@@ -31,6 +31,9 @@
       profile: '<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg>',
       notifications: '<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>',
       privacy: '<svg viewBox="0 0 24 24"><path d="M12 3 5.5 5.8v5.1c0 4.3 2.6 8.2 6.5 10.1 3.9-1.9 6.5-5.8 6.5-10.1V5.8L12 3Z"/><rect x="9" y="10.5" width="6" height="4.8" rx="1.2"/><path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5"/></svg>',
+      search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>',
+      activity: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+      message: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8 9 9 0 0 1-3.5-.7L4 20l1.3-4A8 8 0 1 1 20 11Z"/></svg>',
       blocked: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 9.2-5.9M16.5 15.5l4 4M20.5 15.5l-4 4"/></svg>',
       appearance: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.6-.5-1-1-1h-3.2a2.8 2.8 0 0 1-2.8-2.8V5c0-1.1-.9-2-2-2Z"/><path d="M7.5 10.5h.01M9.5 15h.01M6.5 14h.01"/></svg>',
       storage: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>',
@@ -104,7 +107,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'216.1');
+      const suffix='?v='+encodeURIComponent(release.build||'217');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -263,61 +266,114 @@
       root.querySelector('#fpNotifHost131').appendChild(section);
     }
 
+    // One compact privacy index; retain the original server contracts and
+    // existing controls inside their own one-level settings pages.
+    const privacyPending217=new Map();
+    const waitPrivacy217=key=>privacyPending217.get(key)||Promise.resolve();
+    function queuePrivacy217(key,task) {
+      const pending=waitPrivacy217(key).catch(()=>{}).then(task);
+      privacyPending217.set(key,pending);
+      void pending.catch(()=>{}).finally(()=>{if(privacyPending217.get(key)===pending)privacyPending217.delete(key);});
+      return pending;
+    }
     function renderPrivacy() {
-      currentPage = 'privacy';
-      const signedIn = Boolean(localStorage.getItem('fpchat:account200'));
+      currentPage='privacy';
+      const root=mount('Конфиденциальность',`<div class="fp-settings131-group fp-privacy217-index">
+        ${row('privacy-discovery217','search','Поиск и запросы')}
+        ${row('privacy-presence217','activity','Последняя активность')}
+        ${row('privacy-photo217','avatar','Фотография профиля')}
+        ${row('messages215','message','Сообщения')}
+        ${row('blacklist','blocked','Чёрный список')}
+      </div>`,renderMain);
+      for(const button of root.querySelectorAll('[data-open]'))button.onclick=()=>openPage(button.dataset.open);
+    }
+    function privacyToggle217(id,title,hint) {
+      return `<label class="fp-privacy155-option" for="${id}">
+        <span class="fp-privacy155-copy"><b>${safeText(title)}</b><small>${safeText(hint)}</small></span>
+        <span class="fp-privacy155-switch"><input id="${id}" type="checkbox" checked disabled><span class="fp-privacy155-track"></span></span>
+      </label>`;
+    }
+    function renderPrivacyToggles217(kind) {
+      const discovery=kind==='privacy-discovery217';
+      currentPage=kind;
+      const fields=discovery?[
+        ['fpPrivacySearch155','allowUsernameSearch','Разрешить поиск по @username','Другие пользователи смогут находить ваш профиль по точному @username.'],
+        ['fpPrivacyRequests155','allowChatRequests','Разрешить запросы на новый чат','Другие пользователи смогут отправлять вам запросы на новый приватный чат.']
+      ]:[
+        ['fpPrivacyOnline187','showOnlineStatus','Показывать статус онлайн/оффлайн','Если выключено, собеседник увидит только приблизительное время последней активности.'],
+        ['fpPrivacyLastSeen187','showLastSeenExact','Показывать точное время посещения','Если выключено, вместо точного времени будет показано: недавно, на этой неделе, в этом месяце или давно.']
+      ];
+      const root=mount(discovery?'Поиск и запросы':'Последняя активность',`<div class="fp-settings131-card fp-privacy155-card">
+        ${fields.map(([id,field,title,hint])=>privacyToggle217(id,title,hint)).join('')}
+      </div><div id="fpPrivacyStatus155" class="fp-privacy155-status" role="status">Загружаем настройки…</div>`,renderPrivacy);
+      const deviceId=settingsDeviceId(),key='privacy:'+deviceId,account=localStorage.getItem('fpchat:account200');
+      const inputs=fields.map(([id,field])=>[root.querySelector('#'+id),field]);
+      const status=root.querySelector('#fpPrivacyStatus155');
+      let statusTimer=0;
+      const sameOwner=()=>settingsDeviceId()===deviceId&&localStorage.getItem('fpchat:account200')===account;
+      const current=()=>root.isConnected&&sameOwner();
+      const setBusy=value=>{for(const [input] of inputs)input.disabled=value;};
+      const setStatus=(text,kind='')=>{clearTimeout(statusTimer);if(!current())return;status.textContent=text;status.className='fp-privacy155-status'+(kind?' '+kind:'');};
+      const applyPrivacy=data=>{if(current())for(const [input,field] of inputs)input.checked=data[field]!==false;};
+      async function saveToggle(input,field) {
+        const wanted=input.checked,previous=!wanted;
+        setBusy(true);setStatus('Сохраняем…');
+        await queuePrivacy217(key, async()=>{
+          if(!sameOwner())return;
+          try {
+            const response=await fetch('/api/profile/privacy',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,[field]:wanted})});
+            const data=await response.json().catch(()=>null);
+            if(!response.ok||!data?.ok)throw Error('privacy save failed');
+            if(!current())return;
+            applyPrivacy(data);setStatus('Сохранено','success');
+            statusTimer=setTimeout(()=>{if(current()&&status.textContent==='Сохранено')setStatus('');},1200);
+          }catch{if(current()){input.checked=previous;setStatus('Не удалось сохранить настройку.','error');}}
+          finally{if(current())setBusy(false);}
+        });
+      }
+      for(const [input,field] of inputs)input.onchange=()=>void saveToggle(input,field);
+      void (async()=>{
+        if(!deviceId){setStatus('Не удалось определить это устройство.','error');return;}
+        try{
+          await waitPrivacy217(key);
+          if(!current())return;
+          const response=await fetch('/api/profile/privacy?'+new URLSearchParams({deviceId}),{cache:'no-store'});
+          const data=await response.json().catch(()=>null);
+          if(!response.ok||!data?.ok)throw Error('privacy load failed');
+          if(!current())return;
+          applyPrivacy(data);setStatus('');setBusy(false);
+        }catch{setStatus('Не удалось загрузить настройки конфиденциальности.','error');}
+      })();
+    }
+
+    function renderPrivacyPhoto217() {
+      currentPage='privacy-photo217';
+      const account=localStorage.getItem('fpchat:account200'),signedIn=Boolean(account);
+      const deviceId=settingsDeviceId(),photoKey='photo:'+account, sameAccount=()=>localStorage.getItem('fpchat:account200')===account&&settingsDeviceId()===deviceId;
       const photoScopeRow = (value, title, hint) => `
         <label class="fp-privacy155-option" for="fpPrivacyPhotoScope206-${value}">
           <span class="fp-privacy155-copy"><b>${safeText(title)}</b><small>${safeText(hint)}</small></span>
           <span class="fp-privacy155-switch"><input id="fpPrivacyPhotoScope206-${value}" type="radio" name="fpPrivacyPhotoScope206" value="${value}" disabled><span class="fp-privacy155-track"></span></span>
         </label>`;
-      const root = mount('Конфиденциальность', `<div class="fp-settings131-card fp-privacy155-card">
-        <label class="fp-privacy155-option" for="fpPrivacySearch155">
-          <span class="fp-privacy155-copy"><b>Разрешить поиск по @username</b><small>Другие пользователи смогут находить ваш профиль по точному @username.</small></span>
-          <span class="fp-privacy155-switch"><input id="fpPrivacySearch155" type="checkbox" checked disabled><span class="fp-privacy155-track"></span></span>
-        </label>
-        <label class="fp-privacy155-option" for="fpPrivacyRequests155">
-          <span class="fp-privacy155-copy"><b>Разрешить запросы на новый чат</b><small>Другие пользователи смогут отправлять вам запросы на новый приватный чат.</small></span>
-          <span class="fp-privacy155-switch"><input id="fpPrivacyRequests155" type="checkbox" checked disabled><span class="fp-privacy155-track"></span></span>
-        </label>
-        <label class="fp-privacy155-option" for="fpPrivacyOnline187">
-          <span class="fp-privacy155-copy"><b>Показывать статус онлайн/оффлайн</b><small>Если выключено, собеседник увидит только приблизительное время последней активности.</small></span>
-          <span class="fp-privacy155-switch"><input id="fpPrivacyOnline187" type="checkbox" checked disabled><span class="fp-privacy155-track"></span></span>
-        </label>
-        <label class="fp-privacy155-option" for="fpPrivacyLastSeen187">
-          <span class="fp-privacy155-copy"><b>Показывать точное время посещения</b><small>Если выключено, вместо точного времени будет показано: недавно, на этой неделе, в этом месяце или давно.</small></span>
-          <span class="fp-privacy155-switch"><input id="fpPrivacyLastSeen187" type="checkbox" checked disabled><span class="fp-privacy155-track"></span></span>
-        </label>
-      </div>
-      <div class="fp-settings131-card fp-privacy155-card fp-photoscope206">
+      const root=mount('Фотография профиля',`<div class="fp-settings131-card fp-privacy155-card fp-photoscope206">
         <div class="fp-privacy155-option fp-photoscope206-head">
-          <span class="fp-privacy155-copy"><b>Фотография профиля</b><small>${signedIn ? 'Кому видна ваша фотография. Изменения сохраняются автоматически.' : 'Управление видимостью фотографии доступно после входа в аккаунт.'}</small></span>
+          <span class="fp-privacy155-copy"><b>Кому видна фотография</b><small>${signedIn ? 'Изменения сохраняются автоматически.' : 'Управление видимостью фотографии доступно после входа в аккаунт.'}</small></span>
         </div>
         ${photoScopeRow('all', 'Все', 'Фотография профиля видна всем пользователям.')}
         ${photoScopeRow('peers', 'Собеседники', 'Фотография профиля видна только собеседникам — пользователям с общим чатом.')}
         ${photoScopeRow('contacts', 'Мои контакты', 'Фотография видна пользователям, которых вы добавили в контакты.')}
         ${photoScopeRow('none', 'Никто', 'Фотография профиля скрыта от всех. Отображаются только инициалы.')}
       </div>
-      <div class="fp-settings131-group fp-privacy162-nav">
-        ${row('messages215', 'privacy', 'Сообщения')}
-        ${row('blacklist', 'blocked', 'Чёрный список', 'Заблокированные пользователи')}
-      </div>
-      <div id="fpPrivacyStatus155" class="fp-privacy155-status">Загружаем настройки…</div>`, renderMain);
-
-      const search = root.querySelector('#fpPrivacySearch155');
-      const requests = root.querySelector('#fpPrivacyRequests155');
-      const online = root.querySelector('#fpPrivacyOnline187');
-      const lastSeen = root.querySelector('#fpPrivacyLastSeen187');
-      const status = root.querySelector('#fpPrivacyStatus155');
-      const deviceId = settingsDeviceId();
-      let statusTimer = 0;
-
-      // Build 200.6: три взаимоисключающих переключателя одного значения
-      // (all|peers|none). Радио-группа физически не позволяет отключить все
-      // варианты; сервер хранит одно значение photo_scope.
+      <div id="fpPrivacyStatus155" class="fp-privacy155-status" role="status">${signedIn?'Загружаем настройки…':''}</div>`,renderPrivacy);
+      const status=root.querySelector('#fpPrivacyStatus155');
+      let statusTimer=0;
+      const setStatus=(text,kind='')=>{
+        clearTimeout(statusTimer);
+        if(!root.isConnected||!sameAccount())return;
+        status.textContent=text;status.className='fp-privacy155-status'+(kind?' '+kind:'');
+      };
       const photoRadios = [...root.querySelectorAll('input[name="fpPrivacyPhotoScope206"]')];
       let confirmedPhotoScope = null;
-      let photoSaveChain = Promise.resolve();
       let photoSaveRevision=0;
       const setPhotoRadios = scope => { for (const radio of photoRadios) radio.checked = radio.value === scope; };
       const localPhoto = () => {
@@ -333,9 +389,11 @@
         setStatus('Сохраняем…');
         // Последовательная очередь: быстрые переключения не теряются и не
         // противоречат друг другу; подтверждённое значение откатывается при ошибке.
-        photoSaveChain = photoSaveChain.then(async () => {
+        return queuePrivacy217(photoKey, async () => {
+          if(!sameAccount())return;
           try {
             const publish = async card => {
+              if(!sameAccount())throw Error('ACCOUNT_CHANGED');
               let photo = card.photo || '';
               if (scope === 'none') photo = '';
               else if (!photo && card.photoState !== 'deleted') photo = localPhoto();
@@ -353,105 +411,38 @@
               // Конфликт revision: перечитать и повторить одну попытку.
               result = await publish((await window.FPAccount200.api('card-settings')).card);
             }
+            if(!sameAccount())return;
             confirmedPhotoScope = result.card.photoScope;
             // Do not briefly restore a prior setting over the user's newer click.
-            if(ticket!==photoSaveRevision)return;
+            if(!root.isConnected||ticket!==photoSaveRevision)return;
             setPhotoRadios(confirmedPhotoScope);
             setStatus('Сохранено', 'success');
             statusTimer = setTimeout(() => {
               if (status.isConnected && status.textContent === 'Сохранено') setStatus('');
             }, 1200);
           } catch(error) {
-            if(ticket!==photoSaveRevision)return;
+            if(!root.isConnected||ticket!==photoSaveRevision)return;
             setPhotoRadios(confirmedPhotoScope);
             setStatus(error?.message==='PHOTO_REQUIRED'?'Сначала добавьте фотографию в профиле.':'Не удалось сохранить настройку.', 'error');
           }
         });
-        return photoSaveChain;
       };
       for (const radio of photoRadios) {
         radio.addEventListener('change', () => { if (radio.checked) void savePhotoScope(radio.value); });
       }
       if (signedIn) {
-        window.FPAccount200.api('card-settings').then(({ card }) => {
-          if (!root.isConnected) return;
+        waitPrivacy217(photoKey).then(()=>{if(!sameAccount()||!root.isConnected)return null;return window.FPAccount200.api('card-settings');}).then(result => {
+          if (!root.isConnected||!sameAccount()||!result) return;
+          const {card}=result;
           confirmedPhotoScope = ['all', 'peers', 'contacts', 'none'].includes(card.photoScope) ? card.photoScope : 'none';
           setPhotoRadios(confirmedPhotoScope);
           for (const radio of photoRadios) radio.disabled = false;
+          setStatus('');
         }).catch(() => {
           if (root.isConnected) setStatus('Не удалось загрузить видимость фотографии.', 'error');
         });
       }
 
-      root.querySelector('[data-open="messages215"]').onclick = () => openPage('messages215');
-      root.querySelector('[data-open="blacklist"]').onclick = () => openPage('blacklist');
-
-      const setBusy = (value) => {
-        search.disabled = value;
-        requests.disabled = value;
-        online.disabled = value;
-        lastSeen.disabled = value;
-      };
-      const setStatus = (text, kind = '') => {
-        clearTimeout(statusTimer);
-        status.textContent = text || '';
-        status.className = `fp-privacy155-status${kind ? ` ${kind}` : ''}`;
-      };
-      const applyPrivacy = (data) => {
-        search.checked = data?.allowUsernameSearch !== false;
-        requests.checked = data?.allowChatRequests !== false;
-        online.checked = data?.showOnlineStatus !== false;
-        lastSeen.checked = data?.showLastSeenExact !== false;
-      };
-
-      async function saveToggle(input, field) {
-        const wanted = input.checked;
-        const previous = !wanted;
-        setBusy(true);
-        setStatus('Сохраняем…');
-        try {
-          const response = await fetch('/api/profile/privacy', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ deviceId, [field]: wanted })
-          });
-          const data = await response.json().catch(() => null);
-          if (!response.ok || !data?.ok) throw new Error('privacy save failed');
-          applyPrivacy(data);
-          setStatus('Сохранено', 'success');
-          statusTimer = setTimeout(() => {
-            if (status.isConnected && status.textContent === 'Сохранено') setStatus('');
-          }, 1200);
-        } catch {
-          input.checked = previous;
-          setStatus('Не удалось сохранить настройку.', 'error');
-        } finally {
-          setBusy(false);
-        }
-      }
-
-      search.addEventListener('change', () => saveToggle(search, 'allowUsernameSearch'));
-      requests.addEventListener('change', () => saveToggle(requests, 'allowChatRequests'));
-      online.addEventListener('change', () => saveToggle(online, 'showOnlineStatus'));
-      lastSeen.addEventListener('change', () => saveToggle(lastSeen, 'showLastSeenExact'));
-
-      (async () => {
-        if (!deviceId) {
-          setStatus('Не удалось определить это устройство.', 'error');
-          return;
-        }
-        try {
-          const params = new URLSearchParams({ deviceId });
-          const response = await fetch(`/api/profile/privacy?${params.toString()}`, { cache: 'no-store' });
-          const data = await response.json().catch(() => null);
-          if (!response.ok || !data?.ok) throw new Error('privacy load failed');
-          applyPrivacy(data);
-          setStatus('');
-          setBusy(false);
-        } catch {
-          setStatus('Не удалось загрузить настройки конфиденциальности.', 'error');
-        }
-      })();
     }
 
     function renderBlacklist() {
@@ -554,11 +545,16 @@
     function renderMessages215() {
       currentPage='messages215';
       const root=mount('Сообщения',`<div class="fp-settings131-card fp-privacy155-card">
-        <label class="fp-privacy155-option" for="fpBlockForward215"><span class="fp-privacy155-copy"><b>Запретить пересылку моих сообщений</b><small>Другие пользователи не смогут пересылать ваши сообщения. Ранее пересланные сообщения сохранятся.</small></span><span class="fp-privacy155-switch"><input id="fpBlockForward215" type="checkbox" disabled><span class="fp-privacy155-track"></span></span></label>
-        <div class="fp-privacy155-status" id="fpForwardStatus215" role="status">Загружаем настройки…</div>
+        <label class="fp-privacy155-option" for="fpAlwaysRead216"><span class="fp-privacy155-copy"><b>Показывать время прочтения</b><small>Всегда показывать время доставки или прочтения исходящих сообщений на этом устройстве.</small></span><span class="fp-privacy155-switch"><input id="fpAlwaysRead216" type="checkbox"><span class="fp-privacy155-track"></span></span></label>
+        <div class="fp-privacy155-status" id="fpAlwaysReadStatus217" role="status"></div>
         <label class="fp-privacy155-option" for="fpHideRead216"><span class="fp-privacy155-copy"><b>Скрывать время прочтения</b><small>Собеседники будут видеть галочки, но не точное время, когда вы прочитали их сообщения.</small></span><span class="fp-privacy155-switch"><input id="fpHideRead216" type="checkbox" disabled><span class="fp-privacy155-track"></span></span></label>
         <div class="fp-privacy155-status" id="fpReadStatus216" role="status">Загружаем настройки…</div>
+        <label class="fp-privacy155-option" for="fpBlockForward215"><span class="fp-privacy155-copy"><b>Запретить пересылку моих сообщений</b><small>Другие пользователи не смогут пересылать ваши сообщения. Ранее пересланные сообщения сохранятся.</small></span><span class="fp-privacy155-switch"><input id="fpBlockForward215" type="checkbox" disabled><span class="fp-privacy155-track"></span></span></label>
+        <div class="fp-privacy155-status" id="fpForwardStatus215" role="status">Загружаем настройки…</div>
       </div>`,renderPrivacy);
+      const display=root.querySelector('#fpAlwaysRead216'),displayStatus=root.querySelector('#fpAlwaysReadStatus217'),A=window.FPAppearance215;
+      display.checked=A?.prefs().alwaysRead===true;display.disabled=!A;
+      display.onchange=()=>{try{A.set({alwaysRead:display.checked});displayStatus.textContent='';}catch{display.checked=A.prefs().alwaysRead===true;displayStatus.textContent='Не удалось сохранить настройку.';}};
       const deviceId=settingsDeviceId();
       bindMessagePolicy(root,'#fpBlockForward215','#fpForwardStatus215','/api/profile/messages215','blockForwarding','forward-privacy215',deviceId);
       bindMessagePolicy(root,'#fpHideRead216','#fpReadStatus216','/api/profile/read-privacy216','hideReadTime','read-privacy216',deviceId);
@@ -567,7 +563,9 @@
     function bindMessagePolicy(root,inputSelector,statusSelector,endpoint,field,scope,deviceId){
       const input=root.querySelector(inputSelector),status=root.querySelector(statusSelector);
       let confirmed=false,challenge=null;
-      const current=()=>root.isConnected&&settingsDeviceId()===deviceId;
+      const account=localStorage.getItem('fpchat:account200'),key='policy:'+endpoint+':'+deviceId;
+      const sameOwner=()=>settingsDeviceId()===deviceId&&localStorage.getItem('fpchat:account200')===account;
+      const current=()=>root.isConnected&&sameOwner();
       const load=async()=>{
         const res=await fetch(endpoint+'?'+new URLSearchParams({deviceId}),{cache:'no-store'});
         const data=await res.json();if(!res.ok||!data.ok||typeof data[field]!=='boolean')throw Error('privacy');
@@ -580,8 +578,9 @@
         if(!current())return;
         input.disabled=true;status.textContent=save?'Сохраняем…':'Загружаем настройки…';
         const wanted=input.checked;
+        const perform=async()=>{
         try{
-          if(!save){if(await load()){input.disabled=false;status.textContent='';}return;}
+          if(!save){await waitPrivacy217(key);if(!current())return;if(await load()){input.disabled=false;status.textContent='';}return;}
           let proof215;
           if(challenge){
             const code=window.FPAccount200?.savedCodes().get(challenge.room);
@@ -591,7 +590,7 @@
             const mac=await crypto.subtle.sign('HMAC',key,enc.encode(JSON.stringify(['FPChat/'+scope,deviceId,challenge.nonce,wanted])));
             proof215={nonce:challenge.nonce,mac:Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,'0')).join('')};
           }
-          if(!current())return;
+          if(!sameOwner())return;
           const res=await fetch(endpoint,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,[field]:wanted,proof215})});
           const data=await res.json();if(!res.ok||!data.ok||typeof data[field]!=='boolean')throw Error('privacy');
           if(!current())return;
@@ -599,6 +598,8 @@
           if(challenge&&!await load())return;
           input.disabled=false;status.textContent='Сохранено';
         }catch{if(!current())return;input.checked=confirmed;status.textContent=save?'Не удалось сохранить настройку.':'Не удалось загрузить настройку. Откройте раздел повторно.';input.disabled=!save||!!challenge;}
+        };
+        if(save)await queuePrivacy217(key,perform);else await perform();
       }
       input.onchange=()=>void request(true);void request(false);
     }
@@ -622,12 +623,11 @@
           <button type="button" id="fpDeleteWallpaper215" class="fp-appearance215-action danger">Удалить свои обои</button>
           <div class="fp-appearance215-status" role="status"></div>
         </section>
-        <section class="fp-appearance215-block fp-read-setting216"><label class="fp-privacy155-option" for="fpAlwaysRead216"><span class="fp-privacy155-copy"><b>Всегда показывать время прочтения</b><small>Под прочитанными исходящими сообщениями. Если выключено — по нажатию на галочки.</small></span><span class="fp-privacy155-switch"><input id="fpAlwaysRead216" type="checkbox"><span class="fp-privacy155-track"></span></span></label></section>
         <section class="fp-appearance215-block" id="fpMapTheme215"><h3>Тема карты</h3></section>
       </div>`,renderMain);
       const font=root.querySelector('#fpFont215'),radius=root.querySelector('#fpRadius215'),status=root.querySelector('[role=status]'),file=root.querySelector('#fpWallpaperFile215'),upload=root.querySelector('#fpUploadWallpaper215'),remove=root.querySelector('#fpDeleteWallpaper215');
       const sync=()=>{
-        const p=A.prefs();root.querySelector('#fpAlwaysRead216').checked=p.alwaysRead===true;font.value=p.font;radius.value=p.radius;root.querySelector('#fpFontValue215').textContent=p.font+' px';root.querySelector('#fpRadiusValue215').textContent=p.radius+' px';
+        const p=A.prefs();font.value=p.font;radius.value=p.radius;root.querySelector('#fpFontValue215').textContent=p.font+' px';root.querySelector('#fpRadiusValue215').textContent=p.radius+' px';
         for(const b of root.querySelectorAll('[data-theme-choice215]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice215===A.theme()));
         for(const b of root.querySelectorAll('[data-paper-choice215]'))b.setAttribute('aria-pressed',String(b.dataset.paperChoice215===p.wallpaper));
         root.querySelector('[data-paper-choice215=custom]').hidden=remove.hidden=!A.hasCustom();
@@ -635,7 +635,6 @@
       const change=fn=>{try{fn();status.textContent='';}catch{status.textContent='Не удалось сохранить оформление.';}sync();};
       for(const b of root.querySelectorAll('[data-theme-choice215]'))b.onclick=()=>change(()=>applyTheme(b.dataset.themeChoice215));
       for(const b of root.querySelectorAll('[data-paper-choice215]'))b.onclick=()=>change(()=>A.selectWallpaper(b.dataset.paperChoice215));
-      root.querySelector('#fpAlwaysRead216').onchange=e=>change(()=>A.set({alwaysRead:e.target.checked}));
       font.oninput=()=>change(()=>A.set({font:Number(font.value)}));radius.oninput=()=>change(()=>A.set({radius:Number(radius.value)}));
       root.querySelector('#fpResetShape215').onclick=()=>change(()=>A.set({font:16,radius:18}));
       upload.onclick=()=>file.click();remove.onclick=()=>change(()=>A.deleteWallpaper());
@@ -691,6 +690,8 @@
       if (page === 'profile') return renderProfile();
       if (page === 'notifications') return renderNotifications();
       if (page === 'privacy') return renderPrivacy();
+      if (page === 'privacy-discovery217'||page === 'privacy-presence217') return renderPrivacyToggles217(page);
+      if (page === 'privacy-photo217') return renderPrivacyPhoto217();
       if (page === 'blacklist') return renderBlacklist();
       if (page === 'messages215') return renderMessages215();
       if (page === 'appearance') return renderAppearance();

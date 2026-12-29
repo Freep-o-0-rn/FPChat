@@ -285,7 +285,7 @@ function serializeMessages(messages) {
   return hydrateMessages(messages).map((m) => ({
     ...m,
     created_at: toIsoUtc(m.created_at),
-    delivered_at: toIsoUtc(m.delivered_at),
+    delivered_at: m.status==='read'?null:toIsoUtc(m.delivered_at),
     read_at: null
   }));
 }
@@ -355,7 +355,7 @@ function messageToDto(row) {
     event_type: row.event_type || null,
     event_actor_name: row.event_actor_name || null,
     created_at: toIsoUtc(row.created_at),
-    delivered_at: toIsoUtc(row.delivered_at),
+    delivered_at: row.status==='read'?null:toIsoUtc(row.delivered_at),
     read_at: null,
     sender_name: row.sender_name,
     sender_device_id: row.sender_device_id,

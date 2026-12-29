@@ -21,7 +21,7 @@ function install({app,db,q,accounts,notify}){
   const all=db.prepare('SELECT id,device_id,display_name,access_revoked FROM participants WHERE room_id=? ORDER BY id');
   const get=db.prepare('SELECT id,sender_id,read_at,status,type,deleted_for_all FROM messages WHERE room_id=? AND id=?');
   const write=db.prepare('INSERT OR IGNORE INTO message_reads216(message_id,reader_id,room_id,read_at) VALUES(?,?,?,?)');
-  const batch=db.prepare('SELECT id,sender_id,read_at,status,type,deleted_for_all FROM messages WHERE room_id=? AND id IN (SELECT value FROM json_each(?))');
+  const batch=db.prepare('SELECT id,sender_id,read_at,delivered_at,status,type,deleted_for_all FROM messages WHERE room_id=? AND id IN (SELECT value FROM json_each(?))');
   const loadReads=db.prepare('SELECT message_id,reader_id,read_at FROM message_reads216 WHERE room_id=? AND message_id IN (SELECT value FROM json_each(?))');
   function hidden(device,room){
     const key=scope.owner(device,room),row=readPolicy.get(key);if(row)return row.hidden===1;
@@ -90,7 +90,7 @@ function install({app,db,q,accounts,notify}){
         if(!policy.has(p.device_id))policy.set(p.device_id,hidden(p.device_id,room.public_id));
         return {participantId:p.id,displayName:p.display_name,readAt:policy.get(p.device_id)?null:receipts.get(p.id),hidden:!!policy.get(p.device_id)};
       });
-      output[m.id]={group:people.length>2,count:readers.length,total:others.length,readers};
+      output[m.id]={status:m.status,deliveredAt:m.status==='delivered'&&people.length===2?asIso(m.delivered_at):null,group:people.length>2,count:readers.length,total:others.length,readers};
     }
     res.json({ok:true,messages:output});
   }));

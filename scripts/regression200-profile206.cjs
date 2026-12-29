@@ -137,11 +137,13 @@ run(async({newClient,origin,errors,temp})=>{
   await a.evaluate(()=>document.querySelector('.fp-settings131-back')?.click());
   await a.waitForSelector('[data-open="privacy"]');
   await a.click('[data-open="privacy"]');
+  await a.click('[data-open="privacy-photo217"]');
   await a.waitForSelector('#fpPrivacyPhotoScope206-peers');
   await a.waitForFunction(()=>!document.getElementById('fpPrivacyPhotoScope206-peers').disabled,null,{timeout:16000});
   await a.evaluate(()=>document.getElementById('fpPrivacyPhotoScope206-peers').click());
   await a.waitForFunction(()=>document.getElementById('fpPrivacyStatus155')?.textContent==='Сохранено');
   assert.equal(db.prepare("SELECT photo_scope FROM profile_cards206 WHERE account=(SELECT id FROM accounts200 WHERE login='anna206')").get().photo_scope,'peers');
+  await a.evaluate(()=>document.querySelector('.fp-settings131-back')?.click());
   await a.evaluate(()=>document.querySelector('.fp-settings131-back')?.click());
   await a.waitForSelector('[data-open="profile"]');
   await a.click('[data-open="profile"]');
@@ -180,7 +182,7 @@ run(async({newClient,origin,errors,temp})=>{
   assert.equal(await b.getAttribute(sheet,'data-room206'),rid);
   await b.getByText('Открыть личный чат',{exact:true}).waitFor();
   await snap(b,'profile206-sheet');
-  await b.click(sheet+' .p-face206');await b.waitForSelector('.p-large206');await b.click('.p-x206');
+  await b.click(sheet+' .p-face206');await b.waitForSelector('.fp-avatar-viewer206 [data-slot=current] img');await b.click('.fp-avatar-viewer206 .media-viewer-close');
   await b.click(sheet+' [aria-label="Добавить в контакты"]');
   await b.waitForFunction(async()=> (await FPAccount200.api('contacts201')).contacts.some(c=>c.username==='anna206'));
   await b.click(sheet+' [aria-label="Звук"]');

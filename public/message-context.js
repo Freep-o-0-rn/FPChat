@@ -224,6 +224,25 @@
     return clone;
   }
 
+  // A message preview is not a second interactive receipt owner. Mirror
+  // only receipt presentation, so a privacy/status update cannot leave an
+  // obsolete timestamp in the open preview.
+  function syncReceiptPreview217(original,clone){
+    clone.dataset.status=original.dataset.status||'';
+    const srcMeta=original.querySelector('.meta'),destMeta=clone.querySelector('.meta');
+    const signature=[srcMeta?.innerHTML,original.querySelector('.fp-read216-line')?.outerHTML].join('|');
+    if(clone.fpReceiptSignature217===signature)return;
+    clone.fpReceiptSignature217=signature;
+    if(srcMeta&&destMeta)destMeta.innerHTML=srcMeta.innerHTML;
+    clone.querySelector('.fp-read216-line')?.remove();
+    const line=original.querySelector('.fp-read216-line');
+    if(line)clone.querySelector('.bubble')?.append(line.cloneNode(true));
+    clone.querySelectorAll('.fp-read216-trigger,.fp-read216-line').forEach(control=>{
+      const text=document.createElement('span');text.className=control.className;
+      text.textContent=control.textContent;text.hidden=control.hidden;control.replaceWith(text);
+    });
+  }
+
   function restoreBackgroundScroll(snapshot) {
     if (!snapshot?.box?.isConnected) return;
     // The overlay does not own message geometry. History/viewport/user scroll
@@ -236,6 +255,7 @@
     if (!current) return;
     contextState = null;
     clearTimeout(current.settleTimer216);
+    current.layoutCleanup217?.();
     current.root?.remove();
     document.body.classList.remove('message-context-open');
     if (restoreScroll) restoreBackgroundScroll(current.background);
@@ -358,14 +378,15 @@
   }
 
   async function openViewerFromContext(index) {
-    if (!contextState) return;
-    const media = await ensureMessageMedia(contextState.messageId);
-    if (!contextState || !media?.length || !media[index]) return;
+    const selected=contextState;
+    if (!selected) return;
+    const media = await ensureMessageMedia(selected.messageId);
+    if (contextState!==selected || !media?.length || !media[index]) return;
     contextState.mediaIndex = index;
     contextState.mediaKind = media[index].media_kind || getMediaKindFromDom(contextState.original, index);
     contextState.root.classList.add('message-context-viewer-hidden');
     try {
-      openMediaViewer(media, index);
+      openMediaViewer(media.map(item=>({...item,__fpMessageId:contextState.messageId,canDeleteForAll:contextState.original.classList.contains('mine')})), index);
       installViewerReturnGesture();
     } catch {
       contextState.root.classList.remove('message-context-viewer-hidden');
@@ -415,25 +436,27 @@
     }
   }
 
-  async function copySelectedImage() {
-    if (!contextState || contextState.mediaIndex == null) return false;
+  async function copyImage217(blobPromise) {
     if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
       alert('Этот браузер не поддерживает копирование изображений в буфер обмена.');
       return false;
     }
     try {
-      const messageId = contextState.messageId;
-      const mediaIndex = contextState.mediaIndex;
       // Create ClipboardItem immediately from the user action. Safari/WebKit
       // is stricter about preserving user activation across async media loads.
-      const pngPromise = fetchOriginalMediaBlob(messageId, mediaIndex)
-        .then(({ blob }) => convertImageToPng(blob));
+      const pngPromise = Promise.resolve(blobPromise).then(convertImageToPng);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngPromise })]);
       return true;
     } catch {
       alert('Не удалось скопировать изображение.');
       return false;
     }
+  }
+
+  function copySelectedImage() {
+    if(!contextState||contextState.mediaIndex==null)return Promise.resolve(false);
+    if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')return copyImage217(null);
+    return copyImage217(fetchOriginalMediaBlob(contextState.messageId,contextState.mediaIndex).then(({blob})=>blob));
   }
 
   function extensionForMime(mime) {
@@ -667,12 +690,13 @@
     cluster.className = `message-context-cluster ${messageEl.classList.contains('mine') ? 'mine' : 'incoming'}`;
 
     const viewportMargin = 10;
-    const width = Math.max(220, Math.min(boxRect.width || window.innerWidth, window.innerWidth - viewportMargin * 2));
+    const width = Math.max(1, Math.min(boxRect.width || window.innerWidth, window.innerWidth - viewportMargin * 2));
     const left = Math.max(viewportMargin, Math.min(boxRect.left || viewportMargin, window.innerWidth - width - viewportMargin));
     cluster.style.width = `${width}px`;
     cluster.style.marginLeft = `${left}px`;
 
     const clone = makeContextClone(messageEl, mediaIndex);
+    syncReceiptPreview217(messageEl,clone);
     const nextState = {
       root,
       scroll,
@@ -688,21 +712,10 @@
       point
     };
     const menu = buildMenu(nextState);
-    const menuHeight = menu.children.length*46+12;
-    const spaceBelow = window.innerHeight - sourceRect.bottom;
-    const spaceAbove = sourceRect.top;
-    const menuBefore = spaceBelow < menuHeight + 18 && spaceAbove > menuHeight + 18;
-
-    const topPadding = Math.max(12, Math.min(sourceRect.top, window.innerHeight * 0.62));
-    cluster.style.paddingTop = `${topPadding}px`;
-    if (menuBefore) {
-      cluster.appendChild(menu);
-      cluster.appendChild(clone);
-      menu.classList.add('message-context-menu-before');
-    } else {
-      cluster.appendChild(clone);
-      cluster.appendChild(menu);
-    }
+    // Stable order: reactions, message, menu. Position after measuring actual
+    // children (including async actions and the expandable reaction picker).
+    cluster.append(clone,menu);
+    const menuBefore=false;
     window.FPReactionInteractionManager188?.decorateContext?.(nextState, {
       menu,
       clone,
@@ -743,17 +756,60 @@
       void ensureMessageMedia(messageId);
     }
 
-    requestAnimationFrame(() => {
-      const menuRect = menu.getBoundingClientRect();
-      const cloneRect = clone.getBoundingClientRect();
-      const contentBottom = Math.max(menuRect.bottom, cloneRect.bottom);
-      if (contentBottom > window.innerHeight - 12) {
-        scroll.scrollTop = Math.min(contentBottom - window.innerHeight + 12, Math.max(0, scroll.scrollHeight - scroll.clientHeight));
-      }
-    });
+    installLayout217(nextState,menu,sourceRect);
+  }
+
+  function installLayout217(c,menu,sourceRect){
+    let frame=0;
+    const {root,scroll,cluster,clone}=c;
+    const set=(node,prop,value)=>{if(node.style[prop]!==value)node.style[prop]=value;};
+    const layout=()=>{
+      frame=0;if(contextState!==c||!root.isConnected)return;
+      const vv=window.visualViewport;
+      // Respect the visual viewport when the keyboard/toolbar animates, and
+      // the existing platform safe area. Never write to the chat scroller.
+      set(scroll,'top','max(env(safe-area-inset-top,0px), '+Math.max(0,vv?.offsetTop||0)+'px)');
+      set(scroll,'bottom','max(env(safe-area-inset-bottom,0px), '+Math.max(0,window.innerHeight-(vv?.height||window.innerHeight)-(vv?.offsetTop||0))+'px)');
+      const available=Math.max(0,scroll.clientHeight-24);
+      if(!available)return;
+      const quick=cluster.querySelector('.fp-reaction-quick188');
+      const picker=cluster.querySelector('.fp-reaction-picker188:not([hidden])');
+      const margin=n=>{if(!n)return 0;const style=getComputedStyle(n);return (parseFloat(style.marginTop)||0)+(parseFloat(style.marginBottom)||0);};
+      const natural=n=>n?Math.max(n.offsetHeight,n.scrollHeight+(n.offsetHeight-n.clientHeight)):0;
+      const quickHeight=quick?quick.offsetHeight+margin(quick):0;
+      const menuNatural=natural(menu),cloneNatural=natural(clone);
+      // In short viewports give each interactive region its own scroll area.
+      // If even minimum touch targets do not fit, the outer scroller remains
+      // available rather than placing actions outside the reachable viewport.
+      const pickerHeight=picker?Math.min(natural(picker),Math.max(56,Math.floor(available*.34))):0;
+      if(picker)set(picker,'maxHeight',pickerHeight+'px');
+      const remaining=Math.max(0,available-quickHeight-pickerHeight-margin(picker)-margin(menu)-margin(clone));
+      const minMenu=Math.min(menuNatural,Math.max(88,Math.floor(remaining*.42)));
+      const previewHeight=Math.min(cloneNatural,Math.max(64,remaining-minMenu));
+      const menuHeight=Math.min(menuNatural,Math.max(88,remaining-previewHeight));
+      set(clone,'maxHeight',previewHeight+'px');set(menu,'maxHeight',menuHeight+'px');
+      const height=cluster.offsetHeight-(parseFloat(cluster.style.paddingTop)||0);
+      const cloneOffset=clone.getBoundingClientRect().top-cluster.getBoundingClientRect().top-(parseFloat(cluster.style.paddingTop)||0);
+      const preferred=sourceRect.top-scroll.getBoundingClientRect().top-cloneOffset;
+      const top=Math.max(12,Math.min(preferred,scroll.clientHeight-height-12));
+      set(cluster,'paddingTop',Math.round(top)+'px');
+    };
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(layout);};
+    const observer=new ResizeObserver(schedule);
+    for(const n of [scroll,clone,menu,...cluster.children])observer.observe(n);
+    const changes=new MutationObserver(()=>{for(const child of cluster.children)observer.observe(child);schedule();});
+    changes.observe(cluster,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+    const receiptChanges=new MutationObserver(()=>syncReceiptPreview217(c.original,clone));
+    receiptChanges.observe(c.original,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-status','hidden']});
+    window.visualViewport?.addEventListener('resize',schedule);
+    window.visualViewport?.addEventListener('scroll',schedule);
+    window.addEventListener('resize',schedule);
+    c.layoutCleanup217=()=>{cancelAnimationFrame(frame);observer.disconnect();changes.disconnect();receiptChanges.disconnect();window.visualViewport?.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);};
+    layout();schedule();
   }
 
   document.addEventListener('contextmenu', (event) => {
+    if(contextState&&event.target?.closest?.('.message-context-root')){event.preventDefault();event.stopImmediatePropagation();return;}
     if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line')) return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;
@@ -855,7 +911,7 @@
   });
 
   // Back/Escape must remain responsive during the action-only guard.
-  window.FPMessageContext216=Object.freeze({back:()=>{if(!contextState)return false;closeContext();return true;}});
+  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,back:()=>{if(!contextState)return false;closeContext();return true;}});
 
   window.FPDOM173?.on?.('chat', 'unmounted', () => {
     closeContextBoundary178();

@@ -192,7 +192,8 @@
     "test:214": "node scripts/regression214-forwarding.cjs",
     "test:215": "node scripts/regression215-appearance-privacy.cjs && node scripts/regression213-avatars-browser.cjs",
     "test:216": "node scripts/regression216-read-context.cjs && node scripts/regression191-media-browser.cjs",
-    "test:216.1": "node scripts/regression2161-ios-viewport.cjs && npm run test:2022 && npm run test:2023"
+    "test:216.1": "node scripts/regression2161-ios-viewport.cjs && npm run test:2022 && npm run test:2023",
+    "test:217": "node scripts/regression217-privacy-status.cjs && npm run test:216 && npm run test:216.1"
   },
   "license": "MIT",
   "dependencies": {

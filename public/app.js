@@ -582,6 +582,7 @@ function showBackExitToast(){
   toast._timer=setTimeout(()=>{toast.classList.remove('show');},1800);
 }
 function handleAndroidBackNavigation(){
+  if(window.FPMediaGallery217?.back())return true;
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
   if(window.FPLocation194?.back())return true;
   if(window.FPBack192?.back())return true;
@@ -1450,7 +1451,7 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
       el.addEventListener('click',(e)=>{
         e.preventDefault();e.stopPropagation();
         if(w.dataset.incoming==='1'&&w.dataset.read!=='1')markMessageRead(m.id);
-        openMediaViewer(visualMedia.map(x=>x.item),visualMedia.findIndex(x=>x.idx===idx));
+        openMediaViewer(visualMedia.map(x=>({...x.item,__fpMessageId:m.id,canDeleteForAll:w.classList.contains('mine')})),visualMedia.findIndex(x=>x.idx===idx));
       });
     });
   }

@@ -19,11 +19,11 @@
   body #appRoot[data-main-tab201]:not(.mobile-chat) .fp-settings131{padding-bottom:24px}
   body #appRoot[data-main-tab201]:not(.mobile-chat) .empty-state{padding-bottom:16px}
 }
-body #messages .fp-read216-trigger{color:var(--g202-link,#3390ec);border:0;background:transparent;font:inherit;font-weight:700;padding:2px 3px;cursor:pointer;line-height:1;border-radius:5px;touch-action:manipulation}
-body #messages .fp-read216-trigger:focus-visible{outline:2px solid var(--g202-link)}
-body #messages .fp-read216-line{display:block;min-width:0;max-width:100%;border:0;background:none;text-align:end;color:var(--g202-muted);font:inherit;font-size:11px;line-height:1.25;padding:3px 0 0;align-self:flex-end;cursor:pointer}
-body #messages .fp-read216-line[hidden]{display:none!important}
-body #messages .fp-read216-line:disabled{opacity:1;cursor:default}
+body :is(#messages,.message-context-copy) .fp-read216-trigger{color:var(--g202-link,#3390ec);border:0;background:transparent;font:inherit;font-weight:700;padding:2px 3px;cursor:pointer;line-height:1;border-radius:5px;touch-action:manipulation}
+body :is(#messages,.message-context-copy) .fp-read216-trigger:focus-visible{outline:2px solid var(--g202-link)}
+body :is(#messages,.message-context-copy) .fp-read216-line{display:block;min-width:0;max-width:100%;border:0;background:none;text-align:end;color:var(--g202-muted);font:inherit;font-size:11px;line-height:1.25;padding:3px 0 0;align-self:flex-end;cursor:pointer}
+body :is(#messages,.message-context-copy) .fp-read216-line[hidden]{display:none!important}
+body :is(#messages,.message-context-copy) .fp-read216-line:disabled{opacity:1;cursor:default}
 .fp-read216-overlay{position:fixed;inset:0;z-index:4550;background:#080d1666;backdrop-filter:blur(7px);display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));box-sizing:border-box}
 .fp-read216-sheet{width:min(100%,380px);max-height:80dvh;overflow:auto;background:var(--g202-glass);color:var(--g202-text);border:1px solid var(--g202-edge);border-radius:var(--fp-radius215);padding:12px;box-shadow:var(--g202-shadow)}
 .fp-read216-head,.fp-read216-reader{display:flex;align-items:center;gap:10px;padding:8px}
@@ -34,3 +34,6 @@ body #messages .fp-read216-line:disabled{opacity:1;cursor:default}
 .fp-read216-reader small{margin-left:auto;color:var(--g202-muted)}
 .fp-read-setting216 .fp-privacy155-option{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .message-context-root[data-fp-context-guard216] .message-context-cluster{pointer-events:none}
+
+body :is(#messages,.message-context-copy) .msg[data-status=delivered] .fp-read216-trigger,body .message-context-copy[data-status=delivered] .fp-read216-trigger{color:var(--g202-muted)}
+body .message-context-copy :is(.fp-read216-trigger,.fp-read216-line){pointer-events:none;cursor:default}

@@ -33,7 +33,7 @@ run(async({newClient,errors,temp})=>{
   await policy(b,true);await a.waitForFunction(()=>document.querySelector('.fp-read216-line')?.textContent==='Время прочтения скрыто');assert.equal((await receipt()).data.messages[id].readers[0].readAt,null);assert.equal(await row.getAttribute('data-status'),'read');
   await policy(b,false);await a.waitForFunction(()=>document.querySelector('.fp-read216-line')?.textContent.startsWith('Прочитано'));assert.equal((await receipt()).data.messages[id].readers[0].readAt,first.readAt);
   await policy(a,true);assert.equal((await receipt()).data.messages[id].readers[0].readAt,first.readAt);
-  await settings(a,'appearance');await a.locator('label[for=fpAlwaysRead216]').click();assert(await a.locator('#fpAlwaysRead216').isChecked());
+  await settings(a,'privacy');await a.locator('[data-open=messages215]').click();await a.locator('label[for=fpAlwaysRead216]').click();assert(await a.locator('#fpAlwaysRead216').isChecked());
   // A nonzero test inset is reserved precisely once by the existing bottom nav.
   const geometry=await a.evaluate(()=>{const root=document.getElementById('appRoot'),nav=document.getElementById('fpBottomNav201');root.style.setProperty('--fp-nav-bottom216','34px');const r={height:nav.getBoundingClientRect().height,padding:parseFloat(getComputedStyle(root).paddingBottom),bottom:Math.abs(root.getBoundingClientRect().bottom-nav.getBoundingClientRect().bottom)};root.style.removeProperty('--fp-nav-bottom216');return r;});
   assert.deepEqual(geometry,{height:90,padding:90,bottom:0});

@@ -7,7 +7,9 @@
   let timer=0,epoch=0,modal=null,always=false,controller=null,activeRoom='';
   const enabled=()=>window.FPAppearance215?.prefs().alwaysRead===true;
   const current=()=>typeof state!=='undefined'?String(state.roomId||''):'';
-  const valid=b=>b?.node.isConnected&&current()===b.room&&nodes.get(b.node)===b&&b.node.dataset.status==='read'&&b.node.classList.contains('mine');
+  const statusOf=node=>['delivered','read'].includes(node?.dataset.status)?node.dataset.status:null;
+  const receiptRows='#messages .msg.mine:is([data-status=read],[data-status=delivered])';
+  const valid=b=>b?.node.isConnected&&current()===b.room&&nodes.get(b.node)===b&&statusOf(b.node)===b.status&&!!b.status&&b.node.classList.contains('mine');
   const wants=b=>!document.hidden&&valid(b)&&(b.open||always&&b.visible);
   const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
   const displayTime=at=>{const d=new Date(at);if(!at||!Number.isFinite(d.getTime()))return '';return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):d.toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});};
@@ -22,6 +24,11 @@
     if(!show){n.hidden=true;n.textContent='';return;}
     if(error){n.hidden=!b.open;n.textContent='Не удалось получить время';n.disabled=true;return;}
     if(!d){n.hidden=!b.open;n.textContent='Загрузка…';n.disabled=true;return;}
+    if(b.status==='delivered'){
+      const time=displayTime(d.deliveredAt);
+      n.textContent=time?'Доставлено '+(time.includes(':')&&!time.includes(' ')?'в ':'')+time:'Время доставки недоступно';
+      n.hidden=!(b.open||always&&time);n.disabled=true;return;
+    }
     if(d.group){n.textContent='Прочитали '+d.count+' из '+d.total;n.disabled=false;n.hidden=false;return;}
     const first=d.readers?.[0],time=displayTime(first?.readAt);
     n.textContent=time?'Прочитано '+(time.includes(':')&&!time.includes(' ')?'в ':'')+time:first?.hidden?'Время прочтения скрыто':'Время прочтения недоступно';
@@ -49,15 +56,15 @@
     for(const b of [...pending])if(!wants(b))pending.delete(b);
     if(!list.length)return;
     const info=STORAGE.get(STORAGE.roomState(room));if(!info?.deviceId)return;
-    const revision=epoch,request=new AbortController();controller=request;list.forEach(b=>b.loading=true);
+    const revision=epoch,request=new AbortController(),statuses=new Map(list.map(b=>[b,b.status]));controller=request;list.forEach(b=>b.loading=true);
     try{
       const url='/api/rooms/'+encodeURIComponent(room)+'/read216?'+new URLSearchParams({deviceId:info.deviceId,ids:list.map(b=>b.id).join(',')});
       const r=await fetch(url,{cache:'no-store',signal:request.signal}),data=await r.json();if(!r.ok||!data.ok)throw Error('read');
       if(epoch!==revision||room!==current())return;
-      for(const b of list)if(valid(b)){b.data=data.messages?.[b.id]||{group:false,readers:[]};paint(b);if(modal?.b===b){const show=b.data.group;closeDetails();if(show)openDetails(b);}}
-    }catch{if(!request.signal.aborted&&revision===epoch)for(const b of list)if(valid(b))paint(b,true);}
+      for(const b of list)if(valid(b)&&b.status===statuses.get(b)){const item=data.messages?.[b.id];b.data=item?.status===b.status?item:{status:b.status,group:false,readers:[]};paint(b);if(modal?.b===b){const show=b.data.group;closeDetails();if(show)openDetails(b);}}
+    }catch{if(!request.signal.aborted&&revision===epoch)for(const b of list)if(valid(b)&&b.status===statuses.get(b))paint(b,true);}
     finally{
-      list.forEach(b=>{b.loading=false;if(revision!==epoch&&wants(b))pending.add(b);});
+      list.forEach(b=>{b.loading=false;if((revision!==epoch||b.status!==statuses.get(b))&&wants(b))pending.add(b);});
       if(controller===request)controller=null;if(pending.size&&!timer)timer=setTimeout(flush,45);
     }
   }
@@ -69,31 +76,35 @@
     if(!node?.classList.contains('mine'))return;
     switchRoom(room);
     const id=Number(node.dataset.messageId),meta=node.querySelector('.meta');
-    if(!meta||!Number.isSafeInteger(id)||id<=0||node.dataset.status!=='read')return;
+    const status=statusOf(node);
     let b=nodes.get(node);
-    if(!b||b.id!==id||b.room!==room){b={node,id,room,open:false,visible:!observer,data:null,loading:false};nodes.set(node,b);}
+    if(!meta||!Number.isSafeInteger(id)||id<=0||!status){if(b){node.querySelector('.fp-read216-line')?.remove();observer?.unobserve(node);observed.delete(node);nodes.delete(node);}return;}
+    if(!b||b.id!==id||b.room!==room){b={node,id,room,status,open:false,visible:!observer,data:null,loading:false};nodes.set(node,b);}
+    else if(b.status!==status){b.status=status;b.data=null;if(modal?.b===b)closeDetails();}
     // The legacy renderer owns time and status, replace only the existing
     // double-check after each update. Avoid nested buttons/cloned listeners.
     const old=meta.querySelector('.fp-read216-trigger');
     if(!old){const tick=Array.from(meta.children).find(n=>n.textContent==='✓✓');
-      if(tick){const button=el('button','fp-read216-trigger','✓✓');button.type='button';button.setAttribute('aria-label','Время прочтения');button.onclick=e=>{e.preventDefault();e.stopPropagation();if(!valid(b))return;if(always&&b.data?.group){openDetails(b);return;}b.open=!b.open;b.data=null;paint(b);if(b.open)queue(b);};tick.replaceWith(button);}}
+      if(tick){const button=el('button','fp-read216-trigger','✓✓');button.type='button';button.onclick=e=>{e.preventDefault();e.stopPropagation();if(!valid(b))return;if(always&&b.status==='read'&&b.data?.group){openDetails(b);return;}b.open=!b.open;if(!b.open&&!always)b.data=null;paint(b);if(wants(b)&&!b.data)queue(b);};tick.replaceWith(button);}}
+    meta.querySelector('.fp-read216-trigger')?.setAttribute('aria-label',status==='read'?'Время прочтения':'Время доставки');
     for(const n of observed)if(!n.isConnected){observer?.unobserve(n);observed.delete(n);}
     if(always){if(!observed.has(node)){observed.add(node);observer?.observe(node);}if(b.visible&&!b.data)queue(b);}
+    if(wants(b)&&!b.data)queue(b);
     if(b.open||always)paint(b);
   }
   function invalidate(payload){
     if(payload?.roomId!==current())return false;
     epoch++;controller?.abort();pending.clear();closeDetails();
-    for(const node of document.querySelectorAll('#messages .msg.mine[data-status=read]')){
+    for(const node of document.querySelectorAll(receiptRows)){
       const b=nodes.get(node);if(!b)continue;
-      if(payload.messageId&&b.id!==Number(payload.messageId))continue;
-      b.data=null;paint(b);if(wants(b))queue(b);
+      if(!payload.messageId||b.id===Number(payload.messageId)){b.data=null;paint(b);}
+      if(wants(b)&&!b.data)queue(b);
     }
     return true;
   }
   function syncPreference(){
     const next=enabled();if(next===always)return;always=next;
-    for(const node of document.querySelectorAll('#messages .msg.mine[data-status=read]')){
+    for(const node of document.querySelectorAll(receiptRows)){
       mount(node);const b=nodes.get(node);if(!b)continue;
       if(!always){b.visible=!observer;observer?.unobserve(node);observed.delete(node);if(!b.open)b.data=null;}
       paint(b);

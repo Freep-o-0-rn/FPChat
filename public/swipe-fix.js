@@ -337,6 +337,7 @@
     },
     reservedTouch(event){return event?.pointerType!=='mouse'&&Boolean(swipe?.route||animation192?.committing);},
     back(){
+      if(window.FPMediaGallery217?.back())return true;
       if(animation192?.committing)return true;
       const route=resolve192();if(!route)return false;
       restore192();swipe=null;route.close();return true;

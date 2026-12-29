@@ -15,6 +15,7 @@ const openPrivacy=async p=>{
   await p.evaluate(()=>setView('settings'));
   await p.waitForSelector('[data-open="privacy"]');
   await p.click('[data-open="privacy"]');
+  await p.click('[data-open="privacy-photo217"]');
   await p.waitForSelector('#fpPrivacyPhotoScope206-none');
   await p.waitForFunction(()=>[...document.querySelectorAll('input[name="fpPrivacyPhotoScope206"]')].every(r=>!r.disabled),null,{timeout:16000});
 };

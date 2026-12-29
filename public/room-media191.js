@@ -54,7 +54,7 @@ async function load(a,cursor=null,preserve=false){
  a.content.scrollTop=savedTop;
  }catch(e){if(!live(a)||signal.aborted)return;a.content.replaceChildren(el('div','fp-media191-status','Не удалось загрузить медиатеку'),button('Повторить',()=>void load(a,cursor)));a.prev.disabled=!a.stack.length;}
 }
-function open(room){
+function open(room,initialKind='media'){
  if(String(state.roomId)!==String(room)||chatViewReadyRoomId!==room)return;
  close();const view=captureRoomView170(),root=el('section','fp-room-media191');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Информация о чате');
  const head=el('header','fp-media191-head'),back=button('‹ Назад',close),title=el('strong','',state.roomNames[room]||'Комната '+shortId(room));head.append(back,title);
@@ -66,12 +66,12 @@ function open(room){
    info.append(el('small','','Приватная комната · '+sync+until));
  }
  const tabs=el('nav','fp-media191-tabs'),content=el('div','fp-media191-content'),footer=el('footer','fp-media191-footer'),label=el('span','','Страница 1');
- const a={room,view,root,content,kind:'media',cursor:null,next:null,stack:[],urls:new Set(),controller:new AbortController(),trigger:document.getElementById('roomInfo191'),pageLabel:label,release:null};
+ const a={room,view,root,content,kind:initialKind==='image'?'image':'media',cursor:null,next:null,stack:[],urls:new Set(),controller:new AbortController(),trigger:document.getElementById('roomInfo191'),pageLabel:label,release:null};
  a.prev=button('‹ Новее',()=>{if(a.stack.length)void load(a,a.stack.pop());});
  a.more=button('Старее ›',()=>{if(a.next){a.stack.push(a.cursor);void load(a,a.next);}});
  footer.append(a.prev,label,a.more);const panel=el('div','fp-media191-panel');panel.append(head,info,tabs,content,footer);root.append(panel);root.onclick=e=>{if(e.target===root)close();};
  for(const [kind,name] of [['media','Медиа'],['image','Фото'],['video','Видео'],['file','Файлы'],['audio','Голосовые'],['checklist','Списки']]){
-  const b=button(name,()=>{if(!live(a)||a.kind===kind)return;a.kind=kind;a.stack=[];for(const x of tabs.children)x.setAttribute('aria-selected',String(x===b));void load(a);});b.setAttribute('role','tab');b.setAttribute('aria-selected',String(kind===a.kind));tabs.append(b);
+  const b=button(name,()=>{if(!live(a)||a.kind===kind)return;a.kind=kind;a.stack=[];for(const x of tabs.children)x.setAttribute('aria-selected',String(x===b));void load(a);});b.dataset.mediaKind191=kind;b.setAttribute('role','tab');b.setAttribute('aria-selected',String(kind===a.kind));tabs.append(b);
  }
  tabs.setAttribute('role','tablist');active=a;document.body.append(root);a.release=window.FPLayer173?.claim('modal','room-media191');
  view.context?.signal?.addEventListener('abort',()=>{if(active===a)close();},{once:true,signal:a.controller.signal});
@@ -85,5 +85,5 @@ function invalidate(room,id){
  a.refreshTimer=setTimeout(()=>{if(live(a))void load(a,a.cursor,true);},180);
 }
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.querySelector('.media-viewer-overlay')){e.preventDefault();close();}},true);
-window.FPRoomMedia191=Object.freeze({open,close,invalidate,isOpen:()=>!!active});
+window.FPRoomMedia191=Object.freeze({open,close,invalidate,showPhotos(room){if(active?.room===room){if(active.kind!=='image')active.root.querySelector('[data-media-kind191=image]')?.click();}else open(room,'image');},isOpen:()=>!!active});
 })();

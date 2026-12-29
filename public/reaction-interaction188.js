@@ -438,9 +438,6 @@
     strip.setAttribute('aria-label', 'Быстрые реакции');
     contextState.cluster.insertBefore(strip, clone);
 
-    const currentPadding = Number.parseFloat(contextState.cluster.style.paddingTop) || 0;
-    const reserve = 54;
-    contextState.cluster.style.paddingTop = `${Math.max(12, currentPadding - reserve)}px`;
     stats.quickOpens += 1;
 
     void Promise.all([

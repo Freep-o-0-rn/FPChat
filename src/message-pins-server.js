@@ -135,7 +135,7 @@ function installMessagePinsServer({
       event_type: row.event_type || null,
       event_actor_name: row.event_actor_name || null,
       created_at: toIsoUtc(row.created_at),
-      delivered_at: toIsoUtc(row.delivered_at),
+      delivered_at: row.status==='read'?null:toIsoUtc(row.delivered_at),
       read_at: null,
       edited_at: toIsoUtc(row.edited_at),
       deleted_for_all: Boolean(row.deleted_for_all),
