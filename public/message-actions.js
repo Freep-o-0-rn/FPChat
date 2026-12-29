@@ -296,7 +296,7 @@
         try { plain = await decryptRoomText(roomId, message); } catch {}
         if (message.type === 'media') {
           const media = Array.isArray(message.media) ? message.media : [];
-          text = plain.trim() || (media.length > 1 ? 'Альбом' : media[0]?.media_kind === 'video' ? 'Видео' : 'Фото');
+          text = plain.trim() || buildMediaFallbackText(media,'');
         } else {
           text = plain;
         }

@@ -1,0 +1,41 @@
+/* Compact attachment popover, deliberately no full-screen dimming. */
+body:has(#appRoot) dialog.fp-checklist-dialog189.fp-attachments211{
+ position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(252px,calc(100vw - 20px));
+ max-height:calc(100dvh - 20px);padding:5px;border-radius:15px;
+ box-shadow:0 8px 30px #0004,inset 0 0 0 1px var(--g202-edge);overflow:auto;overscroll-behavior:contain
+}
+dialog.fp-attachments211::backdrop{background:transparent}
+dialog.fp-attachments211 .fp-checklist-panel189{gap:1px}
+dialog.fp-attachments211 button.fp-attachment211-row{
+ display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:13px;
+ width:100%;min-height:46px;padding:10px 12px;font:inherit;font-weight:500;
+ background:transparent;border:0;border-radius:10px;color:var(--g202-text,var(--text));cursor:pointer
+}
+dialog.fp-attachments211 button.fp-attachment211-row:is(:hover,:active,:focus-visible){background:var(--g202-active,var(--panel))}
+.fp-attachment211-row svg{width:22px;height:22px;flex:none;color:var(--g202-link,var(--accent))}
+@media(prefers-reduced-motion:no-preference){
+ dialog.fp-attachments211[open]{animation:fpAttachEnter211 .14s ease-out both;transform-origin:bottom left}
+ @keyframes fpAttachEnter211{from{opacity:0;scale:.97;translate:0 5px}to{opacity:1;scale:1;translate:0 0}}
+}
+/* Document cards use a file icon rather than an image/video thumbnail. */
+.fp-file211-list{display:grid;gap:5px;max-width:100%;min-width:0}
+.fp-file211-card{
+ display:flex;align-items:center;gap:10px;min-width:0;width:min(300px,64vw);max-width:100%;
+ min-height:56px;color:inherit;text-align:left;font:inherit;padding:5px 2px;background:transparent;
+ border:0;border-radius:10px;cursor:pointer;box-sizing:border-box
+}
+.fp-file211-card:active{opacity:.75}.fp-file211-card:disabled{cursor:wait;opacity:.8}
+.fp-file211-icon{width:40px;height:40px;border-radius:13px;flex:none;display:grid;place-items:center;background:var(--g202-primary,var(--accent));color:white}
+.fp-file211-icon svg{width:23px;height:23px}
+.fp-file211-copy{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;text-align:left}
+.fp-file211-copy strong{display:block;font-size:14px;font-weight:650;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+.fp-file211-copy small{display:block;font-size:12px;opacity:.78;overflow-wrap:anywhere;line-height:1.25}
+.fp-file211-download{display:grid;place-items:center;width:30px;height:34px;flex:none;color:var(--g202-link,var(--accent))}
+.fp-file211-download svg{width:22px;height:22px}
+.fp-file211-card:focus-visible{outline:2px solid var(--g202-link,var(--accent));outline-offset:-2px}
+.media-preview-grid.fp-file211-preview-list{display:flex;flex-direction:column;gap:7px;min-width:0;overflow:auto;max-height:48dvh}
+.fp-file211-preview-list .media-preview-item{
+ display:flex;align-items:center;gap:10px;aspect-ratio:auto!important;min-height:64px;height:auto;
+ padding:10px 45px 10px 10px;position:relative;box-sizing:border-box;background:var(--g202-field,var(--panel));border-radius:12px;overflow:hidden
+}
+.fp-file211-preview-list .media-item-remove{top:50%;transform:translateY(-50%);right:8px;min-width:34px;min-height:34px;color:var(--text);background:var(--g202-surface,var(--panel))}

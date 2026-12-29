@@ -12,8 +12,8 @@ const cursor=row=>[row.message_id,row.file_order,row.id].join(':');
 function installMediaLibrary191({app,db,q}){
  db.exec("CREATE INDEX IF NOT EXISTS idx_media191_room_order ON media(room_id,message_id,file_order,id) WHERE status='attached'; CREATE INDEX IF NOT EXISTS idx_media191_room_kind_order ON media(room_id,media_kind,message_id,file_order,id) WHERE status='attached'; CREATE INDEX IF NOT EXISTS idx_checklist191_room_message ON message_checklists(room_id,message_id)");
  const visible="m.room_id=? AND COALESCE(m.deleted_for_all,0)=0 AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.room_id=m.room_id AND h.message_id=m.id AND h.device_id=?)";
- const select="SELECT a.id,a.public_id,a.message_id,a.file_order,a.media_kind,a.mime_type,a.width,a.height,a.duration_seconds,a.size_bytes,a.encrypted_size_bytes,a.thumb_encrypted_size_bytes,m.created_at,m.ciphertext,m.iv,p.display_name AS sender_name FROM media a JOIN messages m ON m.id=a.message_id AND m.room_id=a.room_id JOIN participants p ON p.id=m.sender_id WHERE a.room_id=? AND a.status='attached' AND "+visible;
- const filters={media:"a.media_kind IN ('image','video')",image:"a.media_kind='image'",video:"a.media_kind='video'",audio:"a.media_kind='audio'"};
+ const select="SELECT a.id,a.public_id,a.message_id,a.file_order,a.media_kind,a.mime_type,a.width,a.height,a.duration_seconds,a.size_bytes,a.encrypted_size_bytes,a.thumb_encrypted_size_bytes,CASE WHEN a.media_kind='file' THEN a.original_name_ciphertext END AS original_name_ciphertext,CASE WHEN a.media_kind='file' THEN a.original_name_iv END AS original_name_iv,m.created_at,m.ciphertext,m.iv,p.display_name AS sender_name FROM media a JOIN messages m ON m.id=a.message_id AND m.room_id=a.room_id JOIN participants p ON p.id=m.sender_id WHERE a.room_id=? AND a.status='attached' AND "+visible;
+ const filters={media:"a.media_kind IN ('image','video')",image:"a.media_kind='image'",video:"a.media_kind='video'",audio:"a.media_kind='audio'",file:"a.media_kind='file'"};
  const stmt=new Map();
  function query(kind,dir,hasCursor){
    const k=kind+':'+dir+':'+hasCursor;
@@ -25,7 +25,7 @@ function installMediaLibrary191({app,db,q}){
  }
  const source=db.prepare(select+" AND "+filters.media+" AND a.public_id=?");
  const checklist=db.prepare("SELECT m.id AS message_id,m.created_at,m.ciphertext,m.iv,p.display_name AS sender_name,c.mode,c.revision,json_array_length(c.items_json) AS total,(SELECT COUNT(*) FROM json_each(c.items_json) i WHERE json_extract(i.value,'$.checked')=1) AS checked FROM message_checklists c JOIN messages m ON m.id=c.message_id AND m.room_id=c.room_id JOIN participants p ON p.id=m.sender_id WHERE c.room_id=? AND "+visible+" AND m.id<? ORDER BY m.id DESC LIMIT ?");
- const mediaDto=r=>({...r,__fpMessageId:r.message_id,__fpMediaOrder:r.file_order,thumbnail_url:r.media_kind==='audio'?null:'/api/media/'+encodeURIComponent(r.public_id)+'/thumb'});
+ const mediaDto=r=>({...r,__fpMessageId:r.message_id,__fpMediaOrder:r.file_order,thumbnail_url:['audio','file'].includes(r.media_kind)?null:'/api/media/'+encodeURIComponent(r.public_id)+'/thumb'});
  function read(room,device,kind,dir,anchor,limit){
    const result=query(kind,dir,!!anchor).all(room,room,device,...(anchor||[]),limit+1);
    return {rows:result.slice(0,limit),hasMore:result.length>limit};

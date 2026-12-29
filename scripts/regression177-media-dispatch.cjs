@@ -54,7 +54,7 @@ assert((media.match(/manager\.dispatch/g)||[]).length===1,'photo/album/video mus
 console.log('PASS one media preview entry dispatches exactly one existing media executor');
 console.log('PASS media uploadId/retry/cancel/operation/message worker remains unchanged');
 console.log('PASS photo/album/video share one executor and one dispatcher adapter');
-console.log('PASS generic document/file path remains unsupported and is not invented');
+console.log('PASS photo/video path still filters generic documents; explicit File mode is separate');
 console.log('PASS media contract remains intact after ready-voice transfer');
 
 run(async({browser,origin,errors})=>{
@@ -195,13 +195,13 @@ run(async({browser,origin,errors})=>{
         accept:document.getElementById('mediaFileInput')?.getAttribute('accept')||''
       };
     });
-    assert.equal(unsupported.preview,false,'generic PDF must not enter current media preview path');
+    assert.equal(unsupported.preview,false,'generic PDF must not enter photo/video preview mode');
     assert.equal(unsupported.accept,'image/*,video/*','attachment input must remain image/video only');
 
     console.log('PASS single photo sends through dispatcher and existing media executor');
     console.log('PASS album sends through the same dispatcher adapter as one media message');
     console.log('PASS video sends through the same dispatcher adapter as one media message');
-    console.log('PASS current unsupported generic file is rejected before media send path');
+    console.log('PASS photo/video picker still rejects generic files');
   } finally {
     await page.evaluate(async()=>{
       if(window.__fp17719?.originalSend)WebSocket.prototype.send=window.__fp17719.originalSend;

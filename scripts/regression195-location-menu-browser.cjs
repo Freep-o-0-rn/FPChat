@@ -30,7 +30,7 @@ run(async({newClient,origin,errors})=>{
     latitude+=0.001;
     await page.context().setGeolocation({latitude,longitude:82.92,accuracy:10});
     await page.locator('.composer-attach').click();
-    await page.getByRole('button',{name:'Геолокация',exact:true}).click();
+    await page.getByRole('button',{name:'Геопозиция',exact:true}).click();
     const dialog=page.locator('.fp-loc-dialog194[open]');
     await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
     const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/locations'));

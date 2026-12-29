@@ -36,7 +36,7 @@ for(const forbidden of [
   assert(!managerBlock.includes(forbidden),'MediaManager took forbidden media implementation: '+forbidden);
 }
 
-const openStart=app.indexOf('async function openMediaPreviewFromFiles(rawFiles)');
+const openStart=app.indexOf('async function openMediaPreviewFromFiles(rawFiles,fileMode=false)');
 const closeWorkerStart=app.indexOf('function closeMediaPreviewModalWorker177(preview)',openStart);
 assert(openStart>=0&&closeWorkerStart>openStart,'existing preview open worker missing');
 const openBlock=app.slice(openStart,closeWorkerStart);

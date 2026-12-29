@@ -23,6 +23,7 @@
     const plain = String(text || '').trim();
     if (plain) return plain;
     const media = Array.isArray(message?.media) ? message.media : [];
+    if (media.some(m=>m?.media_kind==='file')) return media.length===1?'Файл':'Файлы';
     if (media.length > 1) return 'Альбом';
     if (media[0]?.media_kind === 'video') return 'Видео';
     if (media.length === 1) return 'Фото';
@@ -238,7 +239,7 @@
     card.className = `fp-pins114-card${isMine(pin) ? ' mine' : ''}`;
     card.dataset.messageId = String(pin.messageId);
     const extra = media.length > 1 ? media.length - 1 : 0;
-    const thumb = pin.message?.type === 'media' && first
+    const thumb = pin.message?.type === 'media' && first && first.media_kind!=='file'
       ? `<span class="fp-pins114-thumb"><img class="fp-pins114-thumb-img" alt="" draggable="false" hidden><span class="fp-pins114-thumb-fallback">${first.media_kind === 'video' ? '▶' : '▧'}</span>${first.media_kind === 'video' ? '<span class="fp-pins114-play">▶</span>' : ''}${extra ? `<span class="fp-pins114-extra">+${extra}</span>` : ''}</span>`
       : '';
     card.innerHTML = `<span class="fp-pins114-bubble"><span class="fp-pins114-author"></span><span class="fp-pins114-content">${thumb}<span class="fp-pins114-text"></span></span><span class="fp-pins114-meta"><span class="fp-pins114-badge ${scope}">${scope === 'personal' ? 'Личный' : 'Общий'}</span><span class="fp-pins114-time"></span></span></span>`;

@@ -99,7 +99,7 @@ function installScheduled193({app,db,q,isRoomOpen,userBlocks,messageToDto,broadc
     if(type==='text'&&req.body.mediaIds?.length)return bad(res,400,'MEDIA_UNAVAILABLE');
     const create=db.transaction(()=>{
       const media=type==='media'?q.listPendingMediaByIds.all(a.room.id,JSON.stringify(ids)):[];
-      if(media.length!==ids.length||media.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==a.deviceId||!['image','video'].includes(m.media_kind)))return false;
+      if(media.length!==ids.length||media.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==a.deviceId||!['image','video','file'].includes(m.media_kind)))return false;
       const created=query.insert.run(a.room.id,a.sender.id,id,p.ciphertext,p.iv,replyId,p.dueAt,type);
       for(const m of media)if(query.reserve.run(created.lastInsertRowid,m.id,a.room.id,a.deviceId).changes!==1)throw Error('reservation conflict');
       return true;

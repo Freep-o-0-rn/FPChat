@@ -185,7 +185,8 @@
     "test:207": "node scripts/regression207-browser-boundary.cjs",
     "test:208": "node scripts/regression208-face-id-pin-pad.cjs",
     "test:209": "node scripts/regression209-idle-navigation.cjs",
-    "test:210": "node scripts/regression210-security-server.cjs && node scripts/regression210-security-browser.cjs"
+    "test:210": "node scripts/regression210-security-server.cjs && node scripts/regression210-security-browser.cjs",
+    "test:211": "node scripts/regression211-attachments-browser.cjs"
   },
   "license": "MIT",
   "dependencies": {

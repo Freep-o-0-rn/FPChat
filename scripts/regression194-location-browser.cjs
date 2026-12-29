@@ -49,7 +49,7 @@ run(async({newClient,origin,errors})=>{
  for(const page of [sender,receiver])page.on('request',r=>{if(r.url().includes('location-map194.html')||r.url().includes('tiles.openfreemap.org'))mapRequests++;});
  const open=async()=>{
    await sender.locator('.composer-attach').click();
-   await sender.getByRole('button',{name:'Геолокация',exact:true}).click();
+   await sender.getByRole('button',{name:'Геопозиция',exact:true}).click();
    await sender.locator('.fp-loc-dialog194[open]').waitFor();
  };
  const pickTheme=async (page,host,label)=>{

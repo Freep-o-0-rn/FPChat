@@ -80,7 +80,7 @@ assert(keyboard.includes('applyKeyboardState(Boolean(focused && obscured >= thre
   'keyboard open decision changed');
 assert(keyboard.includes('padding-bottom: 8px !important;'),
   'iOS keyboard composer padding changed');
-assert(keyboard.includes('bottom: 66px !important;'),
+assert(keyboard.includes('bottom: 72px !important;'),
   'iOS keyboard new-message-pill position changed');
 
 // Preserve default safe-area formulas.

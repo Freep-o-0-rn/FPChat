@@ -95,18 +95,18 @@
         if (btn?.isConnected) btn.textContent = '…';
         safeProgress(prog, `Загрузка ${Math.round(i / total * 100)}%`);
         const encryptedFile = await encryptBlobForKey(context.key, item.file); guard();
-        const encryptedThumb = await encryptBlobForKey(context.key, item.thumbnailBlob); guard();
+        const encryptedThumb = item.kind==='file'?null:await encryptBlobForKey(context.key, item.thumbnailBlob); guard();
         const nameEnc = await encryptTextForKey(context.key, item.file.name || 'media'); guard();
         item.uploadId ||= crypto.randomUUID().replaceAll('-', '');
         const fd = new FormData();
         for (const [key, value] of Object.entries({deviceId, uploadId:item.uploadId,
           originalNameCiphertext:nameEnc.ciphertext, originalNameIv:nameEnc.iv,
-          mimeType:item.file.type, mediaKind:item.kind, sizeBytes:item.file.size,
-          encryptedSizeBytes:encryptedFile.size, thumbSizeBytes:item.thumbnailBlob.size,
-          thumbEncryptedSizeBytes:encryptedThumb.size, width:item.width || 0,
+          mimeType:item.kind==='file'?'application/octet-stream':item.file.type, mediaKind:item.kind, sizeBytes:item.file.size,
+          encryptedSizeBytes:encryptedFile.size, thumbSizeBytes:item.thumbnailBlob?.size||0,
+          thumbEncryptedSizeBytes:encryptedThumb?.size||0, width:item.width || 0,
           height:item.height || 0, durationSeconds:item.durationSeconds || 0, fileOrder:i})) fd.append(key, String(value));
         fd.append('encryptedFile', encryptedFile, 'file.bin');
-        fd.append('encryptedThumbnail', encryptedThumb, 'thumb.bin');
+        if(encryptedThumb)fd.append('encryptedThumbnail', encryptedThumb, 'thumb.bin');
         try {
           item.uploadedMedia = await uploadEncryptedMediaXhr(roomId, deviceId, fd, (loaded, bytes) => {
             if (!operation.signal.aborted && bytes) safeProgress(prog, `Загрузка ${Math.round((i + loaded / bytes) / total * 100)}%`);

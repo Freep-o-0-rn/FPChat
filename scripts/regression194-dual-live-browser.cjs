@@ -33,7 +33,7 @@ run(async({newClient,origin,errors})=>{
  }
  const open=async page=>{
    await page.locator('.composer-attach').click();
-   await page.getByRole('button',{name:'Геолокация',exact:true}).click();
+   await page.getByRole('button',{name:'Геопозиция',exact:true}).click();
    const dialog=page.locator('.fp-loc-dialog194[open]');
    await dialog.getByRole('radio',{name:'Транслировать геопозицию'}).check();
    await dialog.getByRole('button',{name:'Начать трансляцию'}).click();
@@ -120,7 +120,7 @@ run(async({newClient,origin,errors})=>{
  // A newly opened manual picker inherits the same preference. Changing the map
  // appearance must keep the pending point until the user confirms it.
  await sender.locator('.composer-attach').click();
- await sender.getByRole('button',{name:'Геолокация',exact:true}).click();
+ await sender.getByRole('button',{name:'Геопозиция',exact:true}).click();
  await sender.getByRole('button',{name:'Выбрать на карте',exact:true}).click();
  const manual=sender.getByRole('dialog',{name:'Выбрать на карте',exact:true});
  const map=manual.frameLocator('iframe');

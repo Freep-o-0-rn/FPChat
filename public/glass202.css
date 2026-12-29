@@ -245,6 +245,11 @@ body .message-context-copy .bubble:has(> .media-grid) > .meta { margin-top: 4px;
 body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-top: 5px; }
 #messages .media-tile { border-radius: 12px; }
 
+/* 211: more breathing room without changing the keyboard/recording owner. */
+#appRoot .chat-view .composer{gap:9px;padding:10px 18px 14px}
+#appRoot .composer .composer-send{width:46px;height:46px;flex:0 0 46px;font-size:20px;box-shadow:0 2px 6px rgba(35,108,184,.16)}
+#appRoot .composer .composer-send svg{width:24px;height:24px}
+#appRoot .composer .composer-send:disabled{box-shadow:none}
 /* Native scrollbar remains usable without a bright track in dark mode. */
 #appRoot :is(#messages,#chatRows,.content:not(.chat-content)) {
   scrollbar-color: var(--g202-scroll-thumb) transparent;
@@ -258,13 +263,13 @@ body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-t
      browsers expose the physical cutout/gesture area through env(). Keep a
      comfortable minimum even when the reported inset is zero. */
   #appRoot {
-    --g202-composer-bottom: max(20px, calc(10px + env(safe-area-inset-bottom, 0px)));
+    --g202-composer-bottom: max(26px, calc(16px + env(safe-area-inset-bottom, 0px)));
   }
   html.fp-keyboard-open #appRoot { --g202-composer-bottom: 8px; }
   #appRoot .chat-view .composer {
-    padding: 8px max(12px, env(safe-area-inset-right, 0px)) var(--g202-composer-bottom) max(12px, env(safe-area-inset-left, 0px));
+    padding: 10px max(16px, calc(6px + env(safe-area-inset-right, 0px))) var(--g202-composer-bottom) max(16px, calc(6px + env(safe-area-inset-left, 0px)));
   }
-  #appRoot .chat-view .new-messages-pill { bottom: calc(58px + var(--g202-composer-bottom)); }
+  #appRoot .chat-view .new-messages-pill { bottom: calc(64px + var(--g202-composer-bottom)); }
   #appRoot .content.chat-content { border-left: 0; }
   body #appRoot[data-pane] .chat-view .chat-header {
     min-height: 58px;

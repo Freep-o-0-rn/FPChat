@@ -194,7 +194,7 @@ const q = {
   listExpiredSoloInviteRooms: db.prepare(`SELECT i.room_id FROM invites i JOIN rooms r ON r.id=i.room_id WHERE r.status='open' AND i.expires_at<=datetime('now') AND i.used_at IS NULL AND (SELECT COUNT(*) FROM participants p WHERE p.room_id=i.room_id AND p.access_revoked=0)<2`),
 
   createMedia: db.prepare(`INSERT INTO media (public_id, room_id, status, file_order, server_filename, thumbnail_filename, original_name_ciphertext, original_name_iv, mime_type, media_kind, size_bytes, encrypted_size_bytes, thumb_size_bytes, thumb_encrypted_size_bytes, width, height, duration_seconds) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-  listMediaByMessageId: db.prepare(`SELECT id, public_id, mime_type, media_kind, size_bytes, encrypted_size_bytes, width, height, duration_seconds, file_order FROM media WHERE message_id=? ORDER BY file_order ASC, id ASC`),
+  listMediaByMessageId: db.prepare(`SELECT id, public_id, mime_type, media_kind, size_bytes, encrypted_size_bytes, width, height, duration_seconds, file_order, CASE WHEN media_kind='file' THEN original_name_ciphertext END AS original_name_ciphertext, CASE WHEN media_kind='file' THEN original_name_iv END AS original_name_iv FROM media WHERE message_id=? ORDER BY file_order ASC, id ASC`),
   listPendingMediaByIds: db.prepare(`SELECT * FROM media WHERE room_id=? AND id IN (SELECT value FROM json_each(?)) ORDER BY file_order ASC, id ASC`),
   attachMediaToMessage: db.prepare(`UPDATE media SET status='attached', message_id=?, updated_at=datetime('now') WHERE id=? AND room_id=? AND status='pending' AND message_id IS NULL`),
   findMediaByPublicId: db.prepare(`SELECT * FROM media WHERE public_id=?`),
@@ -267,7 +267,7 @@ function systemEventText(message, hideActor = false) {
 function hydrateMessages(messages) {
   return messages.map((m) => ({
     ...m,
-    media: m.type === 'media' ? q.listMediaByMessageId.all(m.id).map((item) => ({ ...item, thumbnail_url: `/api/media/${item.public_id}/thumb` })) : []
+    media: m.type === 'media' ? q.listMediaByMessageId.all(m.id).map((item) => ({ ...item, thumbnail_url: item.media_kind==='file'?null:`/api/media/${item.public_id}/thumb` })) : []
   }));
 }
 function normalizeHistoryLimit(value) {
@@ -494,6 +494,7 @@ function mediaToDto(media, req) {
     height: media.height,
     duration_seconds: media.duration_seconds,
     file_order: media.file_order,
+    ...(media.media_kind==='file'?{original_name_ciphertext:media.original_name_ciphertext,original_name_iv:media.original_name_iv}:{}),
     thumbnail_url: media.thumbnail_filename ? `${domainMigration195 ? '' : getBaseUrl(req)}/api/media/${media.public_id}/thumb` : null
   };
 }
@@ -1057,20 +1058,34 @@ app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedF
   const mimeType = String(req.body?.mimeType || '');
   const mediaKind = String(req.body?.mediaKind || '');
   const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime']);
-  if (!allowed.has(mimeType)) return res.status(400).json({ ok: false, error: 'mime not allowed' });
-  if (!['image', 'video'].includes(mediaKind)) return res.status(400).json({ ok: false, error: 'mediaKind invalid' });
+  if (mediaKind==='file'?mimeType!=='application/octet-stream':!allowed.has(mimeType)) return res.status(400).json({ ok: false, error: 'mime not allowed' });
+  if (!['image', 'video','file'].includes(mediaKind)) return res.status(400).json({ ok: false, error: 'mediaKind invalid' });
   const sizeBytes = Number(req.body?.sizeBytes || 0);
   if (mediaKind === 'image' && sizeBytes > 10 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'image too large' });
   if (mediaKind === 'video' && sizeBytes > 100 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'video too large' });
   const encryptedFile = req.files?.encryptedFile?.[0];
   if (!encryptedFile) return res.status(400).json({ ok: false, error: 'encryptedFile required' });
   const encryptedThumb = req.files?.encryptedThumbnail?.[0] || null;
+  // Documents use the existing encrypted pending-media owner. No thumbnail or
+  // executable content-type is served, and the actual ciphertext length must
+  // match the claimed plaintext length (12-byte IV + 16-byte GCM tag).
+  if(mediaKind==='file'){
+    const name=String(req.body?.originalNameCiphertext||''),iv=String(req.body?.originalNameIv||'');
+    const order=Number(req.body?.fileOrder||0);
+    const validB64=x=>/^[A-Za-z0-9+/]+={0,2}$/.test(x)&&x.length%4===0;
+    if(!Number.isSafeInteger(sizeBytes)||sizeBytes<0||sizeBytes>100*1024*1024||
+      encryptedFile.size!==sizeBytes+28||Number(req.body?.encryptedSizeBytes)!==encryptedFile.size||
+      encryptedThumb||!Number.isSafeInteger(order)||order<0||order>=10||
+      !validB64(name)||name.length>4096||Buffer.from(name,'base64').length<17||
+      !validB64(iv)||iv.length!==16||Buffer.from(iv,'base64').length!==12)
+      return res.status(400).json({ok:false,error:'invalid encrypted file'});
+  }
   const uploadId = String(req.body?.uploadId || '');
   if (uploadId && !/^[a-f0-9]{32}$/.test(uploadId)) return res.status(400).json({ ok: false, error: 'invalid uploadId' });
   const publicId = uploadId || randomToken(24);
   const previousUpload = q.findMediaByPublicId.get(publicId);
   if (previousUpload) {
-    if (previousUpload.room_id !== room.id || previousUpload.status !== 'pending' || (previousUpload.upload_device_id && previousUpload.upload_device_id !== deviceId)) return res.status(409).json({ ok: false, error: 'uploadId already used' });
+    if (previousUpload.room_id !== room.id || previousUpload.status !== 'pending' || (previousUpload.upload_device_id && previousUpload.upload_device_id !== deviceId) || (mediaKind==='file'||previousUpload.media_kind==='file')&&(previousUpload.media_kind!==mediaKind||previousUpload.size_bytes!==sizeBytes)) return res.status(409).json({ ok: false, error: 'uploadId already used' });
     return res.json({ ok: true, media: mediaToDto(previousUpload, req) });
   }
   if (req.aborted || res.destroyed) return;
@@ -1399,7 +1414,7 @@ wss.on('connection', (ws, req) => {
       let mediaIds = [];
       if (msgType === 'media') {
         mediaIds = Array.isArray(payload.mediaIds) ? [...new Set(payload.mediaIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))] : [];
-        if (!mediaIds.length) return;
+        if (!mediaIds.length||mediaIds.length>10) return;
         mediaItems = q.listPendingMediaByIds.all(room.id, JSON.stringify(mediaIds));
         if (mediaItems.length !== mediaIds.length || mediaItems.some((media) => media.status !== 'pending' || media.message_id !== null || (media.upload_device_id && media.upload_device_id !== ws.deviceId))) return;
       }
@@ -1424,7 +1439,7 @@ wss.on('connection', (ws, req) => {
       if (!row) return;
       const message = messageToDto(row);
       if (msgType === 'media') {
-        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: `${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
+        message.media = q.listMediaByMessageId.all(messageId).map((media) => ({ ...media, thumbnail_url: media.media_kind==='file'?null:`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb` }));
       }
       broadcastRoomMessage(room, message, ws.deviceId);
       broadcastUnreadState(room);
@@ -1567,7 +1582,7 @@ installVoiceServer({
 require('./src/scheduled-messages193').installScheduled193({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
   broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,
-  mediaThumbnailUrl:media=>`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
+  mediaThumbnailUrl:media=>media.media_kind==='file'?null:`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
 });
 
 cleanupExpiredSoloRooms();

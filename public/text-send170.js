@@ -150,7 +150,7 @@
         if(!live193(a)||!loading.isConnected)return;
         const row=node193('div','fp-scheduled193-row'),actions=node193('div','fp-scheduled193-actions');
         row.append(node193('small','',new Date(item.dueAt).toLocaleString('ru-RU')),node193('div','fp-scheduled193-text',text??'Не удалось расшифровать'));
-        if(item.type==='media')row.append(node193('small','','Вложения: '+item.media.length+' · '+item.media.map(m=>m.media_kind==='video'?'Видео':'Фото').join(', ')));
+        if(item.type==='media')row.append(node193('small','','Вложения: '+item.media.length+' · '+item.media.map(m=>m.media_kind==='file'?'Файл':m.media_kind==='video'?'Видео':'Фото').join(', ')));
         if(item.error)row.append(node193('div','fp-scheduled193-error','Отправка не выполнена: чат недоступен.'));
         const edit=button193('Изменить',()=>edit193(a,item,text));edit.disabled=text===null;
         actions.append(edit,button193('Отправить сейчас',()=>void mutate193(a,item,'PATCH',{sendNow:true})),button193('Удалить',()=>{if(confirm('Удалить отложенное сообщение?'))void mutate193(a,item,'DELETE',{});}));

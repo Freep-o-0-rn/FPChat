@@ -118,7 +118,7 @@ function installMessagePinsServer({
     if (!q.listMediaByMessageId) return [];
     return q.listMediaByMessageId.all(messageId).map((media) => ({
       ...media,
-      thumbnail_url: `/api/media/${media.public_id}/thumb`
+      thumbnail_url: media.media_kind==='file'?null:`/api/media/${media.public_id}/thumb`
     }));
   }
 

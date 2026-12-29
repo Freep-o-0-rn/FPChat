@@ -40,9 +40,10 @@ async function load(a,cursor=null,preserve=false){
   }else{
     let title='Голосовое сообщение';
     if(a.kind==='checklist'){try{title=await decryptText(item.iv,item.ciphertext,a.view.key);}catch{title='Список';}}
+    if(a.kind==='file')title=await window.FPFiles211.filename(item,a.view.key);
     if(!live(a)||signal.aborted)return;
     const b=button('',()=>jump(a,item.message_id));b.className='fp-media191-row';
-    b.append(el('strong','',title),el('small','',[item.sender_name,a.kind==='checklist'?item.checked+'/'+item.total+' выполнено':Math.round(Number(item.duration_seconds)||0)+' с'].filter(Boolean).join(' · ')));
+    b.append(el('strong','',title),el('small','',[item.sender_name,a.kind==='checklist'?item.checked+'/'+item.total+' выполнено':a.kind==='file'?window.FPFiles211.size(item.size_bytes):Math.round(Number(item.duration_seconds)||0)+' с'].filter(Boolean).join(' · ')));
     group.append(b);
   }
  }
@@ -69,7 +70,7 @@ function open(room){
  a.prev=button('‹ Новее',()=>{if(a.stack.length)void load(a,a.stack.pop());});
  a.more=button('Старее ›',()=>{if(a.next){a.stack.push(a.cursor);void load(a,a.next);}});
  footer.append(a.prev,label,a.more);const panel=el('div','fp-media191-panel');panel.append(head,info,tabs,content,footer);root.append(panel);root.onclick=e=>{if(e.target===root)close();};
- for(const [kind,name] of [['media','Медиа'],['image','Фото'],['video','Видео'],['audio','Голосовые'],['checklist','Списки']]){
+ for(const [kind,name] of [['media','Медиа'],['image','Фото'],['video','Видео'],['file','Файлы'],['audio','Голосовые'],['checklist','Списки']]){
   const b=button(name,()=>{if(!live(a)||a.kind===kind)return;a.kind=kind;a.stack=[];for(const x of tabs.children)x.setAttribute('aria-selected',String(x===b));void load(a);});b.setAttribute('role','tab');b.setAttribute('aria-selected',String(kind===a.kind));tabs.append(b);
  }
  tabs.setAttribute('role','tablist');active=a;document.body.append(root);a.release=window.FPLayer173?.claim('modal','room-media191');

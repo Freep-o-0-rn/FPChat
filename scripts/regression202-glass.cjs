@@ -81,7 +81,7 @@ run(async ({newClient,origin,errors}) => {
   await page.locator('.composer-attach').click();
   const attachments=page.locator('.fp-checklist-dialog189[open]');
   await attachments.waitFor();
-  for(const label of ['Фото и файлы','Список','Геолокация']) await attachments.getByRole('button',{name:label,exact:true}).waitFor();
+  for(const label of ['Фото или видео','Файл','Геопозиция','Список']) await attachments.getByRole('button',{name:label,exact:true}).waitFor();
   assert.equal(await attachments.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(30, 45, 67)');
   await page.keyboard.press('Escape');
   await attachments.waitFor({state:'hidden'});

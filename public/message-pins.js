@@ -41,6 +41,7 @@
     const plain = String(text || '').trim();
     if (plain) return plain;
     const media = Array.isArray(message?.media) ? message.media : [];
+    if (media.some(m=>m?.media_kind==='file')) return media.length===1?'Файл':'Файлы';
     if (media.length > 1) return 'Альбом';
     if (media[0]?.media_kind === 'video') return 'Видео';
     if (media.length === 1) return 'Фото';

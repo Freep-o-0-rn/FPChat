@@ -139,8 +139,9 @@
   const backDialogs192=new WeakMap();
   function modal(ctx,title,build,options={}){
     if(!current(ctx))return null;
-    const d=el('dialog','fp-checklist-dialog189');
+    const d=el('dialog','fp-checklist-dialog189'+(options.compactAnchor?' fp-attachments211':''));
     d.setAttribute('aria-modal','true');
+    d.setAttribute('aria-label',title);
     const panel=el('div','fp-checklist-panel189');
     const head=el('div','fp-checklist-head189'), actions=el('div','fp-checklist-head-actions189');
     const err=el('div','fp-checklist-error189');err.setAttribute('role','alert');
@@ -160,17 +161,33 @@
       const minimize=button('−',()=>{cancelReorder192(d);options.onMinimize(close);});minimize.title='Свернуть';minimize.setAttribute('aria-label','Свернуть создание списка');actions.append(minimize);
     }
     const x=button('✕',requestClose);x.title='Закрыть';x.setAttribute('aria-label','Закрыть');actions.append(x);
-    head.append(el('strong','',title),actions);panel.append(head);
+    head.append(el('strong','',title),actions);if(!options.compactAnchor)panel.append(head);
     const back=()=>{cancelReorder192(d);if(options.onMinimize)options.onMinimize(close);else requestClose();};
     backDialogs192.set(d,back);
     d.addEventListener('cancel',e=>{e.preventDefault();back();});
     d.addEventListener('close',()=>close('native'),{once:true});
     ctx.view.context?.signal?.addEventListener('abort',abort,{once:true});
     build(panel,err,close);
-    panel.append(err);d.append(panel);document.body.append(d);
+    if(!options.compactAnchor)panel.append(err);d.append(panel);document.body.append(d);
     try{
       d.showModal();
       release=window.FPLayer173?.claim?.('modal','checklist189-'+crypto.randomUUID());
+      if(options.compactAnchor){
+        const anchor=options.compactAnchor,viewport=window.visualViewport;
+        const place=()=>{
+          if(!current(ctx)||!anchor.isConnected){close('context');return;}
+          const rect=anchor.getBoundingClientRect(),widthNow=d.offsetWidth,heightNow=d.offsetHeight;
+          const left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0,w=viewport?.width||innerWidth,h=viewport?.height||innerHeight;
+          const margin=10, width=Math.min(widthNow,w-margin*2);
+          d.style.left=Math.max(left+margin,Math.min(rect.left,left+w-width-margin))+'px';
+          const above=rect.top-heightNow-8,below=rect.bottom+8;
+          d.style.top=Math.max(top+margin,Math.min(above>=top+margin?above:below,top+h-heightNow-margin))+'px';
+        };
+        const prevRelease=release;release=()=>{viewport?.removeEventListener('resize',place);viewport?.removeEventListener('scroll',place);window.removeEventListener('resize',place);anchor.setAttribute('aria-expanded','false');prevRelease?.();};
+        anchor.setAttribute('aria-expanded','true');anchor.setAttribute('aria-haspopup','dialog');
+        d.addEventListener('click',e=>{if(e.target===d&&!panel.contains(e.target))requestClose();});
+        viewport?.addEventListener('resize',place);viewport?.addEventListener('scroll',place);window.addEventListener('resize',place);place();
+      }
     }catch(e){close('context');throw e;}
     return d;
   }
@@ -290,12 +307,21 @@
     draft.dialog=dialog;
     syncDraftDock();
   }
-  function attachments(roomId,input){
+  function attachments(roomId,input,fileInput,anchor){
     let ctx;try{ctx=context(roomId);}catch{return;}
+    const existing=document.querySelector('dialog.fp-attachments211[open]');
+    if(existing){backDialogs192.get(existing)?.();return;}
+    if(!input||!fileInput||!anchor)return;
     modal(ctx,'Вложения',(panel,err,close)=>{
-      panel.append(button('Фото и файлы',()=>{close();input.click();}),button(creationDraft?'Продолжить список':'Список',()=>{close();create(roomId);}));
-      if(window.FPLocation194)panel.append(button('Геолокация',()=>{close();window.FPLocation194.create(roomId);}));
-    });
+      const choose=(label,icon,action)=>{
+        const b=button(label,()=>{if(!current(ctx))return;close();action();});
+        b.classList.add('fp-attachment211-row');b.prepend(window.FPFiles211.icon(icon));panel.append(b);
+      };
+      choose('Фото или видео','photo',()=>input.click());
+      choose('Файл','file',()=>fileInput.click());
+      if(window.FPLocation194)choose('Геопозиция','location',()=>window.FPLocation194.create(roomId));
+      choose('Список','list',()=>create(roomId));
+    },{compactAnchor:anchor});
   }
   function editItem(rec,item,text){
     modal(rec.ctx,item?'Редактировать пункт':'Добавить пункт',(panel,err,close)=>{

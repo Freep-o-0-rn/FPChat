@@ -148,7 +148,7 @@ function installMessageActionsServer({
     if (includeMedia && dto.type === 'media' && !dto.deleted_for_all) {
       dto.media = q.listMediaByMessageId.all(dto.id).map((media) => ({
         ...media,
-        thumbnail_url: `/api/media/${media.public_id}/thumb`
+        thumbnail_url: media.media_kind==='file'?null:`/api/media/${media.public_id}/thumb`
       }));
     }
     return dto;
