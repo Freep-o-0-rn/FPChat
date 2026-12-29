@@ -119,6 +119,7 @@
   }
 
   openChat = async function openChat170(roomId, options = {}) {
+    if(!options?.notification){const p=window.FPAccount200?.readPush218();if(p?.type==='open-chat')window.FPAccount200.clearPush218(p);}
     closeMobileMenu();
 
     const normalizedRoomId = normalizeRoomId(roomId);
@@ -126,7 +127,7 @@
     if (!persisted?.secret || !persisted?.deviceId) {
       alert('Нет доступа к этому чату. Восстановите доступ по recovery-коду или invite-ссылке.');
       removeBrokenChat(roomId);
-      return;
+      return 'unavailable218';
     }
 
     const context = contexts.beginTransition(normalizedRoomId);
@@ -145,7 +146,7 @@
       diagnostic186?.step(trace186,'key-ready');
       if (!isLatest(context)) {
         dispatch('stale-after-key', context);
-        return;
+        return 'cancelled218';
       }
 
       phase186='join';diagnostic186?.step(trace186,'join-start');
@@ -160,13 +161,13 @@
 
       if (!isLatest(context)) {
         dispatch('stale-after-join', context);
-        return;
+        return 'cancelled218';
       }
     } catch (error) {
       diagnostic186?.fail(trace186,phase186,error);
       if (!isLatest(context)) {
         dispatch('stale-after-error', context);
-        return;
+        return 'cancelled218';
       }
       cancelIfLatest(context, 'connection-error');
       alert('Не удалось подключиться к чату. Проверьте соединение.');
@@ -184,14 +185,14 @@
     if (response.status === 404) {
       cancelIfLatest(context, 'room-not-found');
       removeBrokenChat(roomId);
-      return;
+      return 'unavailable218';
     }
 
     if (response.status === 403) {
       cancelIfLatest(context, 'room-forbidden');
       alert('Нет доступа к этому чату. Восстановите доступ по recovery-коду или invite-ссылке.');
       removeBrokenChat(roomId);
-      return;
+      return 'unavailable218';
     }
 
     if (!response.ok) {
@@ -204,7 +205,7 @@
     diagnostic186?.step(trace186,'join-ready');
     if (!isLatest(context)) {
       dispatch('stale-after-json', context);
-      return;
+      return 'cancelled218';
     }
 
     if (!data || !Array.isArray(data.messages)) {
@@ -242,8 +243,9 @@
 
     if (!contexts.isCurrent(activeContext)) {
       dispatch('stale-after-render', activeContext);
-      return;
+      return 'cancelled218';
     }
+    if(data.notificationHistoryRetry218)return 'history-retry218';
 
   };
 

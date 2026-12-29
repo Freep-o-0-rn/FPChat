@@ -43,6 +43,7 @@ self.addEventListener('push', (event) => {
       renotify: true,
       data: {
         target,
+        recipient218: payload.recipient218 || null,
         roomId,
         messageId,
         systemEventId,
@@ -58,39 +59,37 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification?.data || {};
-  const roomId = data.roomId || null;
-  const url = data.url || '/';
-
+  const roomId = typeof data.roomId==='string'&&/^[A-Z0-9]{16}$/.test(data.roomId)?data.roomId:null;
+  const systemId=Number(data.systemEventId);
+  const isSystem=data.target === 'system';
+  const recipient218=typeof data.recipient218==='string'&&data.recipient218.length<=64?data.recipient218:null;
+  const target = new URL(isSystem||!roomId?'/':'/chat/'+roomId,self.location.origin);
+  if(isSystem&&Number.isSafeInteger(systemId)&&systemId>0)target.searchParams.set('systemEvent',String(systemId));
+  if(roomId&&!isSystem){target.searchParams.set('push','1');const id=Number(data.messageId);if(Number.isSafeInteger(id)&&id>0)target.searchParams.set('messageId',String(id));}
+  // Recipient stays in the fragment, never sent to the HTTP server/referrer.
+  if(recipient218)target.hash=new URLSearchParams({fpPushRecipient:recipient218}).toString();
+  const command=isSystem?{type: 'open-system',systemEventId:systemId,systemType:data.systemType||null,refType:data.refType||null,refId:data.refId||null,recipient218}:
+    {type:'open-chat',roomId,messageId:data.messageId||null,recipient218};
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const sameOriginClient = windows.find((client) => {
-      try { return new URL(client.url).origin === self.location.origin; } catch { return false; }
+    const candidates=windows.filter(client=>{
+      try{const u=new URL(client.url);return u.origin===self.location.origin&&(u.pathname==='/'||/^\/chat\/[A-Z0-9]{16}$/.test(u.pathname)||u.pathname==='/account'&&u.searchParams.get('mode')==='unlock');}catch{return false;}
     });
-
-    if (sameOriginClient) {
-      await sameOriginClient.focus();
-      if (data.target === 'system') {
-        sameOriginClient.postMessage({
-          type: 'open-system',
-          systemEventId: data.systemEventId || null,
-          systemType: data.systemType || null,
-          refType: data.refType || null,
-          refId: data.refId || null
+    for(const client of candidates){
+      try{
+        await client.focus();
+        // A focused but stale/uncontrolled client is not a successful delivery.
+        const accepted=await new Promise(resolve=>{
+          const channel=new MessageChannel();
+          let timer;
+          const finish=value=>{clearTimeout(timer);channel.port1.close();resolve(value);};
+          channel.port1.onmessage=e=>finish(e.data?.accepted===true);
+          timer=setTimeout(()=>finish(false),1100);
+          try{client.postMessage(command,[channel.port2]);}catch{finish(false);}
         });
-        return;
-      }
-      if (roomId) sameOriginClient.postMessage({ type: 'open-chat', roomId, messageId: data.messageId || null });
-      return;
+        if(accepted)return;
+      }catch{}
     }
-
-    if (clients.openWindow) {
-      if (roomId && data.target !== 'system') {
-        const target = new URL('/chat/' + encodeURIComponent(roomId), self.location.origin);
-        target.searchParams.set('push','1');
-        const id=Number(data.messageId);
-        if(Number.isSafeInteger(id)&&id>0)target.searchParams.set('messageId',String(id));
-        await clients.openWindow(target.href);
-      } else await clients.openWindow(url || '/');
-    }
+    if(clients.openWindow)await clients.openWindow(target.href);
   })());
 });

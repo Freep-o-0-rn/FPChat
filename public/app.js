@@ -783,7 +783,7 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   const joinedTail2022=Number(data.messages?.at(-1)?.id)||0;
   const diagnostic186=window.FPRuntime169?.loading,roomTrace186=diagnostic186?.roomToken(view.context);
   diagnostic186?.step(roomTrace186,'history-start');
-  await hydrateHistoryForInitialPosition(roomId,deviceId,data,view).catch((error)=>{diagnostic186?.fail(roomTrace186,'history',error);});
+  await hydrateHistoryForInitialPosition(roomId,deviceId,data,view).catch((error)=>{diagnostic186?.fail(roomTrace186,'history',error);if(data.notificationTarget193)data.notificationHistoryRetry218=true;});
   diagnostic186?.step(roomTrace186,'history-ready',data.messages?.length);
   if(!isRoomViewCurrent170(view))return;
   const initialMessages=Array.isArray(data.messages)?data.messages:[];
@@ -2197,7 +2197,7 @@ window.addEventListener('popstate',()=>{const handled=handleAndroidBackNavigatio
 document.querySelectorAll('.nav-btn').forEach(b=>b.onclick=()=>{setView(b.dataset.view); closeMobileMenu();});document.querySelectorAll('[data-tab201]').forEach(b=>b.onclick=()=>setView(b.dataset.tab201)); els.search.oninput=renderChats;
 document.addEventListener('click',(event)=>{const target=event.target?.closest?.('.chat-row,#createBtn,#joinBtn,#pasteJoinBtn,#restoreBtn');if(target)void maybeRequestNotificationsFromUserGesture();},true);
 pushAppHistoryState();
-let initialNavigation193Done=false,pendingRoomPush193=null;
+let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,pushRetry218=null;
 (async()=>{
   if(window.FPStartup174?.ready&&!(await FPStartup174.ready)){
     els.content.innerHTML='<div class="panel"><p>Не удалось загрузить приложение. Обновите страницу.</p><button class="btn" onclick="location.reload()">Повторить</button></div>';
@@ -2231,10 +2231,20 @@ let initialNavigation193Done=false,pendingRoomPush193=null;
       const params=new URLSearchParams(location.search);
       const fromPush=params.get('push')==='1';
       const pushId=Number(params.get('messageId'))||null;
-      if(fromPush){const url=new URL(location.href);url.searchParams.delete('push');url.searchParams.delete('messageId');history.replaceState(history.state,'',url.pathname+url.search+url.hash);}
-      await openChat(chat,fromPush?{notification:true,messageId:pushId}:undefined);
+      if(fromPush){
+        // Keep the target until room join + render have completed; the
+        // account boot also captures it before redirecting to the PIN screen.
+        const target=window.FPAccount200?.capturePush218();
+        if(target)pendingRoomPush193=target;
+        else {window.FPAccount200?.cleanPushUrl218();showChatsList();}
+      }else if(window.FPAccount200?.readPush218()?.type!=='open-chat')await openChat(chat);
       hideBootSplash();
       return;
+    }
+    if(new URLSearchParams(location.search).get('push')==='1'){
+      const target=window.FPAccount200?.capturePush218();
+      if(target){pendingRoomPush193=target;showChatsList();hideBootSplash();return;}
+      window.FPAccount200?.cleanPushUrl218();showChatsList();hideBootSplash();return;
     }
     els.content.innerHTML=`<div class='panel'><h2>Нет локального доступа к этому чату</h2><p>Восстановите доступ по recovery-коду или войдите по invite-ссылке</p><div class='panel-actions'><button id='goRestore' class='btn btn-primary'>Восстановить</button><button id='goJoinFromChat' class='btn btn-secondary'>Присоединиться по invite-ссылке</button><button id='goChatsList' class='btn btn-secondary'>К списку чатов</button></div></div>`;
     bindClick('goRestore',()=>setView('restore'));bindClick('goJoinFromChat',()=>setView('join'));bindClick('goChatsList',()=>showChatsList());
@@ -2248,8 +2258,10 @@ let initialNavigation193Done=false,pendingRoomPush193=null;
   hideBootSplash();
 })().finally(()=>{
   initialNavigation193Done=true;
-  const pending=pendingRoomPush193;pendingRoomPush193=null;
+  const stored=window.FPAccount200?.readPush218();
+  const pending=pendingRoomPush193||(stored?.type==='open-chat'?stored:null);pendingRoomPush193=null;
   if(pending)void openRoomFromPush193(pending);
+  window.dispatchEvent(new Event('fpchat:push-ready218'));
 });
 function urlB64ToUint8Array(base64String){const padding='='.repeat((4-base64String.length%4)%4);const base64=(base64String+padding).replace(/-/g,'+').replace(/_/g,'/');const rawData=atob(base64);return Uint8Array.from([...rawData].map(c=>c.charCodeAt(0)));}
 async function registerServiceWorker(){if(!('serviceWorker' in navigator))return null;try{return await navigator.serviceWorker.register('/sw.js');}catch{return null;}}
@@ -2490,17 +2502,50 @@ async function maybeRequestNotificationsFromUserGesture({force=false}={}){
 async function updatePushBadge(){const unread=state.chats.reduce((a,c)=>a+(c.unread||0),0);if(unread===0&&navigator.clearAppBadge){try{await navigator.clearAppBadge();}catch{}}else if(unread>0&&navigator.setAppBadge){try{await navigator.setAppBadge(unread);}catch{}}}
 async function updateUnreadPresentation(){const unread=state.chats.reduce((a,c)=>a+(c.unread||0),0);const badge=document.getElementById('fpTabUnread201');if(badge){badge.hidden=!unread;badge.textContent=unread>99?'99+':String(unread);}document.title=unread>0?`(${unread}) FPChat`:'FPChat';await updatePushBadge();}
 async function openRoomFromPush193(data){
-  if(!initialNavigation193Done){pendingRoomPush193=data;return;}
-  const roomId=String(data?.roomId||'');
-  if(!roomId){showChatsList();return;}
-  const persisted=STORAGE.get(STORAGE.roomState(roomId));
-  if(!persisted?.deviceId||!persisted?.secret){showChatsList();alert('Нет локального доступа к этому чату. Восстановите доступ по recovery-коду или invite-ссылке.');return;}
-  upsertChat(roomId,{});
-  // The existing room-open owner cancels earlier transitions; no parallel history writer.
-  try{await openChat(roomId,{notification:true,messageId:data.messageId});}
-  catch(error){console.warn('Push room open failed',error);}
+  const account=window.FPAccount200;
+  const target=data?.nonce?data:account?.rememberPush218(data);
+  if(!target||target.type!=='open-chat')return false;
+  if(!initialNavigation193Done){pendingRoomPush193=target;return true;}
+  if(account.readPush218()?.nonce!==target.nonce)return false;
+  if(pushOpening218===target.nonce)return true;
+  if(account.shouldLock204())return true;
+  if(!navigator.onLine)return true;
+  pushOpening218=target.nonce;
+  const roomId=target.roomId;
+  try{
+    let persisted=STORAGE.get(STORAGE.roomState(roomId));
+    if((!persisted?.deviceId||!persisted?.secret)&&account.read(account.MARK)){
+      try{await account.sync();}catch{return true;}
+      persisted=STORAGE.get(STORAGE.roomState(roomId));
+    }
+    if(account.readPush218()?.nonce!==target.nonce)return false;
+    if(!persisted?.deviceId||!persisted?.secret||target.recipient218&&target.recipient218!==persisted.deviceId){
+      account.clearPush218(target);account.cleanPushUrl218();showChatsList();
+      alert('Нет доступа к чату из уведомления. Проверьте аккаунт или восстановите доступ.');return false;
+    }
+    window.FPSystem144?.close?.();
+    upsertChat(roomId,{});
+    const result=await openChat(roomId,{notification:true,messageId:target.messageId});
+    if(account.readPush218()?.nonce!==target.nonce)return false;
+    if(result==='unavailable218'||result==='cancelled218'||result!=='history-retry218'&&chatViewReadyRoomId===roomId&&state.roomId===roomId){
+      account.clearPush218(target);account.cleanPushUrl218();
+    }else if(result==='history-retry218'&&pushRetry218!==target.nonce){
+      // A failed around-anchor fetch is not proof that the message was deleted.
+      // One bounded retry, only while the same view is still active.
+      pushRetry218=target.nonce;const view=captureRoomView170();
+      setTimeout(()=>{if(navigator.onLine&&account.readPush218()?.nonce===target.nonce&&isRoomViewCurrent170(view))void openRoomFromPush193(target);},1500);
+    }
+  }catch(error){console.warn('Push room open failed',error);}
+  finally{if(pushOpening218===target.nonce)pushOpening218=null;}
+  return true;
 }
-if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('message',event=>{const data=event.data||{};if(data.type==='open-chat')void openRoomFromPush193(data);});}
+if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('message',event=>{
+  const data=event.data||{};if(data.type!=='open-chat')return;
+  const target=window.FPAccount200?.rememberPush218(data);
+  event.ports?.[0]?.postMessage({accepted:!!target});
+  if(target)void openRoomFromPush193(target);
+});}
+window.addEventListener('online',()=>{const p=window.FPAccount200?.readPush218();if(p?.type==='open-chat')void openRoomFromPush193(p);});
 async function createImageBitmapFromFile(file){return new Promise((resolve,reject)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{URL.revokeObjectURL(url);resolve(img);};img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('image decode failed'));};img.src=url;});}
 function fitSize(w,h,maxSide){const scale=Math.min(1,maxSide/Math.max(w,h));return {w:Math.max(1,Math.round(w*scale)),h:Math.max(1,Math.round(h*scale))};}
 async function createImageThumbBlob(file){const img=await createImageBitmapFromFile(file);const d=fitSize(img.naturalWidth||img.width,img.naturalHeight||img.height,MEDIA_LIMITS.thumbMaxSide);const c=document.createElement('canvas');c.width=d.w;c.height=d.h;const ctx=c.getContext('2d');ctx.drawImage(img,0,0,d.w,d.h);const blob=await new Promise(r=>c.toBlob(r,'image/webp',MEDIA_LIMITS.thumbQuality));return {thumbnailBlob:blob,width:img.naturalWidth||img.width,height:img.naturalHeight||img.height,durationSeconds:null};}

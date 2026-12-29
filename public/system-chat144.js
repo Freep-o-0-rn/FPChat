@@ -239,6 +239,10 @@
       generic.className = 'fp-system145-generic';
       generic.textContent = ['account_security','account_announcement'].includes(event?.type)?event.payload?.text:'Системное уведомление FPChat';
       card.appendChild(generic);
+      if(event?.type==='account_security'&&event.payload?.sessionId&&window.FPDevices218){
+        const action=document.createElement('button');action.type='button';action.className='btn btn-secondary';action.textContent='Это не я';
+        action.onclick=()=>{closeSystemChat();window.FPDevices218.open(event.payload.sessionId);};card.append(action);
+      }
     }
 
     const time = document.createElement('div');
@@ -333,6 +337,7 @@
           void refresh();
         }
       }
+      return true;
     } catch {
       if (overlay !== root) return;
       feed.replaceChildren();

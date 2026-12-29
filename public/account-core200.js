@@ -41,14 +41,72 @@
       return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv),additionalData:enc.encode(context)},key,decode(data))));
     }catch{fail('DECRYPT');}
   }
+  const PUSH218='fpchat:pending-push218';
+  function readPush218(){
+    try{
+      const p=JSON.parse(sessionStorage.getItem(PUSH218)||'null');
+      if(p&&p.until>Date.now()&&p.account===read(MARK)&&p.principal===read(ID))return p;
+      sessionStorage.removeItem(PUSH218);
+    }catch{}
+    return null;
+  }
+  function rememberPush218(value){
+    if(!value||!['open-chat','open-system'].includes(value.type))return null;
+    const room=value.type==='open-chat'?String(value.roomId||''):null;
+    if(room&&!/^[A-Z0-9]{16}$/.test(room)||value.type==='open-chat'&&!room)return null;
+    const eventId=Number(value.systemEventId),messageId=Number(value.messageId);
+    if(value.type==='open-system'&&(!Number.isSafeInteger(eventId)||eventId<=0))return null;
+    // A linked room may use an older participant ID rather than the account principal.
+    let roomDevice=null;try{roomDevice=room?json(ROOM+room,{}).deviceId:null;}catch{}
+    if(value.recipient218&&value.recipient218!==read(ID)&&value.recipient218!==roomDevice)return null;
+    if(!read(ID))return null;
+    const p={type:value.type,roomId:room,messageId:Number.isSafeInteger(messageId)&&messageId>0?messageId:null,
+      systemEventId:Number.isSafeInteger(eventId)&&eventId>0?eventId:null,refType:value.refType||null,refId:value.refId||null,
+      account:read(MARK),principal:read(ID),recipient218:value.recipient218||null,until:Date.now()+15*60000,nonce:crypto.randomUUID()};
+    try{sessionStorage.setItem(PUSH218,JSON.stringify(p));return p;}catch{return null;}
+  }
+  function clearPush218(p){
+    if(!p||readPush218()?.nonce===p.nonce)sessionStorage.removeItem(PUSH218);
+  }
+  function capturePush218(){
+    const url=new URL(location.href),recipient218=new URLSearchParams(url.hash.slice(1)).get('fpPushRecipient');
+    const roomId=url.pathname.match(/^\/chat\/([A-Z0-9]{16})$/)?.[1];
+    const systemEventId=url.searchParams.get('systemEvent');
+    const value=roomId&&url.searchParams.get('push')==='1'?{type:'open-chat',roomId,messageId:url.searchParams.get('messageId'),recipient218}:
+      systemEventId?{type:'open-system',systemEventId,recipient218}:null;
+    if(!value)return null;
+    const old=readPush218();
+    if(old&&old.type===value.type&&old.roomId===(value.roomId||null)&&old.messageId===(Number(value.messageId)||null)&&old.systemEventId===(Number(value.systemEventId)||null))return old;
+    return rememberPush218(value);
+  }
+  // The exclusive PIN document can accept the intent but cannot open
+  // private content. After successful unlock, the app boot consumes it.
+  if(location.pathname==='/account'&&new URLSearchParams(location.search).get('mode')==='unlock'&&'serviceWorker' in navigator){
+    navigator.serviceWorker.addEventListener('message',event=>{
+      const p=rememberPush218(event.data);
+      event.ports?.[0]?.postMessage({accepted:!!p});
+    });
+  }
+  function cleanPushUrl218(){
+    const url=new URL(location.href);
+    for(const key of ['push','messageId','systemEvent'])url.searchParams.delete(key);
+    if(new URLSearchParams(url.hash.slice(1)).has('fpPushRecipient'))url.hash='';
+    history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+  }
+  function deviceMetadata218(){
+    return {mode:window.matchMedia?.('(display-mode: standalone)')?.matches||navigator.standalone===true?'pwa':'browser',
+      tablet:/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1,
+      build:String(window.FPBoot152?.version?.()?.build||document.querySelector('script[src*="account-core200.js"]')?.src.match(/[?&]v=([\d.]+)/)?.[1]||'')};
+  }
   async function api(path,body={},signal=null){
+    if(['me','register','claim','accounts204/resume'].includes(path))body={...body,device218:deviceMetadata218()};
     const long=path==='avatar-original206'||body.original206===true||typeof body.original206==='string'||typeof body.original206==='object';
     const controller=new AbortController(),cancel=()=>controller.abort();
     const timer=setTimeout(cancel,long?90000:20000);
     if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});
     try{
       const res=await fetch('/api/accounts200/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',referrerPolicy:'strict-origin',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal});
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:path==='activity218',signal:controller.signal});
       const data=await res.json().catch(()=>null);
       if(data?.code==='ACCOUNT_ORIGIN'&&data.reason)fail('ACCOUNT_ORIGIN_'+data.reason);
       if(!res.ok||!data?.ok)fail(data?.code||'NETWORK');
@@ -108,6 +166,7 @@
     }
     sessionStorage.removeItem(HIDDEN204);
     armDeadline209();
+    reportActivity218();
   }
   function shouldLock204(security=securitySettings204()){
     if(!read(MARK)||!security.appLock)return false;
@@ -129,12 +188,13 @@
   function lockReturn209(){
     let saved;try{saved=JSON.parse(sessionStorage.getItem(RETURN209)||'null');}catch{}
     sessionStorage.removeItem(RETURN209);
+    if(readPush218())return '/';
     return saved?.account===read(MARK)&&/^[A-Z0-9]{16}$/.test(saved.room)&&read(ROOM+saved.room)?'/chat/'+saved.room:'/';
   }
   function lockNow209(security=securitySettings204()){
     if(locking209||!shouldLock204(security))return false;
     locking209=true;clearTimeout(lockTimer209);lockTimer209=null;
-    rememberLockReturn209();
+    capturePush218();rememberLockReturn209();
     document.documentElement.classList.add('fp-lock204-pending');
     sessionStorage.removeItem(UNLOCK204);
     // The existing exclusive, server-verified lock screen remains the owner.
@@ -164,6 +224,12 @@
     // no longer proof of activity and must never reset the idle deadline.
     sessionStorage.removeItem(NAV204);
   }
+  let activitySent218=0,activityBusy218=false;
+  function reportActivity218(){
+    if(activityBusy218||Date.now()-activitySent218<60000||document.hidden||!read(MARK)||shouldLock204())return;
+    activityBusy218=true;
+    device().then(d=>api('activity218',{session:d.session})).then(()=>{activitySent218=Date.now();}).catch(()=>{}).finally(()=>{activityBusy218=false;});
+  }
   function armLock204(){
     if(lockArmed209||!read(MARK))return;
     lockArmed209=true;
@@ -171,6 +237,7 @@
     const activity=e=>{
       if(!e.isTrusted||document.hidden||!read(MARK))return;
       const security=securitySettings204(),now=Date.now();
+      if(!locking209&&!shouldLock204(security)&&!['pointermove','touchmove'].includes(e.type))reportActivity218();
       if(!locking209&&(!security.appLock||((e.type==='pointermove'||e.type==='touchmove')&&now-lastWrite209<300)))return;
       if(locking209||lockNow209(security)){
         if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();return;
@@ -205,7 +272,7 @@
   }
   function clearProfile204(){
     for(const k of Object.keys(localStorage))if(profileKey204(k))localStorage.removeItem(k);
-    sessionStorage.removeItem(UNLOCK204);sessionStorage.removeItem(HIDDEN204);sessionStorage.removeItem(NAV204);sessionStorage.removeItem(LAST209);sessionStorage.removeItem(RETURN209);
+    sessionStorage.removeItem(UNLOCK204);sessionStorage.removeItem(HIDDEN204);sessionStorage.removeItem(NAV204);sessionStorage.removeItem(LAST209);sessionStorage.removeItem(RETURN209);clearPush218();
   }
   async function parked204(){
     const local=(await store('park-list')).filter(x=>x?.record?.session&&x?.snapshot);
@@ -610,25 +677,112 @@
   }
   // One device-list presentation and revoke flow for the app settings and the
   // exclusive account document. The host supplies its own DOM and navigation.
-  function presentDevices(info,{heading,note,row,button,authorize,reload,current=()=>true}){
+  const idleOptions218=[[7,'1 неделя'],[30,'1 месяц'],[90,'3 месяца'],[180,'6 месяцев']];
+  const recent218=(info,d)=>Date.now()-info.devices.find(x=>x.id===info.session)?.created<86400000&&d.id!==info.session&&d.created<=info.devices.find(x=>x.id===info.session)?.created;
+  const deviceError218=e=>({DEVICE_TRUST_REQUIRED:'На новом устройстве в первые 24 часа нужен ранее созданный ключ доступа. Иначе завершите сеанс с прежнего устройства.',DEVICE_POLICY_CONFIRM:'Подтвердите завершение неактивных сеансов.',PIN_INVALID:'Неверный PIN-код.',PIN_LOCKED:'PIN-код заблокирован. Используйте пароль или ключ доступа.',CREDENTIALS:'Неверный пароль.',NO_SESSION:'Сеанс уже завершён.',DEVICE_NAME:'Введите название от 1 до 48 символов.',STEP_UP:'Подтверждение истекло. Повторите попытку.',PASSWORD_LENGTH:'Введите пароль аккаунта.'}[e?.message]||'Не удалось выполнить действие. Повторите попытку.');
+  function proofDialog218(info,binding,restricted,action,current){
+    if(restricted&&!info.trustedKeys218)throw Error('DEVICE_TRUST_REQUIRED');
+    const sec=info.security204||{};
+    return new Promise(resolve=>{
+      const dialog=document.createElement('dialog');dialog.className='fp-device218-dialog';
+      const add=(tag,text,parent=dialog)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;};
+      add('h3','Подтвердите действие');
+      add('p',restricted?'Для нового устройства требуется ключ доступа, созданный до этого входа.':'Подтвердите действие PIN-кодом, Face ID или паролем аккаунта.');
+      const err=add('p','');err.setAttribute('role','alert');
+      let busy=false,done=false;
+      function finish(){if(done)return;done=true;dialog.close();dialog.remove();resolve();}
+      dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)finish();});
+      const control=(text,fn,parent=dialog)=>{const b=add('button',text,parent);b.type='button';b.onclick=fn;return b;};
+      async function run(getProof){
+        if(busy||!current())return;
+        busy=true;err.textContent='';for(const b of dialog.querySelectorAll('button'))b.disabled=true;
+        try{const proof=await getProof();if(!current()||done)return finish();await action(proof);finish();}
+        catch(e){err.textContent=deviceError218(e);if(!current())finish();}
+        finally{busy=false;for(const b of dialog.querySelectorAll('button'))b.disabled=false;}
+      }
+      if((restricted||sec.biometric)&&window.PublicKeyCredential){
+        control('Подтвердить ключом доступа / Face ID',()=>run(async()=>{
+          if(!window.SimpleWebAuthnBrowser)await new Promise((ok,no)=>{
+            const script=document.createElement('script');script.src='/account-assets/webauthn.js';script.onload=ok;script.onerror=no;document.head.append(script);
+          });
+          const opts=await api('passkey/options',{action:restricted?'devices218-trusted':'devices218',binding});
+          const response=await window.SimpleWebAuthnBrowser.startAuthentication({optionsJSON:opts.options});
+          return {approval:(await api('passkey/verify',{id:opts.id,response})).approval};
+        }));
+      }
+      if(!restricted){
+        if(sec.hasPin&&!sec.pinLocked){
+          let value='';const dots=add('div','○ ○ ○ ○');dots.className='fp-device218-dots';
+          const keypad=add('div','');keypad.className='fp-device218-pad';
+          for(const digit of ['1','2','3','4','5','6','7','8','9','0','⌫']){
+            control(digit,()=>{value=digit==='⌫'?value.slice(0,-1):value.length<4?value+digit:value;dots.textContent=Array.from({length:4},(_,i)=>i<value.length?'●':'○').join(' ');if(value.length===4){const pin=value;value='';dots.textContent='○ ○ ○ ○';void run(()=>({pin}));}},keypad);
+          }
+        }
+        const password=add('input','');password.type='password';password.autocomplete='current-password';password.placeholder='Пароль аккаунта';password.setAttribute('aria-label','Пароль аккаунта');
+        control('Подтвердить паролем',()=>run(()=>({password:password.value})));
+      }
+      control('Отмена',finish);document.body.append(dialog);dialog.showModal();
+      // A navigation/account change closes the dialog instead of allowing an
+      // old screen to act on a new account.
+      const watcher=setInterval(()=>{if(done||!current()){clearInterval(watcher);finish();}},250);
+    });
+  }
+  function presentDevices(info,{heading,note,row,button,authorize,reload,current=()=>true,selected=null,openDetails=()=>{},host}){
     const stamp=ts=>new Date(ts).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+    const kind=d=>({phone:'Смартфон',tablet:'Планшет',desktop:'Компьютер'}[d.kind]||'Устройство');
+    const mode=d=>d.mode==='pwa'?'Приложение':d.mode==='browser'?'Браузер':'';
+    const country=d=>{try{return d.country?new Intl.DisplayNames(['ru'],{type:'region'}).of(d.country):'';}catch{return '';}};
+    const meta=d=>[kind(d),d.os,d.browser,mode(d)].filter(Boolean).join(' · ');
+    const active=d=>Date.now()-d.seen<120000?'Активен недавно':'Активность · '+stamp(d.seen);
+    const execute=(binding,restricted,fn)=>proofDialog218(info,binding,restricted,fn,current);
+    const add=(tag,text,parent=host)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+    const target=info.devices.find(d=>d.id===selected);
+    if(selected){
+      if(!target){note('Сеанс уже завершён.');button('К устройствам',()=>openDetails(null));return;}
+      const here=target.id===info.session;
+      const r=row(target.label,meta(target),here?'Это устройство':active(target));
+      heading('Информация о сеансе');
+      note('Вход · '+stamp(target.created));
+      note('Последняя активность · '+stamp(target.seen));
+      if(target.build)note('Сборка FPChat · '+target.build);
+      if(country(target))note('Страна · '+country(target));
+      const caption=add('label','Название устройства'),name=add('input','',caption);name.value=target.label;name.maxLength=48;name.autocomplete='off';
+      button('Сохранить название',async()=>{await api('devices218/rename',{session:target.id,name:name.value});if(current())await reload(selected);});
+      if(!here)button('Завершить сеанс',async()=>{
+        if(!current()||!confirm('Завершить сеанс «'+target.label+'»?'))return;
+        await execute(target.id,recent218(info,target),async proof=>{await api('revoke',{session:target.id,...proof});if(current())await reload(null);});
+      },'danger');
+      return;
+    }
     button('Подключить новое устройство',authorize,'primary');
     if(info.localCount)note('Только на этом устройстве — '+info.localCount+'. На новое устройство эти записи не перенесутся.');
-    heading('Текущее устройство');
     const ordered=info.devices.slice().sort((a,b)=>Number(b.id===info.session)-Number(a.id===info.session));
     for(const [i,d] of ordered.entries()){
+      if(i===0)heading('Это устройство');
       if(i===1)heading('Другие активные сеансы');
-      const here=info.session===d.id;
-      const r=row(d.label,'Вход · '+stamp(d.created),'Активность · '+stamp(d.seen));
-      if(!here)button('Отключить',async()=>{
-        if(!current()||!confirm('Завершить сеанс «'+d.label+'»?')||!current())return;
-        await api('revoke',{session:d.id});if(current())await reload();
-      },'danger',r);
+      const r=row(d.label,meta(d),[country(d),d.id===info.session?'Текущий сеанс':active(d)].filter(Boolean).join(' · '));
+      r.classList.add('fp-device218-row');
+      const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');icon.setAttribute('class','fp-device218-icon');
+      const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d',d.kind==='phone'?'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm3 17h2':d.kind==='tablet'?'M5 2h14v20H5z M11 19h2':'M3 3h18v13H3z M12 16v5 M8 21h8');icon.append(path);r.prepend(icon);
+      button('Подробнее',()=>openDetails(d.id),'',r);
     }
     if(ordered.length>1)button('Завершить все остальные сеансы',async()=>{
-      if(!current()||!confirm('Отключить все устройства, кроме текущего?')||!current())return;
-      await api('revoke-others');if(current())await reload();
+      if(!current()||!confirm('Отключить все устройства, кроме текущего?'))return;
+      await execute('others',ordered.some(d=>recent218(info,d)),async proof=>{await api('revoke-others',proof);if(current())await reload(null);});
     },'danger');
+    heading('Автоматически завершать сеансы');
+    const select=add('select','');select.setAttribute('aria-label','Если сеанс неактивен');
+    for(const [days,label] of idleOptions218){const o=add('option',label,select);o.value=String(days);}
+    select.value=String(info.idleDays218||90);
+    note('Если устройство не использовалось выбранный срок. Фоновая синхронизация и push не продлевают сеанс.');
+    button('Применить',async()=>{
+      const days=Number(select.value),previous=info.idleDays218||90;
+      if(days===previous)return;
+      if(days<previous&&!confirm('Сократить срок неактивности? Сеансы, превысившие новый срок, будут завершены.'))return;
+      await execute('policy:'+days,days<previous&&ordered.some(d=>recent218(info,d)),async proof=>{
+        await api('devices218/policy',{days,confirmExpired:days<previous,...proof});if(current())await reload(null);
+      });
+    });
   }
   const deviceLabel=()=>platform()+' · '+(/Edg\//.test(navigator.userAgent)?'Edge':/Firefox/.test(navigator.userAgent)?'Firefox':/Chrome|CriOS/.test(navigator.userAgent)?'Chrome':'Safari');
   // A publication can be repaired only after the existing encrypted vault
@@ -666,6 +820,7 @@
     window.dispatchEvent(new Event('fpchat:account-change'));
   }
   async function boot(){
+    capturePush218();
     if(!read(MARK))return true;
     if(shouldLock204()){lockNow209();return false;}
     try{await sync();if(shouldLock204()){lockNow209();return false;}void reconcileAvatar203();}
@@ -768,6 +923,6 @@
       }];
     });
   }
-  window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
+  window.FPAccount200=Object.freeze({roomActions,filterChats,presentDevices,deviceError218,readPush218,rememberPush218,capturePush218,clearPush218,cleanPushUrl218,deviceLabel,ID,MARK,NICK,AVATAR,FAVORITES,CONTACTS,api,secret,proof,seal,open,
     answerKey,capture,savedCodes,loginSource,prepareRegistration,selectRegistration,validate,vaultContext,device,store,remember,sync,boot,start,platform,read,json,merge,avatarPublicationChanged203,securitySettings204,markUnlocked204,shouldLock204,armLock204,lockReturn209,stagePark204,parked204,resumePark204,recoverPark204,clearProfile204,navigateAccount204,consumeNavigation204,emptyBrowser205});
 })();

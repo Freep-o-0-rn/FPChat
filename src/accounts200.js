@@ -14,7 +14,8 @@ const fail=(status,code)=>{throw Object.assign(new Error(code),{status,code});};
 const check=(ok,code='INVALID',status=400)=>{if(!ok)fail(status,code);};
 const nameOf=s=>typeof s==='string'?s.trim().slice(0,48):'';
 const loginOf=s=>nameOf(s).replace(/^@/,'').toLowerCase();
-const lifetime=90*86400000;
+const day218=86400000, lifetime=180*day218, maxLifetime218=365*day218;
+const idleOptions218=[7,30,90,180];
 const encrypted=(text,max=750000)=>typeof text==='string'&&text.length<=max&&/^[a-zA-Z0-9_-]{16}\.[a-zA-Z0-9_-]{24,}$/.test(text);
 function installAccounts({app,db,origin,sockets,userBlocks=null}){
   require('./username-server').ensureUsernameProfileSchema(db);
@@ -49,6 +50,20 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       question TEXT NOT NULL, salt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS account_meta200(key TEXT PRIMARY KEY);
   `);
+  db.exec(`CREATE TABLE IF NOT EXISTS session_meta218(
+    session TEXT PRIMARY KEY, active INTEGER NOT NULL, rotation INTEGER NOT NULL,
+    previous TEXT, previous_until INTEGER NOT NULL DEFAULT 0,
+    kind TEXT, os TEXT, browser TEXT, mode TEXT, build TEXT, country TEXT);
+    CREATE INDEX IF NOT EXISTS session_previous218 ON session_meta218(previous);
+    CREATE TABLE IF NOT EXISTS account_policy218(account TEXT PRIMARY KEY, days INTEGER NOT NULL);`);
+  // Existing active credentials retain their session IDs. Start the new idle
+  // clock at migration, rather than expiring devices using legacy polling timestamps.
+  db.transaction(()=>{
+    const ts=Date.now();
+    if(!sql("INSERT OR IGNORE INTO account_meta200 VALUES ('sessions218')").run().changes)return;
+    sql('INSERT OR IGNORE INTO session_meta218(session,active,rotation) SELECT id,?,0 FROM sessions200 WHERE expires>?').run(ts,ts);
+    sql('UPDATE sessions200 SET expires=MIN(created+?,?) WHERE expires>?').run(maxLifetime218,ts+lifetime,ts);
+  }).immediate();
   // 210: additive migration; preserve existing credential IDs, public keys and counters.
   function nextCredentialName210(account){
     const existing=sql('SELECT name FROM credentials200 WHERE account=?').all(account).filter(x=>x.name);
@@ -107,8 +122,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   const audit=require('./account-audit200').installAudit(db);
   const roles=require('./account-roles200').installRoles(db,audit);
   const events=require('./system-events-server').createSystemEventStore(db);
-  function notify(a,text){
-    events.add({deviceId:a.principal,eventType:'account_security',payload:{text}});
+  function notify(a,text,sessionId){
+    events.add({deviceId:a.principal,eventType:'account_security',payload:{text,...(sessionId?{sessionId}: {})}});
   }
   const owner=sql('SELECT id FROM accounts200 WHERE principal=? UNION ALL SELECT account AS id FROM account_guests200 WHERE principal=?');
   const principal={get:id=>owner.get(id,id)};
@@ -120,9 +135,31 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   const addImport=sql('INSERT INTO account_room_imports206(account,room,device) VALUES(?,?,?)');
   const byLogin=sql('SELECT * FROM accounts200 WHERE login=?');
   const byId=sql('SELECT * FROM accounts200 WHERE id=?');
-  const session=sql(`SELECT s.id,s.account,s.seen,s.expires,a.principal,a.login FROM sessions200 s
-    JOIN accounts200 a ON a.id=s.account WHERE s.token_hash=? AND s.expires>?`);
+  const session=sql(`SELECT s.*,a.principal,a.login FROM sessions200 s
+    JOIN accounts200 a ON a.id=s.account LEFT JOIN session_meta218 m ON m.session=s.id
+    WHERE (s.token_hash=? OR (m.previous=? AND m.previous_until>?)) AND s.expires>?`);
+  const policy218=account=>sql('SELECT days FROM account_policy218 WHERE account=?').get(account)?.days||90;
+  const meta218=id=>sql('SELECT * FROM session_meta218 WHERE session=?').get(id);
+  function expired218(s,ts=now()){
+    return s.expires<=ts||ts-(meta218(s.id)?.active??s.seen)>=policy218(s.account)*day218;
+  }
+  function deviceInfo218(req){
+    const {os,browser,country}=pairDevice(req),ua=String(req.headers['user-agent']||''),d=req.body?.device218||{};
+    const kind=os==='iPad'||(os==='Android'&&!/Mobile/i.test(ua))||(os==='macOS'&&d.tablet===true)?'tablet':
+      os==='iPhone'||os==='Android'?'phone': ['Windows','macOS','Linux'].includes(os)?'desktop':'unknown';
+    return [kind,kind==='tablet'&&os==='macOS'?'iPadOS':os,browser,['pwa','browser'].includes(d.mode)?d.mode:null,typeof d.build==='string'&&/^\d{1,5}(?:\.\d{1,3})?$/.test(d.build)?d.build:null,country];
+  }
+  function updateMeta218(req,id){
+    const [kind,os,browser,mode,build,country]=deviceInfo218(req);
+    sql('UPDATE session_meta218 SET kind=?,os=?,browser=?,mode=COALESCE(?,mode),build=COALESCE(?,build),country=COALESCE(?,country) WHERE session=?').run(kind,os,browser,mode,build,country,id);
+  }
+  function devices218(account){
+    return sql(`SELECT s.id,s.label,s.created,s.seen,s.expires,m.kind,m.os,m.browser,m.mode,m.build,m.country
+      FROM sessions200 s LEFT JOIN session_meta218 m ON m.session=s.id WHERE s.account=? ORDER BY s.seen DESC`).all(account)
+      .filter(s=>!expired218({...s,account}));
+  }
   const now=()=>Date.now();
+  const rotated218=new Map();
   const {site,problem,sameSite}=require('./account-origin200').accountSites(origin);
   function cookieName(req,kind){return (site(req).startsWith('https:')?'__Host-':'')+'fp200_'+kind;}
   function cookie(req,kind){
@@ -131,14 +168,14 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     return isToken(v)?v:'';
   }
   function setCookie(req,res,kind,value){
-    res.cookie(cookieName(req,kind),value,{httpOnly:true,sameSite:'lax',secure:site(req).startsWith('https:'),path:'/',maxAge:value?lifetime:0});
+    res.cookie(cookieName(req,kind),value,{httpOnly:true,sameSite:'lax',secure:site(req).startsWith('https:'),path:'/',maxAge:value?(kind==='guest'?90*day218:lifetime):0});
   }
   function current(req){
     const raw=cookie(req,'session');
     if(!site(req)||!raw)return null;
-    const row=session.get(hash(raw),now());
+    const digest=hash(raw),ts=now(),row=session.get(digest,digest,ts,ts);
+    if(row&&expired218(row,ts)){revoke(row.account,row.id);return null;}
     if(row&&roles.until(row.account))return null;
-    if(row&&now()-row.seen>60000)sql('UPDATE sessions200 SET seen=? WHERE id=?').run(now(),row.id);
     return row;
   }
   function authorized(req){
@@ -157,7 +194,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       closeSockets(deviceId,id);
     }
     sql('DELETE FROM subscriptions200 WHERE session=?').run(id);
-    elevated.delete(id);
+    elevated.delete(id);rotated218.delete(id);
     for(const [key,p] of pending)if(p.issuer===id)pending.delete(key);
     for(const [key,c] of challenges)if(c.session===id)challenges.delete(key);
     for(const [key,c] of approvals)if(c.session===id)approvals.delete(key);
@@ -167,6 +204,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     if(!sql('DELETE FROM sessions200 WHERE id=? AND account=?').run(id,account).changes)return;
     sql('DELETE FROM parked_sessions204 WHERE session=?').run(id);
     sql('DELETE FROM session_security204 WHERE session=?').run(id);
+    sql('DELETE FROM session_meta218 WHERE session=?').run(id);
     detachChannels(account,id);
   }
   function revokeOthers(id,keep=null){
@@ -181,9 +219,11 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     const raw=token(),id=crypto.randomUUID(),ts=now();
     const label=nameOf(req.body.label)||'FPChat';
     sql('INSERT INTO sessions200 VALUES (?,?,?,?,?,?,?)').run(id,hash(raw),a.id,label,ts,ts,ts+lifetime);
+    sql('INSERT INTO session_meta218(session,active,rotation) VALUES(?,?,?)').run(id,ts,ts);
+    updateMeta218(req,id);
     setCookie(req,res,'session',raw);
     req.auditActor=a.id;
-    if(req.path!==base+'register')notify(a,'Новый вход в FPChat · '+label+'. Проверьте список устройств в настройках аккаунта.');
+    if(req.path!==base+'register')notify(a,'Новый вход в FPChat · '+label+'. Проверьте список устройств в настройках аккаунта.',id);
     return {session:id,account:a.id,linked:linked(a.id),imports:imports.all(a.id),principal:a.principal,login:a.login,vault:a.vault,version:a.version};
   }
   const question=sql('SELECT question,salt FROM account_questions206 WHERE account=?');
@@ -204,12 +244,15 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     check(++row.n<=max,'RATE_LIMIT',429);
   }
   function cleanup(){
-    for(const table of [limits,pending,challenges,elevated,freshProfiles,approvals,passwordFlows210])for(const [key,row] of table)if(row.until<=now())table.delete(key);
-    for(const s of sql('SELECT id,account FROM sessions200 WHERE expires<=?').all(now()))revoke(s.account,s.id);
+    for(const table of [limits,pending,challenges,elevated,freshProfiles,approvals,passwordFlows210,rotated218])for(const [key,row] of table)if(row.until<=now())table.delete(key);
+    const ts=now();
+    for(const s of sql(`SELECT s.id,s.account FROM sessions200 s LEFT JOIN session_meta218 m ON m.session=s.id
+      LEFT JOIN account_policy218 p ON p.account=s.account WHERE s.expires<=? OR COALESCE(m.active,s.seen)+COALESCE(p.days,90)*?<=?`).all(ts,day218,ts))revoke(s.account,s.id);
+    sql('UPDATE session_meta218 SET previous=NULL,previous_until=0 WHERE previous IS NOT NULL AND previous_until<=?').run(ts);
   }
   setInterval(cleanup,30000).unref();
   const base='/api/accounts200/';
-  const logged=new Set(['login','register','claim','authorize','vault','logout','revoke','revoke-others','password','password/start','password/confirm','reset','passkey/verify','passkey/remove','passkey/rename','security204/prepare-pin','security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
+  const logged=new Set(['login','register','claim','authorize','vault','logout','revoke','revoke-others','devices218/rename','devices218/policy','password','password/start','password/confirm','reset','passkey/verify','passkey/remove','passkey/rename','security204/prepare-pin','security204/config','security204/unlock','pair/reject','accounts204/park','accounts204/resume']);
   function record(req,path,success){
     if(!logged.has(path))return;
     const actor=req.auditActor||null;
@@ -423,12 +466,41 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     authorized(req);
     setCookie(req,res,'guest','');
   });
-  post('me',req=>{
+  post('me',(req,res)=>{
     const s=authorized(req),a=byId.get(s.account);
+    restoreRotation218(req,res,s);
+    if(req.body.device218)updateMeta218(req,s.id);
     return {security204:securityInfo(s),hasQuestion:!!question.get(s.account),access:roles.get(s.account),linked:linked(s.account),imports:imports.all(s.account),staffUnlocked:unlocked(s),session:s.id,principal:a.principal,account:a.id,login:a.login,version:a.version,
       vault:req.body.version===a.version?undefined:a.vault,
-      devices:sql('SELECT id,label,created,seen,expires FROM sessions200 WHERE account=? AND expires>? ORDER BY seen DESC').all(a.id,now()),
+      devices:devices218(a.id),idleDays218:policy218(a.id),trustedKeys218:!!sql('SELECT 1 FROM credentials200 WHERE account=? AND created<?').get(s.account,s.created),
       passkeys:sql('SELECT id,created,name FROM credentials200 WHERE account=? ORDER BY created,id').all(a.id)};
+  });
+  function restoreRotation218(req,res,s){
+    const rotation=rotated218.get(s.id);
+    if(rotation?.until>now()&&same(rotation.previous,hash(cookie(req,'session')))&&same(s.token_hash,hash(rotation.raw)))
+      setCookie(req,res,'session',rotation.raw);
+  }
+  // Explicit foreground interaction, not /me polling, push or WS heartbeats.
+  post('activity218',(req,res,b)=>{
+    const s=authorized(req);check(b.session===s.id,'SESSION_REQUIRED',401);
+    const ts=now(),m=meta218(s.id);
+    restoreRotation218(req,res,s);
+    if(!m||ts-m.active>=60000||s.seen<m.active){
+      sql('INSERT INTO session_meta218(session,active,rotation) VALUES(?,?,0) ON CONFLICT(session) DO UPDATE SET active=excluded.active').run(s.id,ts);
+      sql('UPDATE sessions200 SET seen=? WHERE id=?').run(ts,s.id);
+    }
+    // Rotate only with the current bearer. A short grace covers in-flight HTTP
+    // requests, never a second rotation or a parked/revoked session.
+    if(ts-(m?.rotation||0)>=30*day218&&same(s.token_hash,hash(cookie(req,'session')))){
+      const raw=token(),expiry=Math.min(ts+lifetime,s.created+maxLifetime218);
+      db.transaction(()=>{
+        sql('UPDATE sessions200 SET token_hash=?,expires=? WHERE id=?').run(hash(raw),expiry,s.id);
+        sql('UPDATE session_meta218 SET rotation=?,previous=?,previous_until=? WHERE session=?').run(ts,s.token_hash,ts+30000,s.id);
+      }).immediate();
+      rotated218.set(s.id,{previous:s.token_hash,raw,until:ts+30000});
+      setCookie(req,res,'session',raw);
+      for(const id of [s.principal,...linked(s.account)])for(const ws of sockets.get(id)||[])if(ws.session200===s.id)ws.expires200=expiry;
+    }
   });
   post('roles/read',(req,res,b)=>{
     const s=authorized(req);
@@ -462,7 +534,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   post('audit/check',(req,res,b)=>{
     const {actor,t}=staff(req,b,'audit.check');
     check(typeof b.ticket==='string'&&/^[0-9]{1,16}$/.test(b.ticket)&&
-      ['login','claim','logout','revoke','revoke-others','password','reset','authorize','vault','roles/write','passkey/verify','moderation/block','moderation/revoke'].includes(b.action));
+      ['login','claim','logout','revoke','revoke-others','devices218/rename','devices218/policy','password','reset','authorize','vault','roles/write','passkey/verify','moderation/block','moderation/revoke'].includes(b.action));
     limit('checks:'+actor,15);
     return {result:audit.check(actor,t.id,b.action,b.ticket,now()-86400000)};
   });
@@ -594,14 +666,14 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
 
   // A parked account retains its server session ID but gets a separate HttpOnly
   // capability. An old active cookie cannot be replayed after parking/resuming.
-  const parked=sql(`SELECT p.token_hash,s.id,s.account,s.expires,a.login,a.principal
+  const parked=sql(`SELECT p.token_hash,s.id,s.account,s.expires,s.created,s.seen,a.login,a.principal
     FROM parked_sessions204 p JOIN sessions200 s ON p.session=s.id JOIN accounts200 a ON s.account=a.id
     WHERE s.id=? AND s.expires>?`);
   const parkKind=id=>'park204_'+id;
   function parkedSession(req,id){
     if(!isId(id))return null;
     const p=parked.get(id,now()),raw=cookie(req,parkKind(id));
-    return p&&raw&&same(p.token_hash,hash(raw))&&!roles.until(p.account)?p:null;
+    return p&&raw&&same(p.token_hash,hash(raw))&&!expired218(p)&&!roles.until(p.account)?p:null;
   }
   post('accounts204/park',(req,res,b)=>{
     const s=authorized(req);check(s.id===b.session,'SESSION_REQUIRED',401);
@@ -609,6 +681,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     const raw=token();
     db.transaction(()=>{
       sql('UPDATE sessions200 SET token_hash=? WHERE id=?').run(hash(token()),s.id);
+      sql('UPDATE session_meta218 SET previous=NULL,previous_until=0 WHERE session=?').run(s.id);
       sql('INSERT OR REPLACE INTO parked_sessions204 VALUES (?,?)').run(s.id,hash(raw));
     }).immediate();
     detachChannels(s.account,s.id);
@@ -625,7 +698,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     const raw=token();
     db.transaction(()=>{
       check(sql('DELETE FROM parked_sessions204 WHERE session=? AND token_hash=?').run(p.id,p.token_hash).changes,'NO_SESSION',404);
-      sql('UPDATE sessions200 SET token_hash=?,seen=? WHERE id=?').run(hash(raw),now(),p.id);
+      sql('UPDATE sessions200 SET token_hash=?,seen=?,expires=? WHERE id=?').run(hash(raw),now(),Math.min(now()+lifetime,p.created+maxLifetime218),p.id);
+      sql('UPDATE session_meta218 SET active=?,rotation=?,previous=NULL,previous_until=0 WHERE session=?').run(now(),now(),p.id);
     }).immediate();
     setCookie(req,res,'session',raw);setCookie(req,res,parkKind(p.id),'');
     req.auditActor=p.account;
@@ -634,13 +708,59 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   post('logout',(req,res,b)=>{
     const s=authorized(req);check(b.session===undefined||b.session===s.id,'SESSION_REQUIRED',401);revoke(s.account,s.id);setCookie(req,res,'session','');
   });
-  post('revoke',(req,res,b)=>{
+  function older218(s,ids){
+    if(now()-s.created>=day218)return false;
+    return devices218(s.account).some(d=>d.id!==s.id&&d.created<=s.created&&ids.includes(d.id));
+  }
+  async function deviceProof218(req,s,b,binding,restricted){
+    if(restricted){
+      check(b.approval,'DEVICE_TRUST_REQUIRED',403);
+      consumeApproval(s,b,'devices218-trusted',binding);
+    }else if(b.approval)consumeApproval(s,b,'devices218',binding);
+    else if(b.pin!==undefined)verifyPin(s,b.pin);
+    else{
+      limit('devices-proof:'+s.account,8,300000);
+      const a=await confirm(req,b.password);
+      check(byId.get(a.id).verifier===a.verifier,'RETRY',409);
+    }
+    check(authorized(req).id===s.id,'SESSION_REQUIRED',401);
+  }
+  post('revoke',async(req,res,b)=>{
     const s=authorized(req);check(s.id!==b.session&&isId(b.session));
     check(sql('SELECT 1 FROM sessions200 WHERE account=? AND id=?').get(s.account,b.session),'NO_SESSION',404);
+    await deviceProof218(req,s,b,b.session,older218(s,[b.session]));
     revoke(s.account,b.session);
   });
-  post('revoke-others',req=>{
-    const s=authorized(req);revokeOthers(s.account,s.id);
+  post('revoke-others',async(req,res,b)=>{
+    const s=authorized(req),ids=devices218(s.account).filter(d=>d.id!==s.id).map(d=>d.id);
+    await deviceProof218(req,s,b,'others',older218(s,ids));
+    // Only revoke the set reviewed before step-up; concurrent new logins
+    // are not implicitly included in the user's confirmation.
+    for(const id of ids)revoke(s.account,id);
+  });
+  post('devices218/rename',(req,res,b)=>{
+    const s=authorized(req),label=typeof b.name==='string'?b.name.trim():'';
+    check(label.length>=1&&label.length<=48&&!/[\x00-\x1f\x7f]/.test(label),'DEVICE_NAME');
+    check(sql('UPDATE sessions200 SET label=? WHERE account=? AND id=?').run(label,s.account,b.session).changes,'NO_SESSION',404);
+  });
+  post('devices218/policy',async(req,res,b)=>{
+    const s=authorized(req);check(idleOptions218.includes(b.days),'INVALID');
+    const previous=policy218(s.account);
+    if(b.days===previous)return;
+    const all=devices218(s.account).filter(d=>d.id!==s.id);
+    // Changing policy can indirectly log out older devices; apply the same
+    // new-session restriction for shortening, even when they are not due yet.
+    await deviceProof218(req,s,b,'policy:'+b.days,b.days<previous&&older218(s,all.map(d=>d.id)));
+    check(policy218(s.account)===previous,'RETRY',409);
+    const due=devices218(s.account).filter(d=>d.id!==s.id&&now()-(meta218(d.id)?.active??d.seen)>=b.days*day218);
+    check(!due.length||b.confirmExpired===true,'DEVICE_POLICY_CONFIRM',409);
+    // The current explicit action counts as activity; never expire the
+    // device that just confirmed a policy update.
+    sql('UPDATE session_meta218 SET active=? WHERE session=?').run(now(),s.id);
+    sql('UPDATE sessions200 SET seen=? WHERE id=?').run(now(),s.id);
+    sql('INSERT OR REPLACE INTO account_policy218 VALUES(?,?)').run(s.account,b.days);
+    for(const d of due)revoke(s.account,d.id);
+    return {revoked:due.length};
   });
   // No usable chat session is issued by a first factor. Only claim() may
   // complete this short-lived grant after the key handoff or recovery proof.
@@ -749,6 +869,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   post('password/start',async(req,res,b)=>{
     const s=authorized(req),a=await confirm(req,b.password);
     check(authorized(req).id===s.id&&byId.get(a.id).verifier===a.verifier,'RETRY',409);
+    check(!older218(s,devices218(s.account).map(d=>d.id)),'DEVICE_TRUST_REQUIRED',403);
     for(const [key,f] of passwordFlows210)if(f.session===s.id)passwordFlows210.delete(key);
     check(passwordFlows210.size<10000,'RATE_LIMIT',429);
     const id=token(),r=securityRow.get(s.id),sec=securityInfo(s);
@@ -777,12 +898,13 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   });
   post('passkey/options',async(req,res,b)=>{
     const enroll=b.action==='register',elevate=b.action==='elevate';
-    const purpose=['approve204','security204','unlock204','password210'].includes(b.action)?b.action:null;
+    const purpose=['approve204','security204','unlock204','password210','devices218','devices218-trusted'].includes(b.action)?b.action:null;
     check(enroll||elevate||purpose||b.action==='login','INVALID');
     if(!enroll&&!elevate&&!purpose)noSession(req);
     const s=purpose?authorized(req):null;
     if(purpose){
-      check(securityInfo(s).biometric,'PASSKEY',403);
+      check(purpose==='devices218-trusted'||securityInfo(s).biometric,'PASSKEY',403);
+      if(purpose.startsWith('devices218'))check(typeof b.binding==='string'&&(isId(b.binding)||b.binding==='others'||/^policy:(7|30|90|180)$/.test(b.binding)),'INVALID');
       if(purpose==='password210')check(!passwordFlow210(s,b.flow).verified,'PASSWORD_STEP',403);
       if(purpose==='approve204'){
         const p=pair(b);check(p.issuer===s.id&&p.account===s.account&&p.status==='scanned','WRONG_PAIR',409);
@@ -792,7 +914,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     if(enroll)keyGate(authorized(req));
     if(elevate)check(roles.allowed(a.id,'accounts.read'),'FORBIDDEN',403);
     const rpID=new URL(site(req)).hostname;
-    const credentials=a?sql('SELECT id FROM credentials200 WHERE account=?').all(a.id):[];
+    const credentials=a?(purpose==='devices218-trusted'?sql('SELECT id FROM credentials200 WHERE account=? AND created<?').all(a.id,s.created):sql('SELECT id FROM credentials200 WHERE account=?').all(a.id)):[];
+    if(purpose==='devices218-trusted')check(credentials.length,'DEVICE_TRUST_REQUIRED',403);
     check(challenges.size<10000,'RATE_LIMIT',429);
     const options=enroll?await webauthn.generateRegistrationOptions({
       rpName:'FPChat',rpID,userID:Buffer.from(a.id),userName:a.login,
@@ -802,7 +925,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       allowCredentials:credentials.length?credentials:[{id:token()}]});
     const id=token();
     challenges.set(id,{challenge:options.challenge,account:a?.id,verifier:a?.verifier,
-      enroll,elevate,purpose,pairId:purpose==='approve204'?b.id:purpose==='password210'?b.flow:null,session:enroll||elevate||purpose?authorized(req).id:null,until:now()+120000,origin:site(req)});
+      enroll,elevate,purpose,pairId:purpose==='approve204'?b.id:purpose==='password210'?b.flow:purpose?.startsWith('devices218')?b.binding:null,session:enroll||elevate||purpose?authorized(req).id:null,until:now()+120000,origin:site(req)});
     return {id,options};
   });
   post('passkey/verify',async(req,res,b)=>{
@@ -825,6 +948,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       else noSession(req);
       const cred=sql('SELECT * FROM credentials200 WHERE account=? AND id=?').get(a.id,b.response.id);
       check(cred);
+      if(c.purpose==='devices218-trusted')check(cred.created<authorized(req).created,'DEVICE_TRUST_REQUIRED',403);
       const result=await webauthn.verifyAuthenticationResponse({...opts,
         credential:{id:cred.id,publicKey:new Uint8Array(cred.public_key),counter:cred.counter}});
       check(result.verified&&byId.get(a.id).verifier===c.verifier);
@@ -836,7 +960,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       }
       if(c.purpose){
         const s=authorized(req);
-        check(s.id===c.session&&securityInfo(s).biometric);
+        check(s.id===c.session&&(c.purpose==='devices218-trusted'||securityInfo(s).biometric));
         if(c.purpose==='password210')check(!passwordFlow210(s,c.pairId).verified,'PASSWORD_STEP',403);
         if(c.purpose==='approve204'){
           const p=pair({id:c.pairId});check(p.issuer===s.id&&p.account===s.account&&p.status==='scanned');

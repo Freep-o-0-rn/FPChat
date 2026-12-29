@@ -107,7 +107,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'217');
+      const suffix='?v='+encodeURIComponent(release.build||'218');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -160,10 +160,10 @@
       }
     }
 
-    async function renderDevices() {
-      currentPage = 'devices200';
+    async function renderDevices(selected=null) {
+      currentPage = selected?'devices218-detail':'devices200';
       const account = window.FPAccount200, identity = account.read(account.MARK), principal = account.read(account.ID);
-      const root = mount('Устройства', '<div class="fp-settings131-card fp-devices200" aria-busy="true"><p>Загрузка устройств…</p></div>', renderMain);
+      const root = mount(selected?'Устройство':'Устройства', '<div class="fp-settings131-card fp-devices200" aria-busy="true"><p>Загрузка устройств…</p></div>', selected?()=>renderDevices():renderMain);
       const host = root.querySelector('.fp-devices200');
       const current = () => root.isConnected && identity === account.read(account.MARK) && principal === account.read(account.ID);
       const element = (tag, text, parent = host) => {const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;};
@@ -177,7 +177,7 @@
           if(busy||!current())return;
           busy=true;status.textContent='';
           for(const control of host.querySelectorAll('button'))control.disabled=true;
-          try{await action();}catch{if(current())status.textContent='Не удалось выполнить действие. Повторите попытку.';}
+          try{await action();}catch(e){if(current())status.textContent=account.deviceError218(e);}
           finally{busy=false;if(current())for(const control of host.querySelectorAll('button'))control.disabled=false;}
         };
         return b;
@@ -196,7 +196,7 @@
         host.replaceChildren();
         if(identity){
           note('Завершение сеанса отключит устройство от сервера. Уже сохранённые на нём данные могут остаться.');
-          account.presentDevices(info,{heading,note,row:deviceRow,button,authorize:()=>enterAccount('devices','authorize'),reload:renderDevices,current});
+          account.presentDevices(info,{heading,note,row:deviceRow,button,authorize:()=>enterAccount('devices','authorize'),reload:renderDevices,current,host,selected,openDetails:renderDevices});
         }else{
           note('Для синхронизации чатов на нескольких устройствах нужен аккаунт.');
           if(!info.registered)button('Создать аккаунт',()=>enterAccount('register'),'primary');
@@ -780,6 +780,7 @@
       };
     }
 
+    window.FPDevices218={open:id=>{setView('settings');void renderDevices(id||null);}};
     renderSettings = function renderSettings131() { renderMain(); };
 
     // Account pages use an exclusive profile lock and run in a separate document.

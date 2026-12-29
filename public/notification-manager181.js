@@ -302,64 +302,43 @@
     renderNotificationPermissionStatus();
   }
 
-  const PENDING_SYSTEM_KEY = 'fpchat:pending-system-notification181';
-
-  function normalizeSystemTarget(value) {
-    const systemEventId = Number(value?.systemEventId || value?.eventId || 0);
-    return {
-      systemEventId: Number.isSafeInteger(systemEventId) && systemEventId > 0 ? systemEventId : null,
-      systemType: value?.systemType ? String(value.systemType).slice(0, 64) : null,
-      refType: value?.refType ? String(value.refType).slice(0, 64) : null,
-      refId: value?.refId == null ? null : String(value.refId).slice(0, 128)
-    };
+  // The account-bound pending target also survives a PIN unlock and a
+  // cold start. Do not clear it until the system feed actually loads.
+  let systemOpening218=null;
+  async function openSystemTarget(value){
+    const account=window.FPAccount200;
+    const target=value?.nonce?value:account?.rememberPush218({...value,type:'open-system',systemEventId:value?.systemEventId||value?.eventId});
+    if(!target||target.type!=='open-system')return false;
+    if(!window.FPSystem144?.open||!initialNavigation193Done||account.shouldLock204()||!navigator.onLine)return true;
+    if(systemOpening218===target.nonce)return true;
+    systemOpening218=target.nonce;
+    try{
+      const loaded=await window.FPSystem144.open({eventId:target.systemEventId,refType:target.refType,refId:target.refId});
+      if(loaded===true&&account.readPush218()?.nonce===target.nonce){account.clearPush218(target);account.cleanPushUrl218();}
+    }finally{if(systemOpening218===target.nonce)systemOpening218=null;}
+    return true;
   }
-
-  function rememberSystemTarget(value) {
-    const target = normalizeSystemTarget(value);
-    try { sessionStorage.setItem(PENDING_SYSTEM_KEY, JSON.stringify(target)); } catch {}
-    return target;
+  function retryPendingSystemTarget(){
+    const p=window.FPAccount200?.readPush218();if(p?.type==='open-system')void openSystemTarget(p);
   }
-
-  function openSystemTarget(value) {
-    const target = rememberSystemTarget(value);
-    const api = window.FPSystem144;
-    if (!api?.open) return false;
-    try {
-      api.open({ eventId: target.systemEventId, refType: target.refType, refId: target.refId });
-      sessionStorage.removeItem(PENDING_SYSTEM_KEY);
-      return true;
-    } catch {
-      return false;
+  function consumeSystemTargetFromUrl(){
+    const account=window.FPAccount200;
+    if(new URLSearchParams(location.search).has('systemEvent')){
+      const p=account?.capturePush218();if(!p){account?.cleanPushUrl218();return;}
     }
+    retryPendingSystemTarget();
   }
-
-  function retryPendingSystemTarget() {
-    let pending = null;
-    try { pending = JSON.parse(sessionStorage.getItem(PENDING_SYSTEM_KEY) || 'null'); } catch {}
-    if (pending) openSystemTarget(pending);
-  }
-
-  function consumeSystemTargetFromUrl() {
-    try {
-      const url = new URL(location.href);
-      const raw = url.searchParams.get('systemEvent');
-      const id = Number(raw || 0);
-      if (!Number.isSafeInteger(id) || id <= 0) return;
-      url.searchParams.delete('systemEvent');
-      const clean = `${url.pathname}${url.search}${url.hash}`;
-      history.replaceState(history.state, '', clean || '/');
-      openSystemTarget({ systemEventId: id });
-    } catch {}
-  }
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      const data = event.data || {};
-      if (data.type !== 'open-system') return;
-      openSystemTarget(data);
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.addEventListener('message',event=>{
+      const data=event.data||{};if(data.type!=='open-system')return;
+      const target=window.FPAccount200?.rememberPush218(data);
+      event.ports?.[0]?.postMessage({accepted:!!target});
+      if(target)void openSystemTarget(target);
     });
   }
-  window.addEventListener('fpchat:system-ready181', retryPendingSystemTarget);
+  window.addEventListener('fpchat:system-ready181',retryPendingSystemTarget);
+  window.addEventListener('fpchat:push-ready218',retryPendingSystemTarget);
+  window.addEventListener('online',retryPendingSystemTarget);
 
   const persisted = STORAGE.get(STORAGE.notif) || {};
   state.notif = normalize({ ...state.notif, notifySystemEvents: persisted.notifySystemEvents });

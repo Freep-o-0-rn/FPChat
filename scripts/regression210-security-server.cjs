@@ -31,6 +31,8 @@ async function main(){
   return {sid,cookie:'fp200_session='+raw};
  }
  const first=session(a),second=session(a),other=session(b),plain=session(c);
+ // Distinguish the earlier trusted session from the newly created second session.
+ db.prepare('UPDATE sessions200 SET created=created-86400000 WHERE id=?').run(first.sid);
  const server=await new Promise(ok=>{const s=app.listen(0,'127.0.0.1',()=>ok(s));});
  const base='http://127.0.0.1:'+server.address().port;
  async function request(route,body={},s=first){

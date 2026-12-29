@@ -23,7 +23,7 @@
   const bioRetry208=faceID208?'Повторить Face ID':'Повторить биометрию';
   const backLink=$('back'),backLabel=backLink.querySelector('span').textContent,backAria=backLink.getAttribute('aria-label');
   let stop=()=>{},busy=false,guest,meta,submit,enteredWelcome205=false,disposed=false,screenVersion209=0;
-  const messages={
+  const messages={DEVICE_TRUST_REQUIRED:"На новом устройстве в первые 24 часа завершайте прежние сеансы или меняйте пароль с ранее подключённого устройства.",DEVICE_NAME:"Введите название от 1 до 48 символов.",
     PIN_SETUP:'Сначала настройте PIN-код в разделе «Безопасность».',
     PIN_WEAK:'Выберите четыре цифры, отличные от простых последовательностей и повторов.',
     PIN_INVALID:'Неверный PIN-код. Попробуйте ещё раз.',
@@ -845,14 +845,15 @@
       const r=await A.api('announcement',{text:area.value,password:pass.value});await home();notice('Получателей · '+r.count,true);
     });backTo(home);
   }
-  async function devices(){
+  async function devices(selected=null){
     const info=await A.sync();
-    screen('Устройства','Завершение сеанса отключит устройство от сервера. Уже сохранённые на нём данные могут остаться.');
+    screen(selected?'Устройство':'Устройства','Завершение сеанса отключит устройство от сервера. Уже сохранённые на нём данные могут остаться.');
     A.presentDevices(info,{
       heading:text=>form.append(el('h2',text)),note,
       row:(title,detail,activity)=>{const r=row(title,detail);r.firstChild.append(el('small',activity));return r;},
-      button,authorize,reload:devices
+      button,authorize,reload:devices,host:form,selected,openDetails:devices,current:()=>!disposed&&form.isConnected&&info.account===A.read(A.MARK)
     });
+    if(selected)backTo(devices);
   }
   const securityBack=()=>embedded?embedded.onBack():fromSettings?location.replace('/?settings=main'):fromProfile?returnToProfile():home();
   const delays210=[[0,'Безлимит'],[30,'30 секунд'],[60,'1 минута'],[300,'5 минут'],[900,'15 минут']];

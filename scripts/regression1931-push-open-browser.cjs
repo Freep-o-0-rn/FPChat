@@ -32,6 +32,16 @@ run(async({newClient,origin,temp,root,errors})=>{
  assert.equal(await page.locator('#messages [data-message-id="'+seed.last+'"]').count(),1);
  // Click an older notification outside the latest page, not just newest.
  const middle=seed.first+270;await push(middle);await visible(middle);
+ // An unavailable history request must not be mistaken for a deleted target.
+ let interrupted=false;
+ await page.route('**/api/rooms/'+fixture.roomId+'/messages?*',async route=>{
+   if(!interrupted&&new URL(route.request().url()).searchParams.has('before')){interrupted=true;await route.fulfill({status:503,body:'temporary'});}
+   else await route.continue();
+ });
+ await push(seed.last);await visible(seed.last);
+ await push(seed.first+75);await visible(seed.first+75);
+ assert(interrupted);
+ await page.unroute('**/api/rooms/'+fixture.roomId+'/messages?*');
  // Legacy SW notifications do not carry the message id. Open the current tail.
  await push(null);await visible(seed.last);
  // Deleted / unavailable notification target falls back to tail.

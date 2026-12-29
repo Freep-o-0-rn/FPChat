@@ -171,7 +171,7 @@ async function test(){
     req.headers.cookie=claim.cookie.split(';')[0];
     assert.equal(accounts.socket(req,alias,ws),true);
     sockets.set(alias,new Set([ws]));
-    assert.equal((await request('revoke',{session:claim.body.session},cookie)).status,200);
+    assert.equal((await request('revoke',{session:claim.body.session,password:account.password},cookie)).status,200);
     assert(ws.terminated);
     assert.equal(accounts.socket(req,alias,ws),false);
     assert.equal((await request('me',{},claim.cookie.split(';')[0])).status,401);
