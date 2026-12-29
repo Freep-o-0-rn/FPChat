@@ -60,6 +60,20 @@
       void hydrateLibrary(nextViewer);
     };
 
+    window.FPAvatarViewer206=Object.freeze({
+      open(avatar){
+        if(!avatar||avatar.signal?.aborted)return;
+        const generation=++galleryGeneration;
+        const viewer={messageMedia:[{public_id:'avatar206-'+generation,media_kind:'image',sender_name:avatar.label,avatar206:avatar}],
+          index:0,loaded:new Map(),fpGallery134:true,fpAvatar206:true,fpRoomId:'avatar206',fpGeneration:generation,
+          fpController:new AbortController(),fpOlder:false,fpNewer:false,fpLoading:null};
+        const previous=currentGalleryState();if(previous)disposeViewer191(previous);
+        avatar.signal?.addEventListener('abort',()=>{if(currentGalleryState()===viewer)closeGallery(viewer);},{once:true,signal:viewer.fpController.signal});
+        const manager=window.FPMediaManager177;
+        if(manager?.openViewer)manager.openViewer(viewer,openViewerWorker177);
+        else openViewerWorker177(viewer);
+      }
+    });
     renderMediaViewer = renderMediaViewer134;
     installPointerGestures();
     installTouchGuard();
@@ -141,7 +155,7 @@
     if(id&&v.messageMedia.some(i=>Number(i.__fpMessageId||i.message_id)===Number(id)))closeGallery(v);
   }
   window.addEventListener('fpchat:media-invalidated191',e=>invalidate191(e.detail?.roomId,e.detail?.messageId));
-  function disposeViewer191(v){v?.fpController?.abort();pruneAssetCache(new Set());}
+  function disposeViewer191(v){v?.fpController?.abort();pruneAssetCache(new Set());if(v?.fpAvatar206&&!v.fpClosed206){v.fpClosed206=true;v.messageMedia[0]?.avatar206?.closed?.();}}
   function download191(v){
     const item=v?.messageMedia[v.index];if(!item)return;
     void loadAsset(v.fpRoomId,item).then(asset=>{
@@ -219,9 +233,13 @@
 
     const overlay = root.querySelector('.fp-gallery134');
     interaction.overlay = overlay;
+    overlay.classList.toggle('fp-avatar-viewer206',!!stateNow.fpAvatar206);
     overlay.dataset.fpGalleryIndex=String(stateNow.index);
     const currentItem=stateNow.messageMedia[stateNow.index];
     overlay.querySelector('.fp-gallery134-counter').textContent=(stateNow.fpOlder?'… ':'')+(stateNow.index+1)+' / '+stateNow.messageMedia.length+(stateNow.fpNewer?' …':'');
+    overlay.querySelector('.fp-gallery134-counter').style.display=stateNow.fpAvatar206?'none':'';
+    overlay.querySelector('.fp-gallery191-tools').style.display=stateNow.fpAvatar206?'none':'';
+    if(stateNow.fpAvatar206){overlay.querySelector('.prev').style.display='none';overlay.querySelector('.next').style.display='none';}
     const info=overlay.querySelector('.fp-gallery191-info');
     const infoKey=String(currentItem.public_id);
     info.textContent=[currentItem.sender_name,currentItem.created_at?new Date(currentItem.created_at.includes('T')?currentItem.created_at:currentItem.created_at.replace(' ','T')+'Z').toLocaleString('ru-RU'):''].filter(Boolean).join(' · ');
@@ -313,14 +331,15 @@
         const image = document.createElement('img');
         diagnostic186?.watchElement(trace186,image);
         image.src = asset.url;
-        image.alt = 'media';
+        image.alt = item.avatar206?.label||'media';
+        if(item.avatar206&&asset.legacy){const info=container.closest('.fp-gallery134')?.querySelector('.fp-gallery191-info');if(info)info.textContent=item.avatar206.label+' · доступна только миниатюра';}
         image.draggable = false;
         container.replaceChildren(image);
         if (active) {bindPhoto185(viewerInteraction, image, viewerState, publicId);image.addEventListener('dblclick',e=>{e.preventDefault();e.stopPropagation();const z=viewerInteraction;if(!isLive185(z)||!z.ready||pointerGesture)return;z.scale=z.scale>1?1:2;z.x=0;z.y=0;clampPhoto185(z);queuePhoto185(z);});}
       }
     }).catch((error) => {
       diagnostic186?.fail(trace186,'fetch',error);
-      if (!container.isConnected || container.dataset.publicId !== publicId) return;
+      if (!container.isConnected || container.dataset.publicId !== publicId || currentGalleryState()!==viewerState) return;
       container.innerHTML = '<div class="media-error-box"><span>Не удалось загрузить медиа</span><button type="button" class="btn btn-secondary">Повторить</button></div>';
       const retry = container.querySelector('button');
       retry?.addEventListener('click', (event) => {
@@ -340,6 +359,12 @@
 
     const entry = { url: '', promise: null, controller:new AbortController() };
     entry.promise = (async () => {
+      if(item.avatar206){
+        const result=await item.avatar206.resolve(entry.controller.signal);
+        if(entry.controller.signal.aborted||assetCache.get(mediaKey(roomId,item))!==entry)throw new DOMException('Stale avatar','AbortError');
+        entry.url=URL.createObjectURL(result.blob);
+        return {url:entry.url,legacy:result.legacy};
+      }
       const persisted = STORAGE.get(STORAGE.roomState(roomId));
       if (!persisted?.deviceId) throw new Error('gallery device unavailable');
       diagnostic186?.step(trace186,'key-start');
@@ -802,6 +827,7 @@
         void navigateGallery(1, true);
       } else if (event.key === 'Escape') {
         event.preventDefault();
+        if(currentGalleryState()?.fpAvatar206)event.stopImmediatePropagation();
         closeGallery();
       }
     }, true);

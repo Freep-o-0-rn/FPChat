@@ -65,11 +65,7 @@ async function copy(text){
 }
 // Build 200.6: инициалы и отрисовка лица имеют единственного владельца — FPChatAvatars206.
 const paint=(n,name,src='')=>window.FPChatAvatars206.paint(n,name,src);
-function zoom(n,label){
-  const src=n.querySelector('img')?.src;if(!src)return;
-  const d=dialog(label),image=el('img','p-large206');image.alt=label;image.src=src;
-  d.append(image);
-}
+function zoom(n,label,scope){void window.FPChatAvatars206.openOriginal(n,label,scope);}
 let qrLoading;
 async function share(username){
   const url=profileUrl(username),d=dialog('@'+username);
@@ -166,7 +162,7 @@ function owner({body,hero,avatar,nickCard,card,signedIn,nickInput}){
     avatar.classList.add('p-face206');
     if(!img)paint(avatar,nick);
     if(img||signedIn)clickable(avatar,img?'Открыть аватар':'Добавить аватар',()=>{
-      if(img)zoom(avatar,nick);else menu.querySelector('[data-open=avatar]').click();
+      if(avatar.querySelector('img'))zoom(avatar,nick,{owner:signedIn,username:user});else menu.querySelector('[data-open=avatar]').click();
     });
   };
 }
@@ -252,10 +248,10 @@ function publicSheet({sheet,avatar,handle,user,info}){
     if(!sheet.isConnected)return;
     if(user.room206&&!STORAGE.get(STORAGE.roomState(user.room206))?.mode206?.startsWith('private')){
       window.FPChatAvatars206.mountRoom(avatar,user.room206,user.displayName,false,null,true);
-      clickable(avatar,'Открыть аватар',()=>{if(avatar.querySelector('img'))zoom(avatar,user.displayName);});
+      clickable(avatar,'Открыть аватар',()=>{if(avatar.querySelector('img'))zoom(avatar,user.displayName,{roomId:user.room206,username:user.username});});
     }else if(card?.photo){
       paint(avatar,user.displayName,card.photo);
-      clickable(avatar,'Открыть аватар',()=>zoom(avatar,user.displayName));
+      clickable(avatar,'Открыть аватар',()=>zoom(avatar,user.displayName,{username:user.username,owner:!!user.isSelf}));
     }else if(avatar.querySelector('img')){
       paint(avatar,user.displayName);
     }
@@ -300,6 +296,7 @@ function room({room:id,info,title,policy,close,signal}){
     const value=state.roomNames[id]||peer?.displayName||(privateRoom?'Приватная комната':'Чат '+shortId(id));
     name.textContent=value;title.textContent=privateRoom?'О комнате':'О чате';
     window.FPChatAvatars206.mountRoom(avatar,id,value,privateRoom);
+    clickable(avatar,'Открыть аватар',()=>{if(avatar.querySelector('img'))zoom(avatar,value,{roomId:id});});
   }
   refreshName();
   function rename(){

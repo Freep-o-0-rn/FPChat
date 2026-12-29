@@ -33,7 +33,7 @@ async function run(){
   const proofA=verifier(token(),codes.salt),proofD=verifier(token(),codes.salt);
   for(const [id,proof] of [[oldA,proofA],[oldD,proofD]])db.prepare('INSERT INTO recovery(room_id,device_id,recovery_salt,recovery_verifier) VALUES(?,?,?,?)').run(bothRoom,id,codes.salt,proof);
   const sockets=new Map(),notifications=[];
-  const app=express();app.use(express.json());
+  const app=express();app.use(express.json({limit:'24mb'}));
   installAccounts({app,db,origin:'https://fpchat.ru',sockets});
   const account=(id,principal,login)=>{
     const raw=token();
@@ -133,6 +133,44 @@ async function run(){
     assert.equal((await api('card-settings',{},ca)).card.photoState,'deleted');
     await scope('none');assert.equal((await api('avatar-bootstrap201',{photo,version:1},ca)).card.photo,'');
     console.log('PASS legacy publication recovery requires matching vault version; replacement, explicit deletion and hidden scope are preserved');
+    // 206: full source never accompanies ordinary thumbnail reads, and a
+    // cache token does not allow bypassing the existing scope or membership.
+    const full='data:image/png;base64,'+Buffer.from([137,80,78,71,13,10,26,10,1,2,3]).toString('base64');
+    await api('avatar-photo201',{photo,original206:full},ca);
+    assert.equal((await api('avatar-original206',{photo},ca)).original206,full);
+    assert.equal((await api('card',{username:'alex203',original206:true},cb)).original206,undefined);
+    await scope('peers');
+    assert.equal((await api('card',{username:'alex203'},cb)).original206,undefined);
+    const originalCard=await api('card',{username:'alex203',original206:true},cb);
+    assert.equal(originalCard.original206,full);
+    const cached=await api('card',{username:'alex203',original206:true,knownOriginal206:originalCard.originalToken206},cb);
+    assert.equal(cached.originalCached206,true);assert.equal(cached.original206,undefined);
+    const roomSource=await api('room-faces201',{rooms:[{roomId:r2,deviceId:imported}],original206:true},cb);
+    assert.equal(roomSource.faces[0].original206,full);
+    block(A,B);const denied=await api('card',{username:'alex203',original206:true,knownOriginal206:originalCard.originalToken206},cb);
+    assert.equal(denied.photo,'');assert.equal(denied.originalCached206,undefined);unblock();
+    await scope('none');assert.equal((await api('avatar-original206',{photo},ca)).original206,full);
+    await api('avatar-photo201',{photo:otherPhoto},ca);
+    assert.equal((await api('avatar-original206',{photo},ca)).original206,'');
+    await api('avatar-photo201',{photo,original206:full},ca);
+    await api('avatar-photo201',{photo:''},ca);
+    assert.equal((await api('avatar-original206',{photo},ca)).original206,'');
+    console.log('PASS 206 profile source opt-in, cache authorization, hidden owner access, replacement and deletion');
+    const encrypted={iv:Buffer.alloc(12,1).toString('base64'),ciphertext:Buffer.alloc(1024,2).toString('base64')};
+    const encryptedFull={iv:Buffer.alloc(12,3).toString('base64'),ciphertext:Buffer.alloc(512000,4).toString('base64')};
+    const changed=await api('room-avatar201',{roomId:r4,deviceId:A,revision:1,...encrypted,original206:encryptedFull},ca);
+    assert.equal(changed.revision,2);
+    assert.equal((await face(cb,r4,B)).original206,undefined);
+    const readFull=async(cookie,deviceId,extra={})=>(await api('room-faces201',{rooms:[{roomId:r4,deviceId}],original206:true,...extra},cookie)).faces[0];
+    const privateFull=await readFull(cb,B);assert.deepEqual(privateFull.original206,encryptedFull);
+    assert.equal((await readFull(cb,B,{knownOriginal206:privateFull.originalToken206})).originalCached206,true);
+    assert.equal(await readFull(cc,C),undefined);
+    db.prepare('UPDATE participants SET access_revoked=1 WHERE room_id=? AND device_id=?').run(privateRoom,B);
+    assert.equal(await readFull(cb,B,{knownOriginal206:privateFull.originalToken206}),undefined);
+    db.prepare('UPDATE participants SET access_revoked=0 WHERE room_id=? AND device_id=?').run(privateRoom,B);
+    await api('room-avatar201',{roomId:r4,deviceId:A,revision:2,iv:'',ciphertext:''},ca);
+    assert.equal((await readFull(cb,B)).original206,undefined);
+    console.log('PASS 206 encrypted room source, no eager loading, revocation and atomic delete');
     assert(notifications.length>0);assert(notifications.some(n=>n.id===D&&n.type==='profile:access201'));assert(notifications.every(n=>!n.photo));
   }finally{await new Promise(r=>listener.close(r));db.close();}
 }

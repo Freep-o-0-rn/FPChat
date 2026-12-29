@@ -1,4 +1,5 @@
 'use strict';
+const originals206=require('./avatar-original206');
 const crypto=require('node:crypto');
 const {promisify}=require('node:util');
 const {validatePublicUsername}=require('./username-rules');
@@ -327,6 +328,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     check(isId(id)&&name&&isToken(b.recovery)&&encrypted(b.wrapped,250)&&encrypted(b.vault));
     check(validatePublicUsername(login).ok,'USERNAME_INVALID');
     check(b.publishedPhoto===undefined||typeof b.publishedPhoto==='string'&&b.publishedPhoto.length<=90100&&(!b.publishedPhoto||/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(b.publishedPhoto)),'PHOTO_INVALID');
+    check(b.original206===undefined||!!b.publishedPhoto&&originals206.validOriginal(b.original206),'PHOTO_INVALID');
     check(registrationOwner(req,b),'GUEST_PROOF',403);
     if(b.challenge!==undefined){
       const c=b.challenge;
@@ -359,6 +361,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
       if(b.publishedPhoto)sql("INSERT INTO profile_cards206(account,photo,photo_scope,photo_state203) VALUES(?,?,'peers','present')").run(aid,b.publishedPhoto);
+      if(b.original206)originals206.writeProfile(db,aid,b.publishedPhoto,b.original206);
       if(b.challenge)sql('INSERT INTO account_questions206 VALUES (?,?,?)').run(aid,b.challenge.question.trim(),b.challenge.salt);
       sql(`INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)
         ON CONFLICT(device_id) DO UPDATE SET display_name=excluded.display_name`).run(id,login,login,name);

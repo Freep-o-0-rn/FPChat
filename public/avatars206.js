@@ -130,7 +130,9 @@
       if(!current())return peek(key);
       if(!card||typeof card.photo!=='string'||typeof card.bio!=='string')throw Error('CARD_RESPONSE');
       const entry={photo:isPhoto(card.photo)?card.photo:'',bio:card.bio,ts:Date.now()};
-      const previous=cache.get(key);cache.set(key,entry);cardRetry.delete(key);evictIfNeeded();
+      const previous=cache.get(key);
+      if(previous&&previous.photo!==entry.photo)discardOriginal(s=>!s.owner&&s.username===key);
+      cache.set(key,entry);cardRetry.delete(key);evictIfNeeded();
       if(!previous||previous.photo!==entry.photo||previous.bio!==entry.bio)notify(key);
       return entry;
     }).catch(error=>{
@@ -150,8 +152,75 @@
     for(const [node,b] of bindings)if(b.key===key)repaint(node,b,b.visible);
     if(watchedKeys.has(key))void getCard(key).then(()=>notify(key));
   }
+  let activeOriginal=null,recentOriginal=null,recentTimer=0;
+  function discardOriginal(predicate=()=>true){
+    if(recentOriginal&&predicate(recentOriginal.source)){clearTimeout(recentTimer);recentTimer=0;recentOriginal=null;}
+    if(activeOriginal&&predicate(activeOriginal.source)){activeOriginal.controller.abort();activeOriginal=null;}
+  }
+  function imageBlob206(value){
+    const match=/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value||'');
+    if(!match)throw Error('PHOTO_INVALID');
+    const binary=atob(match[2]),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    return new Blob([bytes],{type:'image/'+match[1]});
+  }
+  async function openOriginal(node,label,scope={}){
+    const preview=node.querySelector('img')?.getAttribute('src');
+    if(!isPhoto(preview))return;
+    if(activeOriginal)activeOriginal.controller.abort();
+    const account=window.FPAccount200,roomId=scope.roomId||'',username=norm(scope.username),owner=!!scope.owner;
+    const source={roomId,username,owner,viewer:viewerId(),roomKey:roomId?roomKey(roomId):''};
+    const id=JSON.stringify([source.viewer,source.roomKey,source.username,owner,preview]);
+    const controller=new AbortController(),ticket={source,controller};
+    activeOriginal=ticket;
+    const current=()=>activeOriginal===ticket&&!controller.signal.aborted&&source.viewer===viewerId()&&(!roomId||roomValid(roomId)&&roomKey(roomId)===source.roomKey);
+    const denied=()=>{controller.abort();throw new DOMException('Avatar access changed','AbortError');};
+    try{
+      await window.FPViewerStartup192.ensure();
+      if(!current()||!node.isConnected){if(activeOriginal===ticket){activeOriginal=null;controller.abort();}return;}
+      window.FPAvatarViewer206.open({
+        label,signal:controller.signal,
+        async resolve(signal){
+          if(!current())return denied();
+          const hit=recentOriginal?.id===id&&Date.now()-recentOriginal.ts<60000?recentOriginal:null;
+          const knownOriginal206=hit?.token;
+          let result,original,thumbnail=preview;
+          if(roomId){
+            const info=roomInfo(roomId);
+            result=(await fetchRoomFaces([{roomId,deviceId:info.deviceId}],{original206:true,knownOriginal206},signal))[0];
+            if(!result)return denied();
+            if(result.privateRoom){
+              if(!result.ciphertext)return denied();
+              const key=await getRoomKey(roomId);
+              if(!key)return denied();
+              thumbnail=await decryptText(result.iv,result.ciphertext,key);
+              if(result.original206)original=await decryptText(result.original206.iv,result.original206.ciphertext,key);
+            }else{thumbnail=result.photo;original=result.original206;}
+          }else if(owner){
+            result=await account.api('avatar-original206',{photo:preview,knownOriginal206},signal);
+            original=result.original206;
+          }else if(username){
+            result=await account.api('card',{username,viewer:source.viewer,original206:true,knownOriginal206},signal);
+            thumbnail=result.photo;original=result.original206;
+          }else{result={};} // legacy local guest image
+          if(!current()||signal.aborted||!isPhoto(thumbnail)||thumbnail!==preview)return denied();
+          if(result.originalCached206&&hit?.token===result.originalToken206)return {blob:hit.blob,legacy:false};
+          const blob=imageBlob206(original||thumbnail);
+          if(original&&result.originalToken206){
+            recentOriginal={id,source,blob,token:result.originalToken206,ts:Date.now()};
+            clearTimeout(recentTimer);recentTimer=setTimeout(()=>{recentOriginal=null;recentTimer=0;},60000);
+          }
+          return {blob,legacy:!original};
+        },
+        closed(){if(activeOriginal===ticket){controller.abort();activeOriginal=null;}}
+      });
+    }catch(error){
+      if(current()){activeOriginal=null;controller.abort();alert('Не удалось открыть фотографию. Повторите попытку.');}
+    }
+  }
   function invalidate(username,{hard=true,bioRevoked=false}={}){
     const key=norm(username);if(!key)return;
+    discardOriginal(s=>s.username===key||s.owner&&!s.username);
     cleanup();expireCard(key,hard,bioRevoked);
     const ids=new Set([...roomBindings.values()].filter(b=>!b.privateRoom&&(!cachedRoom(b.id)?.username||cachedRoom(b.id)?.username===key)).map(b=>b.id));
     for(const entry of roomCache.values())if(!entry.privateRoom&&(!entry.username||entry.username===key))ids.add(entry.roomId);
@@ -165,6 +234,7 @@
     invalidate(username,{hard:payload.photoVisible!==true,bioRevoked:payload.bioVisible===false});return true;
   }
   function clear() {
+    discardOriginal();
     epoch++;cache.clear();inflight.clear();seq.clear();roomCache.clear();roomVersions.clear();pendingRooms.clear();roomInflight.clear();roomRetry.clear();peerSeen.clear();cardRetry.clear();lastSoftSync=0;
     cleanup();
     for(const [node,b] of bindings)repaint(node,b,false);
@@ -199,6 +269,7 @@
     refreshVisible();
   }
   function revokeAccess(){
+    discardOriginal(s=>!s.owner&&(!s.roomId||!roomInfo(s.roomId)?.mode206?.startsWith('private')));
     cleanup();
     const keys=new Set([...cache.keys(),...inflight.keys(),...watchedKeys.keys(),...bindings.values()].map(v=>typeof v==='string'?v:v.key).filter(Boolean));
     for(const key of keys)expireCard(key,true);
@@ -270,10 +341,10 @@
     if(roomInflight.get(id)===(roomVersions.get(id)||0))return;
     pendingRooms.add(id);if(!roomTimer&&!roomRunning)roomTimer=setTimeout(flushRooms,24);
   }
-  async function fetchRoomFaces(requested){
+  async function fetchRoomFaces(requested,options={},signal=null){
     const account=window.FPAccount200;
     const rooms=requested.map(({roomId,deviceId})=>({roomId,deviceId}));
-    const result=await account.api('room-faces201',{rooms});
+    const result=await account.api('room-faces201',{rooms,...options},signal);
     if(!Array.isArray(result.faces))throw Error('ROOM_FACE_RESPONSE');
     const faces=result.faces.slice(),retry=[];
     for(const challenge of Array.isArray(result.challenges)?result.challenges:[]){
@@ -294,7 +365,7 @@
       }
     }
     if(retry.length){
-      const second=await account.api('room-faces201',{rooms:retry});
+      const second=await account.api('room-faces201',{rooms:retry,...options},signal);
       if(!Array.isArray(second.faces))throw Error('ROOM_FACE_RESPONSE');
       for(const face of second.faces){const index=faces.findIndex(x=>x.roomId===face.roomId);if(index>=0)faces[index]=face;else faces.push(face);}
     }
@@ -328,6 +399,8 @@
           if(epoch!==myEpoch||(roomVersions.get(item.roomId)||0)!==item.version||roomKey(item.roomId)!==item.key){finish();continue;}
           finish();
           const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',peerParticipantId:face?.peerParticipantId,displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,missing:!face,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
+          const previous=roomCache.get(item.key);
+          if(previous&&(previous.photo!==entry.photo||previous.revision!==entry.revision))discardOriginal(s=>s.roomId===item.roomId);
           roomRetry.delete(item.roomId);roomCache.set(item.key,entry);
           if(!entry.privateRoom&&entry.displayName&&typeof rememberPeer206==='function')rememberPeer206(item.roomId,{displayName:entry.displayName});
           let bytes=[...roomCache.values()].reduce((n,v)=>n+v.photo.length,0);
@@ -339,12 +412,14 @@
     }finally{roomRunning=false;if(pendingRooms.size&&!roomTimer)roomTimer=setTimeout(flushRooms,24);}
   }
   function invalidateRoom(id,{hard=true}={}){
+    discardOriginal(s=>s.roomId===id);
     roomVersions.set(id,(roomVersions.get(id)||0)+1);roomRetry.delete(id);
     const key=roomKey(id),entry=roomCache.get(key);
     if(hard)roomCache.delete(key);else if(entry)entry.ts=0;
     for(const [node,b] of roomBindings)if(b.id===id){if(hard)drawRoom(node,b,null);if(b.visible)queueRoom(id);}
   }
   function forgetRoom(id){
+    discardOriginal(s=>s.roomId===id);
     roomVersions.set(id,(roomVersions.get(id)||0)+1);pendingRooms.delete(id);roomRetry.delete(id);peerSeen.delete(id);
     for(const [key,entry] of roomCache)if(entry.roomId===id)roomCache.delete(key);
     for(const [node,b] of roomBindings)if(b.id===id)drawRoom(node,b,null);
@@ -378,6 +453,10 @@
         const data=canvas.toDataURL('image/jpeg',.72),key=await getRoomKey(id);
         if(!key||data.length>60000)throw new Error('PHOTO_INVALID');
         payload=await encryptText(data,key);
+        const original=await new Promise((resolve,reject)=>{
+          const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('PHOTO_INVALID'));reader.readAsDataURL(file);
+        });
+        payload.original206=await encryptText(original,key);
       }finally{URL.revokeObjectURL(url);}
     }
     await window.FPAccount200.api('room-avatar201',{roomId:id,deviceId:info.deviceId,revision:card.revision,...payload});
@@ -386,7 +465,7 @@
 
   window.FPChatAvatars206 = Object.freeze({
     TTL_MS, MAX_ENTRIES,
-    initials, paint, peek, getCard, invalidate, ingest, clear, resync, revokeAccess, watch, decorate, mountRoom, invalidateRoom, ensureRoom, notePeer, forgetRoom, roomFace, roomCard, setRoomPhoto
+    initials, paint, peek, getCard, invalidate, ingest, clear, resync, revokeAccess, watch, decorate, mountRoom, invalidateRoom, ensureRoom, notePeer, forgetRoom, roomFace, roomCard, setRoomPhoto, openOriginal
   });
 
   // Возврат из фонового режима и восстановление сети — дополнительные точки актуализации.

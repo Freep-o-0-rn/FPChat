@@ -41,13 +41,19 @@
       return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv),additionalData:enc.encode(context)},key,decode(data))));
     }catch{fail('DECRYPT');}
   }
-  async function api(path,body={}){
-    const res=await fetch('/api/accounts200/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',referrerPolicy:'strict-origin',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
-    const data=await res.json().catch(()=>null);
-    if(data?.code==='ACCOUNT_ORIGIN'&&data.reason)fail('ACCOUNT_ORIGIN_'+data.reason);
-    if(!res.ok||!data?.ok)fail(data?.code||'NETWORK');
-    return data;
+  async function api(path,body={},signal=null){
+    const long=path==='avatar-original206'||body.original206===true||typeof body.original206==='string'||typeof body.original206==='object';
+    const controller=new AbortController(),cancel=()=>controller.abort();
+    const timer=setTimeout(cancel,long?90000:20000);
+    if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});
+    try{
+      const res=await fetch('/api/accounts200/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',referrerPolicy:'strict-origin',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal});
+      const data=await res.json().catch(()=>null);
+      if(data?.code==='ACCOUNT_ORIGIN'&&data.reason)fail('ACCOUNT_ORIGIN_'+data.reason);
+      if(!res.ok||!data?.ok)fail(data?.code||'NETWORK');
+      return data;
+    }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
   }
   const platform=()=>/iPhone/i.test(navigator.userAgent)?'iPhone':/iPad/i.test(navigator.userAgent)?'iPad':
     /Android/i.test(navigator.userAgent)?'Android':/Windows/i.test(navigator.userAgent)?'Windows':/Mac/i.test(navigator.userAgent)?'Mac':'Браузер';

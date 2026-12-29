@@ -1,4 +1,5 @@
 'use strict';
+const originals=require('./avatar-original206');
 // Public fields are revocable publications. The encrypted account vault is never read.
 // Audience checks use only verified identities, explicit contacts and open shared rooms.
 
@@ -90,6 +91,7 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     bio TEXT NOT NULL DEFAULT '', photo TEXT NOT NULL DEFAULT '',
     bio_scope TEXT NOT NULL DEFAULT 'none', photo_scope TEXT NOT NULL DEFAULT 'none',
     revision INTEGER NOT NULL DEFAULT 1, photo_state203 TEXT NOT NULL DEFAULT 'legacy')`);
+  originals.init(db);
   if(!db.prepare('PRAGMA table_info(profile_cards206)').all().some(c=>c.name==='photo_state203'))
     db.exec("ALTER TABLE profile_cards206 ADD COLUMN photo_state203 TEXT NOT NULL DEFAULT 'legacy'");
   const read=db.prepare('SELECT bio,photo,bio_scope AS bioScope,photo_scope AS photoScope,revision,photo_state203 AS photoState FROM profile_cards206 WHERE account=?');
@@ -171,7 +173,10 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     const {bio,photo,bioScope,photoScope}=b;
     check(bioScopes.has(bioScope)&&scopes.has(photoScope)&&typeof bio==='string'&&Array.from(bio).length<=150);
     check(validPhoto(photo)&&(photoScope!=='none'||photo===''));
-    write.run({account,bio:bioScope==='none'?'':bio.trim(),photo,bioScope,photoScope,photoState:photo?'present':saved.photoState});
+    db.transaction(()=>{
+      write.run({account,bio:bioScope==='none'?'':bio.trim(),photo,bioScope,photoScope,photoState:photo?'present':saved.photoState});
+      if(photo)originals.writeProfile(db,account,photo,undefined,{keepMatching:true});
+    })();
     broadcastCardChange(account);
     return {card:read.get(account)};
   });
@@ -195,10 +200,19 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
   post('avatar-photo201',(req,res,b)=>{
     const {account}=authorized(req),saved=read.get(account);
     check(validPhoto(b.photo),'PHOTO_INVALID');
+    check(b.original206===undefined||!!b.photo&&originals.validOriginal(b.original206),'PHOTO_INVALID');
     const photoScope=saved?.photoScope??'peers';
-    write.run({account,bio:saved?.bio||'',bioScope:saved?.bioScope||'none',photoScope,photo:photoScope==='none'?'':b.photo,photoState:b.photo?'present':'deleted'});
+    db.transaction(()=>{
+      write.run({account,bio:saved?.bio||'',bioScope:saved?.bioScope||'none',photoScope,photo:photoScope==='none'?'':b.photo,photoState:b.photo?'present':'deleted'});
+      originals.writeProfile(db,account,b.photo,b.original206);
+    })();
     broadcastCardChange(account);
     return {card:read.get(account)};
+  });
+  post('avatar-original206',(req,res,b)=>{
+    const {account}=authorized(req);
+    check(validPhoto(b.photo),'PHOTO_INVALID');
+    return originals.readProfile(db,account,b.photo,b.knownOriginal206);
   });
   post('unpublish-photo',req=>{
     const account=authorized(req).account;
@@ -224,7 +238,9 @@ function installProfileCards({db,post,authorized,current,owns,check,sockets=null
     if(rel.blocked||(!viewer&&typeof b.viewer==='string'&&b.viewer.length<=64&&photoAccess.relation(b.viewer,owner.id).blocked))return empty;
     observe(owner.account,viewer);
     const allows=scope=>scope==='all'||(scope==='peers'&&rel.peer);
-    return {bio:owner.visible&&allows(card.bioScope)?card.bio:'',photo:photoAccess.photoFor(viewer,owner.id)};
+    const photo=photoAccess.photoFor(viewer,owner.id);
+    return {bio:owner.visible&&allows(card.bioScope)?card.bio:'',photo,
+      ...(b.original206===true&&photo?originals.readProfile(db,owner.account,photo,b.knownOriginal206):{})};
   });
   return {broadcastCardChange};
 }

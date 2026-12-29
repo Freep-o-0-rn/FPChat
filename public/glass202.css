@@ -329,7 +329,9 @@ body .fp-settings131 :is(.fp-settings131-card,.fp-settings131-group,.notificatio
 body .contacts201-list,
 body .fp-profile144-sheet,
 body .profile-dialog206,
-body .fp-room-media191 .fp-media191-head,
+body .fp-room-media191 .fp-media191-head {
+  background: transparent; border: 0; box-shadow: none; color: var(--g202-text);
+}
 body .fp-room-media191 .fp-media191-tabs {
   background: var(--g202-surface);
   color: var(--g202-text);
@@ -432,3 +434,8 @@ body.fp-migration-page195 .fp-migration-card195 {
   box-shadow: var(--g202-shadow);
   border-radius: 24px;
 }
+
+#reloadBtn.fp-refresh206{animation:fpRefresh206 .8s linear infinite;opacity:.7}
+#reloadBtn.fp-refresh-error206{color:var(--danger,#d66)}
+@keyframes fpRefresh206{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#reloadBtn.fp-refresh206{animation:none}}

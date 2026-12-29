@@ -154,7 +154,7 @@
   }
 
   function onProfileKey(event) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape'&&!event.defaultPrevented) {
       event.preventDefault();
       closeProfile();
     }

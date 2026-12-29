@@ -1,4 +1,5 @@
 'use strict';
+const originals=require('./avatar-original206');
 // Account-owned phone book. No device IDs or account IDs leave this API.
 // A saved contact is not a friendship and never grants access to a room.
 const {randomUUID,createHmac,timingSafeEqual}=require('crypto');
@@ -192,8 +193,14 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
   });
   // A bounded room-metadata request uses authenticated membership, never just a
   // claimed target ID. Private room photos are encrypted using the room key.
+  function roomOriginal(room,known){
+    const token='room:'+room.public_id+':'+room.avatar201_revision;
+    if(!sql('SELECT 1 FROM room_avatar_original206 WHERE room_id=? AND revision=?').get(room.id,room.avatar201_revision))return {original206:null};
+    return known===token?{originalCached206:true,originalToken206:token}:{originalToken206:token,original206:sql('SELECT iv,ciphertext FROM room_avatar_original206 WHERE room_id=? AND revision=?').get(room.id,room.avatar201_revision)};
+  }
   post('room-faces201',(req,res,b)=>{
     check(Array.isArray(b.rooms)&&b.rooms.length<=20,'ROOM_FACES');
+    check(b.original206!==true||b.rooms.length===1,'ROOM_FACES');
     const photos=access(),faces=[],challenges=[];
     for(const entry of b.rooms){
       const {data:d,challenge}=avatarAccess(req,entry);
@@ -202,15 +209,17 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
       const {room,peer,viewer,principal=viewer,creator,verified}=d;
       if(room.mode206?.startsWith('private')){
         faces.push({roomId:room.public_id,privateRoom:true,creator,revision:room.avatar201_revision,
-          iv:room.avatar201_iv,ciphertext:room.avatar201_ciphertext});
+          iv:room.avatar201_iv,ciphertext:room.avatar201_ciphertext,
+          ...(b.original206===true&&room.avatar201_ciphertext?roomOriginal(room,b.knownOriginal206):{})});
       }else{
         const personId=peer&&person(peer.device_id),p=personId&&profile.get(personId);
         // Only verified room-scoped claims select an old peer's account photo;
         // their name/username and other profile data keep the old rules.
         const photoPerson=peer&&(registered.get(peer.device_id,peer.device_id)?personId:claim.get(room.public_id,peer.device_id)?.principal||personId);
         const rel=peer&&photos.relation(principal,photoPerson,{roomViewer:viewer,roomSubject:peer.device_id});
+        const photo=peer?photos.photoFor(principal,photoPerson,{roomKnown:!!verified,roomViewer:viewer,roomSubject:peer.device_id}):'';
         faces.push({roomId:room.public_id,peerParticipantId:peer?.id||null,displayName:rel?.blocked?'':(p?.visible?p.name:peer?.display_name)||'',
-          username:!rel?.blocked&&p?.visible?p.username:null,photo:peer?photos.photoFor(principal,photoPerson,{roomKnown:!!verified,roomViewer:viewer,roomSubject:peer.device_id}):''});
+          username:!rel?.blocked&&p?.visible?p.username:null,photo,...(b.original206===true&&photo?originals.readProfile(db,rel.subjectAccount,photo,b.knownOriginal206):{})});
       }
     }
     return {faces,challenges};
@@ -221,7 +230,12 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
     check(Number.isSafeInteger(b.revision)&&b.revision===d.room.avatar201_revision,'CARD_CHANGED',409);
     const empty=b.iv===''&&b.ciphertext==='';
     check(empty||typeof b.iv==='string'&&/^[A-Za-z0-9+/]{16}$/.test(b.iv)&&typeof b.ciphertext==='string'&&b.ciphertext.length<=125000&&/^[A-Za-z0-9+/]+={0,2}$/.test(b.ciphertext),'ROOM_AVATAR');
-    sql('UPDATE rooms SET avatar201_iv=?,avatar201_ciphertext=?,avatar201_revision=avatar201_revision+1 WHERE id=?').run(b.iv,b.ciphertext,d.room.id);
+    check(b.original206===undefined||!empty&&originals.validEncrypted(b.original206),'ROOM_AVATAR');
+    db.transaction(()=>{
+      sql('UPDATE rooms SET avatar201_iv=?,avatar201_ciphertext=?,avatar201_revision=avatar201_revision+1 WHERE id=?').run(b.iv,b.ciphertext,d.room.id);
+      sql('DELETE FROM room_avatar_original206 WHERE room_id=?').run(d.room.id);
+      if(b.original206)sql('INSERT INTO room_avatar_original206 VALUES(?,?,?,?)').run(d.room.id,b.revision+1,b.original206.iv,b.original206.ciphertext);
+    })();
     notify(d.members.filter(m=>!m.access_revoked).map(m=>m.device_id),{type:'room:avatar201',roomId:d.room.public_id,hasPhoto:!empty,revision:b.revision+1});
     return {revision:b.revision+1};
   });

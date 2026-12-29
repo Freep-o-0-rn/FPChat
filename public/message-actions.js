@@ -537,9 +537,9 @@
     for (let page = 0; page < 20; page += 1) {
       const query = new URLSearchParams({ deviceId, after: String(cursor), limit: '200' });
       const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/message-actions/mutations?${query}`, { cache: 'no-store' });
-      if (!response.ok) return;
+      if (!response.ok) return false;
       const data = await response.json().catch(() => null);
-      if (!data?.ok) return;
+      if (!data?.ok) return false;
       for (const mutation of data.mutations || []) {
         const id = numericId(mutation.messageId);
         if (!id) continue;
@@ -550,8 +550,9 @@
       }
       cursor = Math.max(cursor, Number(data.nextCursor) || cursor);
       saveMutationCursor(roomId, deviceId, cursor);
-      if (!data.hasMore) break;
+      if (!data.hasMore) return true;
     }
+    return false;
   }
 
   function syncRoom(roomId, deviceId = roomDevice(roomId)) {
@@ -566,14 +567,15 @@
   }
 
   async function runRoomSync(roomId, deviceId) {
-    if (!roomId || !deviceId) return;
+    if (!roomId || !deviceId) return false;
     try {
       const snapshot = await fetchActionState(roomId, deviceId);
-      if (snapshot) applyStateSnapshot(roomId, deviceId, snapshot);
+      if (!snapshot) return false;
+      applyStateSnapshot(roomId, deviceId, snapshot);
       if (String(state?.roomId || '') === String(roomId)) {
         try { rebuildDateSeparators(document.getElementById('messages')); } catch {}
       }
-      await syncMutations(roomId, deviceId);
+      if(!await syncMutations(roomId, deviceId))return false;
       await refreshChatPreview(roomId, deviceId);
       if (String(state?.roomId || '') === String(roomId)) {
         try {
@@ -582,8 +584,10 @@
           updateReplyComposerBar();
         } catch {}
       }
-    } catch {}
+      return true;
+    } catch {return false;}
   }
+  window.FPMessageActions206=Object.freeze({syncRoom});
 
   async function syncAllRooms({ force = false } = {}) {
     if (syncAllInFlight) return syncAllInFlight;

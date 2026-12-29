@@ -54,6 +54,7 @@ const { configuration: domainMigrationConfig195, installDomainMigration195, inst
 const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
 const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
 const socketsByDevice = new Map();
+app.use(['/api/accounts200/register','/api/accounts200/avatar-photo201','/api/accounts200/room-avatar201'],express.json({limit:'24mb'}));
 app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
 const accounts200 = require('./src/accounts200').installAccounts({

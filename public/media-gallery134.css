@@ -6,6 +6,9 @@
   user-select: none;
 }
 
+/* Avatar gallery also opens on top of the public profile sheet (4600). */
+#mediaViewerRoot .fp-avatar-viewer206{z-index:4700}
+
 .fp-gallery134 .fp-gallery134-counter {
   position: absolute;
   z-index: 4;

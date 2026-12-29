@@ -157,7 +157,10 @@
       const canvas=el('canvas');canvas.width=canvas.height=192;
       const w=img.naturalWidth,h=img.naturalHeight,side=Math.min(w,h);
       canvas.getContext('2d').drawImage(img,(w-side)/2,(h-side)/2,side,side,0,0,192,192);
-      return canvas.toDataURL('image/jpeg',.8);
+      const original206=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('PHOTO_INVALID'));reader.readAsDataURL(file);
+      });
+      return {thumbnail:canvas.toDataURL('image/jpeg',.8),original206};
     }finally{URL.revokeObjectURL(url);}
   }
   function avatarField(){
@@ -437,10 +440,10 @@
         refresh();
         avatar.onchange=()=>run(async()=>{
           const file=avatar.files[0];if(!file)return;
-          try{draft.avatar=await photo(file);refresh();}catch(e){avatar.value='';throw e;}
+          try{const image=await photo(file);draft.avatar=image.thumbnail;draft.original206=image.original206;refresh();}catch(e){avatar.value='';throw e;}
         });
         primary(draft.useKey?'Продолжить':'Создать аккаунт',advance);
-        button('Пропустить',()=>{draft.avatar=initialAvatar;return advance();},'alternate206');
+        button('Пропустить',()=>{draft.avatar=initialAvatar;draft.original206=undefined;return advance();},'alternate206');
       }else if(key==='backup'){
         if(!draft.backup)draft.backup=A.secret();
         const area=readOnly(draft.backup);area.setAttribute('aria-label','Резервный ключ');
@@ -487,7 +490,7 @@
       let result;
       try{
         result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,login:user,name:data.nick,password:pass,
-          challenge,recovery,vault,wrapped,publishedPhoto:data.avatar,label:label()});
+          challenge,recovery,vault,wrapped,publishedPhoto:data.avatar,original206:draft.original206,label:label()});
       }catch(e){if(['USERNAME_TAKEN','LOGIN_PROOF','USERNAME_INVALID','PROFILE_MISMATCH'].includes(e.message))show('login');throw e;}
       try{
         C.checkGuest(localStorage,before);
@@ -926,8 +929,8 @@
     primary('Сохранить',async()=>{
       if(!file.files[0])return;
       const image=await photo(file.files[0]);
-      await A.api('avatar-photo201',{photo:image});
-      localStorage.setItem(A.AVATAR,image);
+      await A.api('avatar-photo201',{photo:image.thumbnail,original206:image.original206});
+      localStorage.setItem(A.AVATAR,image.thumbnail);
       await A.sync();await done();
     });
     if(A.read(A.AVATAR))button('Удалить аватар',async()=>{
