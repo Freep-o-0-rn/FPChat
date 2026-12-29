@@ -13,6 +13,9 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
     CREATE TABLE IF NOT EXISTS avatar_room_claims203(
       account TEXT NOT NULL REFERENCES accounts200(id) ON DELETE CASCADE,
       room TEXT NOT NULL,device TEXT NOT NULL,PRIMARY KEY(room,device));`);
+  // Account-owned preference. Existing phone books keep all contacts; none become favorites automatically.
+  if(!db.prepare('PRAGMA table_info(contacts201)').all().some(c=>c.name==='favorite220'))
+    db.exec('ALTER TABLE contacts201 ADD COLUMN favorite220 INTEGER NOT NULL DEFAULT 0 CHECK(favorite220 IN (0,1))');
   const cols=db.prepare('PRAGMA table_info(rooms)').all().map(x=>x.name);
   for(const [key,def] of [['avatar201_iv',"TEXT NOT NULL DEFAULT ''"],['avatar201_ciphertext',"TEXT NOT NULL DEFAULT ''"],['avatar201_revision','INTEGER NOT NULL DEFAULT 0']]){
     if(!cols.includes(key))db.exec('ALTER TABLE rooms ADD COLUMN '+key+' '+def);
@@ -161,7 +164,7 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
         if(peer){const {participantId,deviceId,displayName,...projected}=userBlocks.participantPresenceDto(peer,me.principal);presence=projected;}
       }
       out.push({presence,id:r.id,displayName:available?p.name:r.name,alias:r.alias,username:available?p.username:null,
-        blocked:!!rel.blocked});
+        blocked:!!rel.blocked,favorite:!!r.favorite220});
     }
     return out;
   }
@@ -190,10 +193,19 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
         const p=byUsername.get(b.username.toLowerCase());if(p&&profile.get(person(p.device_id))?.visible)id=p.device_id;
       }
       check(id&&add(me,id),'CONTACT_UNAVAILABLE',404);contactChanged(me,id);
-    }else if(op==='remove'||op==='rename'){
+    }else if(['remove','rename','favorite','block'].includes(op)){
       const r=typeof b.id==='string'&&find.get(me.account,b.id);check(r,'CONTACT_UNAVAILABLE',404);
       if(op==='remove'){
         for(const item of rows.all(me.account))if(person(item.subject)===person(r.subject))sql('DELETE FROM contacts201 WHERE owner=? AND id=?').run(me.account,item.id);
+      }else if(op==='favorite'){
+        check(typeof b.favorite==='boolean','CONTACT_FAVORITE');
+        // Old guest aliases may resolve to the same person; keep their preference consistent.
+        db.transaction(()=>{for(const item of rows.all(me.account))if(person(item.subject)===person(r.subject))
+          sql('UPDATE contacts201 SET favorite220=? WHERE owner=? AND id=?').run(b.favorite?1:0,me.account,item.id);})();
+      }else if(op==='block'){
+        const subject=person(r.subject);
+        check(subject!==me.principal&&profile.get(subject)&&userBlocks,'CONTACT_UNAVAILABLE',404);
+        check(userBlocks.block(me.principal,subject).ok,'USER_BLOCK_INVALID');
       }else{
         check(typeof b.alias==='string'&&Array.from(b.alias.trim()).length<=48,'CONTACT_NAME');
         sql('UPDATE contacts201 SET alias=? WHERE owner=? AND id=?').run(b.alias.trim(),me.account,r.id);

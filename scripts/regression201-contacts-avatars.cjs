@@ -41,9 +41,9 @@ run(async({newClient,origin,temp,errors})=>{
   await b.click('[data-tab201=contacts]');
   await b.waitForSelector('.contacts201-screen');
   assert.deepEqual(await b.locator('#fpBottomNav201 button').allTextContents(),['Контакты','Чаты','Настройки']);
-  await b.click('.contacts201-top button');
-  await b.fill('#chatSearch','@alex201');
-  await b.click('.fp-username-search143-card');
+  await b.getByRole('button',{name:'Добавить контакт',exact:true}).click();
+  await b.getByRole('searchbox',{name:'Username пользователя'}).fill('@alex201');
+  await b.locator('.contacts220-result-row').click();
   await b.click('.contacts201-profile-action');
   await b.waitForFunction(()=>document.querySelector('.contacts201-profile-action')?.getAttribute('aria-pressed')==='true');
   await b.evaluate(()=>FPUsernameSearch143.closeProfile());
@@ -55,7 +55,7 @@ run(async({newClient,origin,temp,errors})=>{
   assert.equal((await api(b,'contacts201',{})).contacts.length,1);
   await api(b,'contacts201',{action:'rename',id:first.id,alias:'Саша'});
   assert.equal((await api(b,'contacts201',{})).contacts[0].alias,'Саша');
-  console.log('PASS mobile navigation, global search, add, deduplication and rename');
+  console.log('PASS mobile navigation, in-tab search, add, deduplication and rename');
   await b.click('[data-tab201=chats]');
   const direct=await makeRoom(a,b,'direct');
   const firstPhoto=await a.evaluate(photo,'#5163ac');
@@ -64,7 +64,9 @@ run(async({newClient,origin,temp,errors})=>{
   assert.equal((await api(outsider,'card',{username:'alex201'})).photo,'');
   try{await b.waitForFunction(({id,p})=>document.querySelector('[data-room-id="'+id+'"] .p-row206 img')?.getAttribute('src')===p,{id:direct,p:firstPhoto});}
   catch(e){console.error('room face diagnostic',await b.evaluate(async id=>({search:document.getElementById('chatSearch').value,mode:state.view,row:!!document.querySelector('[data-room-id="'+id+'"]'),cached:!!FPChatAvatars206.roomFace(id)?.photo,server:(await FPAccount200.api('room-faces201',{rooms:[{roomId:id,deviceId:getOrCreateDeviceId()}]})).faces.map(f=>({username:f.username,photo:!!f.photo}))}),direct));throw e;}
-  await b.locator('[data-room-id="'+direct+'"]').click({position:{x:140,y:30}});
+  await b.click('[data-tab201=contacts]');
+  await b.locator('.contacts201-row .contacts201-open').click();
+  await b.waitForFunction(room=>state.roomId===room,direct);
   await b.waitForFunction(p=>document.querySelector('.p-header206 img')?.getAttribute('src')===p,firstPhoto);
   assert.equal(await b.locator('#fpBottomNav201').isVisible(),false);
   const nextPhoto=await a.evaluate(photo,'#44ae87');
@@ -109,12 +111,15 @@ run(async({newClient,origin,temp,errors})=>{
   const second=(await api(outsider,'contacts201',{})).contacts.find(x=>x.username==='alex201');
   assert.equal(second.alias,'Саша');
   await outsider.click('[data-tab201=contacts]');await outsider.waitForSelector('.contacts201-row');
-  console.log('PASS phone book and alias on a second authenticated device');
+  await api(b,'contacts201',{action:'favorite',id:first.id,favorite:true});
+  await outsider.waitForFunction(()=>document.querySelector('.contacts220-group')?.textContent==='Избранное');
+  console.log('PASS phone book, alias and favorites on a second authenticated device');
   const c=(await api(b,'contacts201',{})).contacts.find(x=>x.username==='alex201');
   await api(b,'contacts201',{action:'list',legacy:[{roomId:direct,deviceId:await b.evaluate(()=>getOrCreateDeviceId())}]});
   await api(b,'contacts201',{action:'remove',id:c.id});
   assert.equal((await api(b,'contacts201',{legacy:[{roomId:direct,deviceId:await b.evaluate(()=>getOrCreateDeviceId())}]})).contacts.length,0);
   await outsider.waitForFunction(()=>!document.querySelector('.contacts201-row'));
+  assert(await b.evaluate(id=>state.chats.some(chat=>chat.roomId===id)&&hasLocalRoomState(id),direct),'contact deletion must not delete the chat');
   assert.deepEqual(errors,[]);
   console.log('PASS legacy migration idempotence and no resurrection after deletion');
 },{engine}).catch(error=>{console.error(error);process.exitCode=1;});

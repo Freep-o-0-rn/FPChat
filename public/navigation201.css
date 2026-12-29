@@ -39,3 +39,44 @@
 @media(prefers-reduced-motion:reduce){#fpBottomNav201 button{transition:none}}
 
 .contacts209-heading{display:flex;align-items:center;gap:8px;min-width:0}.contacts209-heading h2{overflow-wrap:anywhere}.contacts209-back{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;border:0;background:transparent;color:var(--accent);font-size:30px;line-height:1;cursor:pointer;touch-action:manipulation}.contacts209-back:active{background:var(--accent-soft)}
+
+/* Build 220: compact account phone book, independent from the chat composer. */
+.contacts220-tools{display:flex;gap:6px;align-items:center;flex:none}
+.contacts220-icon-btn,.contacts201-options{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid transparent;border-radius:14px;background:transparent;color:var(--accent-strong);cursor:pointer;flex:none;touch-action:manipulation}
+.contacts220-tools .contacts220-icon-btn{background:var(--accent-soft);border-color:var(--g202-edge)}
+.contacts220-icon-btn:hover,.contacts201-options:hover,.contacts220-action:hover{background:var(--accent-soft)}
+.contacts201-options{color:var(--muted)}
+.contacts220-icon{width:22px;height:22px}
+.contacts201-options .contacts220-icon{stroke-width:2.5}
+.contacts201-row{gap:10px;padding:2px 3px;min-height:76px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.contacts201-open{padding:8px 0;min-height:70px;touch-action:pan-y}
+.contacts201-face.p-face206{width:48px;height:48px;flex:0 0 48px;cursor:pointer;touch-action:pan-y}
+.contacts201-face:disabled{opacity:1;cursor:default}
+.contacts201-copy{width:100%;gap:2px;line-height:1.25}
+.contacts220-name-line{display:flex;align-items:center;gap:6px;min-width:0}
+.contacts220-name-line strong{min-width:0;font-size:16px;font-weight:650}
+.contacts220-star{width:15px;height:15px;color:#d4a447;fill:currentColor}
+.contacts220-handle,.contacts220-presence{font-size:13px}
+.contacts220-presence.online{color:var(--accent-strong)}
+.contacts220-group{margin:14px 4px 4px;padding:4px 0;color:var(--g202-muted,var(--muted));font-size:13px;font-weight:650}
+.contacts220-group:first-child{margin-top:8px}
+.contacts201-empty{padding:18px 4px;text-align:center}
+body dialog.profile-dialog206.contacts220-dialog{box-sizing:border-box;background:color-mix(in srgb,var(--g202-surface,var(--panel)) 94%,transparent);color:var(--g202-text,var(--text));border:1px solid var(--g202-edge);border-radius:var(--g202-radius,20px);box-shadow:0 12px 42px #0003;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
+body dialog.contacts220-menu{position:fixed;inset:auto;padding:6px;margin:0;width:min(270px,calc(100vw - 24px))}
+.contacts220-dialog header{margin-bottom:12px}
+.contacts220-dialog header .contacts220-icon-btn{width:36px;height:36px;background:var(--accent-soft);border-radius:50%}
+.contacts220-action{display:flex;align-items:center;gap:12px;background:transparent;color:inherit;border:0;border-radius:12px;min-height:44px;width:100%;text-align:left;padding:10px 12px;font:inherit;font-size:15px;cursor:pointer}
+.contacts220-action.danger{color:var(--danger)}
+.contacts220-action:disabled{opacity:.4;cursor:default}
+.contacts220-action+.contacts220-action.danger{border-top:1px solid var(--g202-edge)}
+.contacts220-dialog input{width:100%;min-width:0;border:1px solid var(--g202-edge);border-radius:12px;background:var(--bg);color:var(--text);padding:12px;box-sizing:border-box;font-size:16px}
+.contacts220-dialog>.btn{width:100%;margin-top:10px}
+.contacts220-lookup{display:flex;gap:8px;align-items:center}
+.contacts220-lookup input{flex:1}
+.contacts220-lookup .btn{flex:none}
+.contacts220-result{font-size:14px;color:var(--muted);margin-top:12px}
+.contacts220-result:empty{display:none}
+.contacts220-result-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:var(--accent-soft);color:var(--text);padding:10px;border-radius:14px;text-align:left;cursor:pointer}
+.contacts220-confirm-text{line-height:1.45;font-size:15px;margin:4px 0 12px}
+.contacts220-dialog button:focus-visible,.contacts201-screen button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:360px){.contacts201-row{gap:7px}.contacts201-face.p-face206{width:44px;height:44px;flex-basis:44px}.contacts220-tools{gap:3px}.contacts201-top h2{font-size:22px}}

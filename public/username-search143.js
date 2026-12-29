@@ -474,25 +474,28 @@
     host.append(label, card);
   }
 
+  // The contacts dialog and chat search share the exact, privacy-filtered lookup.
+  async function lookupUser(value, signal) {
+    const username=String(value||'').trim().replace(/^@/,'').toLowerCase();
+    if(!validSyntax(username))throw Error('INVALID_USERNAME');
+    const params=new URLSearchParams({username}),deviceId=getDeviceId();
+    if(deviceId)params.set('deviceId',deviceId);
+    const response=await fetch(`/api/users/by-username?${params.toString()}`,{cache:'no-store',signal});
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data?.ok)throw Error('USER_LOOKUP_FAILED');
+    return data.found&&data.user?data.user:null;
+  }
+
   async function lookup(username, seq) {
     renderState(`Ищем @${username}…`);
     try {
-      const params = new URLSearchParams({ username });
-      const deviceId = getDeviceId();
-      if (deviceId) params.set('deviceId', deviceId);
-      const response = await fetch(`/api/users/by-username?${params.toString()}`, { cache: 'no-store' });
-      const data = await response.json().catch(() => null);
+      const user = await lookupUser(username);
       if (seq !== requestSeq) return;
-
-      if (!response.ok || !data?.ok) {
-        renderState('Не удалось выполнить поиск.', true);
-        return;
-      }
-      if (!data.found || !data.user) {
+      if (!user) {
         renderState(`Пользователь @${username} не найден.`);
         return;
       }
-      renderUser(data.user);
+      renderUser(user);
     } catch {
       if (seq === requestSeq) renderState('Не удалось выполнить поиск.', true);
     }
@@ -523,7 +526,7 @@
       openProfile(user);
       return true;
     },
-    closeProfile
+    closeProfile, lookupUser, getRequestStatus
   });
 
   window.FPProfiles206?.linked();
