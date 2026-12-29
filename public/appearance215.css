@@ -1,0 +1,60 @@
+/* Private local appearance preferences. Native status icons remain OS-owned. */
+:root{--fp-surface215:#f6f9fd;--fp-radius215:18px;--fp-font215:16px;--fp-wallpaper215:var(--g202-scene);--g202-radius:var(--fp-radius215)}
+:root[data-theme=dark]{--fp-surface215:#162337}
+html,body{background-color:var(--fp-surface215)}
+/* The app paints the actual unsafe region; no fixed overlay and no second
+   safe-area top padding on the chat list. Full-screen viewers own theirs. */
+@media(max-width:900px){
+  body #appRoot{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);background:var(--fp-surface215)}
+  body #appRoot .chat-list-top{padding-top:12px}
+  body #appRoot #sidebar{padding-top:env(safe-area-inset-top,0px)}
+}
+body #appRoot #messages > .bubble-wrap.msg > .bubble,body .message-context-copy > .bubble{border-radius:calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) max(2px,calc(var(--fp-radius215) - 8px))}
+body #appRoot #messages > .bubble-wrap.msg.mine > .bubble,body .message-context-copy.mine > .bubble{border-radius:calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) max(2px,calc(var(--fp-radius215) - 8px)) calc(var(--fp-radius215) - 2px)}
+body :is(.fp-settings131-card,.fp-settings131-group,.p-card206,.fp-profile144-sheet,.fp-fwd214-panel,.fp-fwd214-bar,.fp-fwd214-btn:not(.fp-fwd214-icon),.message-context-menu,.message-delete-dialog,.media-preview-sheet,.fp-loc-dialog194:not(.fp-loc-fullscreen194) .fp-loc-panel194,.fp-checklist-panel189,.destructive-modal){border-radius:var(--fp-radius215)}
+body .fp-settings131 .fp-settings131-card,body .fp-settings131 .fp-settings131-group{--p-round:var(--fp-radius215)}
+body #messages .bubble .message-text,body .message-context-copy .bubble .message-text{font-size:var(--fp-font215);line-height:1.36}
+body #messages .fp-checklist189 .fp-checklist-item189,body #messages .fp-checklist189 .fp-checklist-title189{font-size:var(--fp-font215)}
+body #appRoot #msgInput{font-size:max(16px,var(--fp-font215));line-height:1.36}
+body #appRoot .content.chat-content{background-image:var(--fp-wallpaper215);background-color:var(--g202-bg);background-position:center;background-size:cover;background-repeat:no-repeat}
+:root[data-fp-wallpaper215=gradient],.fp-wallpaper215-preview[data-paper=gradient]{--fp-wallpaper215:radial-gradient(ellipse at 80% 12%,#a7c7e2,transparent 65%),linear-gradient(145deg,#e7edf7,#a6c3dc)}
+:root[data-theme=dark][data-fp-wallpaper215=gradient],:root[data-theme=dark] .fp-wallpaper215-preview[data-paper=gradient]{--fp-wallpaper215:radial-gradient(ellipse at 80% 12%,#385779,transparent 64%),linear-gradient(145deg,#0e1829,#1a304b)}
+:root[data-fp-wallpaper215=geometry],.fp-wallpaper215-preview[data-paper=geometry]{--fp-wallpaper215:repeating-linear-gradient(45deg,#ffffff10 0 2px,transparent 2px 46px),repeating-linear-gradient(135deg,#437aa015 0 2px,transparent 2px 46px),linear-gradient(145deg,#e5eff8,#c0d8eb)}
+:root[data-theme=dark][data-fp-wallpaper215=geometry],:root[data-theme=dark] .fp-wallpaper215-preview[data-paper=geometry]{--fp-wallpaper215:repeating-linear-gradient(45deg,#8cb1d718 0 2px,transparent 2px 46px),repeating-linear-gradient(135deg,#8cb1d718 0 2px,transparent 2px 46px),linear-gradient(145deg,#101d30,#20364c)}
+:root[data-fp-wallpaper215=horizon],.fp-wallpaper215-preview[data-paper=horizon]{--fp-wallpaper215:radial-gradient(ellipse 150% 48% at 18% 105%,#729ab6 0 48%,transparent 49%),radial-gradient(ellipse 145% 51% at 88% 105%,#92b5ce 0 55%,transparent 56%),radial-gradient(ellipse 145% 40% at 40% 89%,#b4c9dc 0 60%,transparent 61%),linear-gradient(#e9f1f6,#b6d4e4)}
+:root[data-theme=dark][data-fp-wallpaper215=horizon],:root[data-theme=dark] .fp-wallpaper215-preview[data-paper=horizon]{--fp-wallpaper215:radial-gradient(ellipse 150% 48% at 18% 105%,#1b3d59 0 48%,transparent 49%),radial-gradient(ellipse 145% 51% at 88% 105%,#28465d 0 55%,transparent 56%),radial-gradient(ellipse 145% 40% at 40% 89%,#365572 0 60%,transparent 61%),linear-gradient(#101d30,#48677f)}
+:root[data-fp-wallpaper215=custom]{--fp-wallpaper215:linear-gradient(#12223920,#12223920),var(--fp-wallpaper-custom215)}
+.fp-wallpaper215-preview[data-paper=default]{--fp-wallpaper215:var(--g202-scene)}
+.fp-wallpaper215-preview[data-paper=custom]{--fp-wallpaper215:var(--fp-wallpaper-custom215,var(--g202-scene))}
+.fp-appearance215{display:flex;flex-direction:column;gap:14px}
+.fp-appearance215-block{background:var(--g202-surface);border:1px solid var(--g202-edge);padding:14px;border-radius:var(--fp-radius215);display:flex;flex-direction:column;gap:12px;box-sizing:border-box;min-width:0}
+.fp-appearance215-block h3{margin:0;font-size:15px;font-weight:650;color:var(--g202-text)}
+.fp-appearance215-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.fp-appearance215-choices.wallpapers{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fp-appearance215-choice{color:var(--g202-text);background:none;border:0;padding:0;min-width:0;display:grid;gap:6px;cursor:pointer;font:inherit;font-size:12px;text-align:center}
+.fp-appearance215-choice:focus-visible{outline:2px solid var(--g202-link);outline-offset:3px}
+.fp-appearance215-choice[aria-pressed=true]{color:var(--g202-link);font-weight:650}
+.fp-theme215-preview,.fp-wallpaper215-preview{height:90px;border-radius:max(6px,calc(var(--fp-radius215) - 6px));border:2px solid transparent;overflow:hidden;box-sizing:border-box;background:#e7eff9;display:flex;flex-direction:column;padding:6px;gap:7px}
+.fp-appearance215-choice[aria-pressed=true] :is(.fp-theme215-preview,.fp-wallpaper215-preview){border-color:var(--g202-primary)}
+.fp-theme215-preview[data-mode=dark]{background:#142437;--mock-head:#24364b;--mock-in:#26384e;--mock-out:#2c5274}
+.fp-theme215-preview[data-mode=light]{--mock-head:#fff;--mock-in:#fff;--mock-out:#c2ddf7}
+.fp-theme215-preview[data-mode=auto]{background:linear-gradient(90deg,#e5edf7 50%,#142437 50%);--mock-head:linear-gradient(90deg,#fff 50%,#24364b 50%);--mock-in:#fff;--mock-out:#2c5274}
+.fp-theme215-preview i{display:block;height:13px;border-radius:5px;background:var(--mock-head)}
+.fp-theme215-preview b,.fp-theme215-preview em{height:17px;border-radius:8px;width:74%;background:var(--mock-in);display:block}
+.fp-theme215-preview em{align-self:flex-end;background:var(--mock-out);width:68%}
+.fp-wallpaper215-preview{height:83px;background-image:var(--fp-wallpaper215);background-size:cover;background-position:center}
+.fp-appearance215-range{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+.fp-appearance215-range output{font-variant-numeric:tabular-nums;color:var(--g202-muted)}
+.fp-appearance215-block input[type=range]{width:100%;accent-color:var(--g202-primary);padding:0;margin:0;border:0;height:26px;background:transparent;touch-action:pan-y}
+.fp-appearance215-slider-labels{display:flex;justify-content:space-between;font-size:12px;color:var(--g202-muted)}
+.fp-appearance215-sample{display:flex;flex-direction:column;gap:8px;background:var(--fp-wallpaper215);background-position:center;background-size:cover;padding:12px;border-radius:var(--fp-radius215)}
+.fp-appearance215-sample div{align-self:flex-start;background:var(--g202-in);color:var(--g202-text);padding:9px 12px;border-radius:calc(var(--fp-radius215) - 2px);font-size:var(--fp-font215);overflow-wrap:anywhere}
+.fp-appearance215-sample div:last-child{align-self:flex-end;background:var(--g202-out)}
+.fp-appearance215-action{border:0;border-radius:var(--fp-radius215);background:var(--g202-field);color:var(--g202-link);min-height:44px;padding:9px 12px;font:inherit;font-weight:600;cursor:pointer}
+.fp-appearance215-action.danger{color:var(--danger,#d64c58)}.fp-appearance215-status{font-size:13px;color:var(--g202-muted);min-height:0}.fp-appearance215-status:empty{display:none}
+.message-context-action[hidden]{display:none!important}.fp-forward215-selection-status{color:var(--g202-muted);font-size:12px;max-width:170px}
+@media(max-width:380px){.fp-appearance215-block{padding:11px}.fp-appearance215-choices{gap:6px}.fp-appearance215-choice{font-size:11px}}
+
+.fp-appearance215 [hidden]{display:none!important}
+body .fp-reaction-details188-sheet{border-radius:var(--fp-radius215)}
+@media(max-width:600px){body .fp-forward214-overlay .fp-fwd214-panel{border-radius:var(--fp-radius215) var(--fp-radius215) 0 0}}

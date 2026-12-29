@@ -91,6 +91,7 @@ const ROOM_CLOSED = 'closed';
 const SYSTEM_JOINED = 'participant_joined';
 const SYSTEM_LEFT = 'participant_left';
 const forward214 = require("./src/message-forward214");
+const forwardPrivacy215=require("./src/forward-privacy215");
 const MESSAGE_SELECT = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, m.iv, m.forward_ciphertext214, m.forward_iv214, m.reply_to_message_id, m.status, m.event_type, m.event_actor_name, m.created_at, m.delivered_at, m.read_at, p.display_name as sender_name, p.device_id as sender_device_id FROM messages m JOIN participants p ON p.id = m.sender_id`;
 
 const q = {
@@ -1295,13 +1296,14 @@ function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,i
         if(!isRoomOpen(q.findRoomById.get(room.id))||!q.findParticipant.get(room.id,ws.deviceId))return null;
         const items=q.listPendingMediaByIds.all(room.id,JSON.stringify(ids));
         if(items.length!==ids.length||items.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==ws.deviceId))return null;
+        forwardPrivacy215.validate(db,q,payload,'media',forward,room,ws.deviceId);
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'media',clientMessageId,replyToMessageId);
         forward214.write(db,result.lastInsertRowid,forward);
         for(const item of items)if(q.attachMediaToMessage.run(result.lastInsertRowid,item.id,room.id).changes!==1)throw Error('media attach failed');
         return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
       });
       row=commit();created=!!row;
-    }catch{row=q.findMessageByClientId.get(room.id,sender.id,clientMessageId);}
+    }catch(e){if(e.status)return reject(e.code,e.code);row=q.findMessageByClientId.get(room.id,sender.id,clientMessageId);}
   }
   if(!row)return reject('media unavailable','MEDIA_UNAVAILABLE');
   const items=q.listMediaByMessageId.all(row.id);
@@ -1330,6 +1332,7 @@ async function handleTextMessage(ws, payload) {
   if (!ciphertext || !iv) return sendMessageRejected(ws, room, clientMessageId, 'ciphertext and iv required');
   let forward;
   try{forward=forward214.envelope(payload.forward);}catch(e){return sendMessageRejected(ws,room,clientMessageId,e.message,e.code);}
+  if(forward&&!ws.forwardHttp215)return sendMessageRejected(ws,room,clientMessageId,'FORWARD_SOURCE_REQUIRED','FORWARD_SOURCE_REQUIRED');
   const rawReplyId = payload.replyToMessageId ?? payload.reply_to_message_id;
   let replyToMessageId = Number(rawReplyId);
   if (!Number.isInteger(replyToMessageId) || replyToMessageId <= 0 || !q.findMessageInRoom.get(replyToMessageId, room.id)) replyToMessageId = null;
@@ -1340,12 +1343,14 @@ async function handleTextMessage(ws, payload) {
   if (!row) {
     try {
       row = db.transaction(()=>{
+        forwardPrivacy215.validate(db,q,payload,'text',forward,room,ws.deviceId);
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'text',clientMessageId,replyToMessageId);
         forward214.write(db,result.lastInsertRowid,forward);
         return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
       })();
       created=!!row;
-    } catch {
+    } catch(e) {
+      if(e.status)return sendMessageRejected(ws,room,clientMessageId,e.code,e.code);
       row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId);
     }
   }
@@ -1549,6 +1554,7 @@ installMessageActionsServer({
   messageReactions: fpMessageReactions188
 });
 fpMessageReactions188.installRoutes(app);
+forwardPrivacy215.install({app,db,q,accounts:accounts200});
 // Forwarding reads one exact visible source message and never grants room access.
 app.get('/api/rooms/:publicId/forward214/:id',(req,res)=>{
   res.set('Cache-Control','no-store');
@@ -1562,7 +1568,7 @@ app.get('/api/rooms/:publicId/forward214/:id',(req,res)=>{
   const username=author?.searchable&&!fpUserBlocks165.relationship(deviceId,row.sender_device_id).blockedByPeer?author.username:null;
   const message=serializeMessages([row])[0];
   for(const item of message.media)item.has_thumbnail214=Boolean(db.prepare('SELECT thumbnail_filename FROM media WHERE id=?').get(item.id)?.thumbnail_filename);
-  res.json({ok:true,message,username});
+  res.json({ok:true,message,username,canForward215:forwardPrivacy215.allowed(db,room,row,deviceId)});
 });
 // A lost ACK can be resolved without re-sending or reading the source.
 app.get('/api/rooms/:publicId/forward214/receipt/:clientId',(req,res)=>{
@@ -1580,7 +1586,7 @@ app.post('/api/rooms/:publicId/forward214/send',async(req,res,next)=>{
   if(!room||!q.findParticipant.get(room.id,deviceId))return res.status(403).json({ok:false,code:'ACCESS_REVOKED'});
   const payload={...req.body,roomId:room.public_id,ready214:true};
   if(!['text','media'].includes(payload.messageType))return res.status(400).json({ok:false,code:'MESSAGE_TYPE_INVALID'});
-  const transport={deviceId,local206:new Set([room.public_id]),readyState:WebSocket.OPEN,send(raw){
+  const transport={deviceId,forwardHttp215:true,local206:new Set([room.public_id]),readyState:WebSocket.OPEN,send(raw){
     if(res.headersSent)return;
     const ack=JSON.parse(raw);res.status(ack.accepted?200:409).json({ok:ack.accepted,...ack});
   }};

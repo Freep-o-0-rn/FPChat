@@ -874,10 +874,37 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     for(const [key,c] of passwordFlows210)if(c.account===s.account)passwordFlows210.delete(key);
   });
 
+  // Build 215: never let a bare device identifier change another profile's
+  // forwarding policy. Modern guests use the existing HttpOnly guest cookie;
+  // old guests use a single-use, operation-bound proof of the enrollment room.
+  const privacyChallenges215=new Map();
+  function privacy215(req,id,wanted,provided){
+    const account=principal.get(id),session=current(req);
+    const authenticated=account?session?.account===account.id:!session&&owns(req,id);
+    if(wanted===undefined){
+      if(authenticated)return {canChange215:true};
+      if(account||session)return {canChange215:false};
+      const anchor=legacy.get(id);
+      if(!anchor?.proof||!anchor.room||!anchor.salt)return {canChange215:false};
+      for(const [nonce,entry] of privacyChallenges215)if(entry.until<=now())privacyChallenges215.delete(nonce);
+      if(privacyChallenges215.size>=2048)return {canChange215:false};
+      const nonce=token();privacyChallenges215.set(nonce,{id,until:now()+300000});
+      return {canChange215:true,challenge215:{nonce,room:anchor.room,salt:anchor.salt}};
+    }
+    if(!sameSite(req))return false;
+    if(authenticated)return true;
+    if(account||session||typeof provided?.nonce!=='string'||typeof provided?.mac!=='string'||!(/^[a-f0-9]{64}$/.test(provided.mac)))return false;
+    const challenge=privacyChallenges215.get(provided.nonce),anchor=legacy.get(id);
+    if(challenge?.id!==id||challenge.until<=now()||!anchor?.room||!anchor.proof)return false;
+    privacyChallenges215.delete(provided.nonce);
+    const expected=crypto.createHmac('sha256',anchor.proof).update(JSON.stringify(['FPChat/forward-privacy215',id,provided.nonce,wanted])).digest();
+    return crypto.timingSafeEqual(expected,Buffer.from(provided.mac,'hex'));
+  }
+
   // Every legacy handler still receives the stable participant id. Registered
   // principals additionally require the session cookie on every transport.
   function guard(req,res,next){
-    const actor=[req.query?.deviceId,req.body?.deviceId,req.body?.senderDeviceId];
+    const actor=[req.query?.deviceId,req.body?.deviceId,req.body?.senderDeviceId,req.body?.forwardSource215?.deviceId];
     if(/\/chat-requests\//i.test(req.path))actor.push(req.body?.targetDeviceId);
     if(Array.isArray(req.body?.deviceIds))actor.push(...req.body.deviceIds);
     for(const raw of actor){
@@ -908,6 +935,6 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     ws.session200=s.id;ws.expires200=s.expires;
     return true;
   }
-  return {guard,socket};
+  return {guard,socket,privacy215};
 }
 module.exports={installAccounts};

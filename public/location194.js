@@ -39,6 +39,7 @@
     for(const input of document.querySelectorAll('.fp-loc-themes194 input'))input.checked=input.value===mapTheme;
     window.dispatchEvent(new Event('fpchat:map-theme194'));
   }
+  window.addEventListener('fpchat:theme215',()=>{if(mapTheme==='auto')syncTheme();});
   window.addEventListener('storage',e=>{
     if(e.key!==themeKey&&e.key!==null)return;
     mapTheme=savedTheme();syncTheme();

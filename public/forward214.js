@@ -73,6 +73,19 @@
   }
   const url=(id,suffix)=>'/api/rooms/'+encodeURIComponent(id)+suffix;
   async function source(id,messageId,signal){return request(url(id,'/forward214/'+messageId+'?deviceId='+encodeURIComponent(device(id))),null,signal);}
+  async function eligible(roomId,ids,signal){
+    if(!ids.length||ids.length>100)return false;
+    try{const data=await request(url(roomId,'/forward215/allowed?'+new URLSearchParams({deviceId:device(roomId),ids:ids.join(',')})),null,signal);
+      return ids.every(id=>data.allowed.includes(Number(id)));
+    }catch{return false;}
+  }
+  async function forwardableSource(roomId,messageId,signal){
+    const data=await source(roomId,messageId,signal);
+    if(data.canForward215!==true)throw Error('FORWARD_FORBIDDEN');
+    return data;
+  }
+  const sourceRef=(d,j)=>({roomId:d.source,messageId:j.sourceId,deviceId:device(d.source)});
+
   function close(){
     if(!overlay)return false;
     overlay.remove();overlay=null;release?.();release=null;return true;
@@ -88,7 +101,12 @@
   }
   async function pick(sourceRoom,ids){
     if(locked())return;
-    await restore();
+    const origin=identity(),roomAtStart=state.roomId,viewAtStart=state.view;
+    const stillHere=()=>identity()===origin&&state.roomId===roomAtStart&&state.view===viewAtStart&&!locked();
+    const idsForCheck=[...new Set(ids.map(Number))].filter(id=>Number.isSafeInteger(id)&&id>0);
+    const allowed=await eligible(sourceRoom,idsForCheck);if(!stillHere())return;
+    if(!allowed){notify('Некоторые сообщения нельзя пересылать.');return;}
+    await restore();if(!stillHere())return;
     if(draft){if(draft.status!=='draft'){updateDock();notify('Сначала завершите текущую пересылку.');return;}const p=panel('Новая пересылка');p.append(el('p','','Заменить текущий черновик пересылки?'),button('Заменить','forward',async()=>{await cancel(false);void pick(sourceRoom,ids);},'primary'),button('Оставить черновик','back',close));return;}
     const unique=[...new Set(ids.map(Number))].filter(id=>Number.isSafeInteger(id)&&id>0).sort((a,b)=>a-b);
     if(!unique.length)return;
@@ -235,7 +253,7 @@
       },'danger'));
     },'danger'));
   }
-  function humanError(s){return /ACCESS|ROOM|BLOCK|403/.test(s)?'Нет доступа':/MESSAGE_UNAVAILABLE|404/.test(s)?'Сообщение недоступно':'Не удалось отправить';}
+  function humanError(s){return /FORWARD_FORBIDDEN/.test(s)?'Автор запретил пересылку':/ACCESS|ROOM|BLOCK|403/.test(s)?'Нет доступа':/MESSAGE_UNAVAILABLE|404/.test(s)?'Сообщение недоступно':'Не удалось отправить';}
   async function start(){
     const d=draft;if(d?.status!=='draft'||!d.targets.length||!active(d))return;
     d.status='sending';
@@ -290,8 +308,8 @@
   }
   async function prepare(d,j,signal){
     const targetKey=await key(j.target),actor=device(j.target);
-    if(j.sourceId==null){for(const id of d.ids)await source(d.source,id,signal);return {path:'/forward214/send',body:{deviceId:actor,clientMessageId:j.id,messageType:'text',...await encryptText(d.comment,targetKey)}};}
-    const data=await source(d.source,j.sourceId,signal),m=data.message,sourceKey=await key(d.source);
+    if(j.sourceId==null){for(const id of d.ids)await forwardableSource(d.source,id,signal);return {path:'/forward214/send',body:{deviceId:actor,clientMessageId:j.id,messageType:'text',...await encryptText(d.comment,targetKey)}};}
+    const data=await forwardableSource(d.source,j.sourceId,signal),m=data.message,sourceKey=await key(d.source);
     if(!TYPES.has(m.type))throw Error('MESSAGE_UNAVAILABLE');
     let origin=null;
     if(m.forward_iv214||m.forward_ciphertext214){
@@ -300,7 +318,7 @@
     }
     const descriptor=d.hidden||origin?.hidden?{v:1,hidden:true}:{v:1,author:String(origin?.author||m.sender_name||'Участник').slice(0,100),username:origin?origin.username||null:data.username||null,source:origin?origin.source||null:{roomId:d.source,messageId:m.id}};
     const forward=await encryptText(JSON.stringify(descriptor),targetKey);
-    const body={deviceId:actor,clientMessageId:j.id,forward},text=await decryptText(m.iv,m.ciphertext,sourceKey),enc=await encryptText(text,targetKey);
+    const body={deviceId:actor,clientMessageId:j.id,forward,forwardSource215:sourceRef(d,j)},text=await decryptText(m.iv,m.ciphertext,sourceKey),enc=await encryptText(text,targetKey);
     if(m.type==='checklist'){
       const data=await request(url(d.source,'/messages/'+m.id+'/checklist?deviceId='+encodeURIComponent(device(d.source))),null,signal);
       const list=data.checklist,items=[];
@@ -315,7 +333,7 @@
     if(m.type==='media'){
       const mediaIds=await uploadMedia(d,j,m,sourceKey,targetKey,signal);
       // Revalidate the exact source after the potentially lengthy download/upload.
-      await source(d.source,j.sourceId,signal);
+      await forwardableSource(d.source,j.sourceId,signal);
       return {path:'/forward214/send',body:{...body,messageType:'media',...enc,mediaIds}};
     }
     return {path:'/forward214/send',body:{...body,messageType:'text',...enc}};
@@ -332,7 +350,7 @@
             if(j.ready){
               const receipt=await request(url(j.target,'/forward214/receipt/'+encodeURIComponent(j.id)+'?deviceId='+encodeURIComponent(device(j.target))),null,signal);
               if(receipt.saved){j.done=true;j.ready=null;j.error=null;await persist();updateDock();continue;}
-              if(j.sourceId!=null)await source(d.source,j.sourceId,signal);
+              if(j.sourceId!=null){await forwardableSource(d.source,j.sourceId,signal);if(!j.ready.body.forwardSource215){j.ready.body.forwardSource215=sourceRef(d,j);await persist();}}
             }else{j.ready=await prepare(d,j,signal);assertActive(d);await persist();}
             assertActive(d);
             // If an ACK was lost, retry precisely the committed ciphertext and ID.
@@ -406,7 +424,7 @@
       if(id&&slot&&!slot.querySelector('svg'))slot.innerHTML=svg(id);
     }
   }
-  window.FPForward214=Object.freeze({pick,canForward,hasDraft,captureInput,restoreInput,mount,submit,decorate,back:close,suspend,hasPending:()=>Boolean(draft&&draft.status==='sending'),icons,svg});
+  window.FPForward214=Object.freeze({pick,canForward,eligible,hasDraft,captureInput,restoreInput,mount,submit,decorate,back:close,suspend,hasPending:()=>Boolean(draft&&draft.status==='sending'),icons,svg});
   window.addEventListener('fpchat:room-open170',e=>{if(e.detail.stage==='ready'){void restore().then(mount);}else if(e.detail.stage==='left'){close();unmount();updateDock();}});
   window.addEventListener('fpchat:account-change',()=>{if(scope!==identity()||locked()){controller?.abort();++seq;draft=null;close();unmount();updateDock();scope=identity();}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay){e.preventDefault();e.stopImmediatePropagation();close();}},true);

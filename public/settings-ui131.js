@@ -104,7 +104,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'214');
+      const suffix='?v='+encodeURIComponent(release.build||'215');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -299,6 +299,7 @@
         ${photoScopeRow('none', 'Никто', 'Фотография профиля скрыта от всех. Отображаются только инициалы.')}
       </div>
       <div class="fp-settings131-group fp-privacy162-nav">
+        ${row('messages215', 'privacy', 'Сообщения')}
         ${row('blacklist', 'blocked', 'Чёрный список', 'Заблокированные пользователи')}
       </div>
       <div id="fpPrivacyStatus155" class="fp-privacy155-status">Загружаем настройки…</div>`, renderMain);
@@ -382,6 +383,7 @@
         });
       }
 
+      root.querySelector('[data-open="messages215"]').onclick = () => openPage('messages215');
       root.querySelector('[data-open="blacklist"]').onclick = () => openPage('blacklist');
 
       const setBusy = (value) => {
@@ -549,20 +551,81 @@
       })();
     }
 
-    function renderAppearance() {
-      currentPage = 'appearance';
-      const root = mount('Оформление', `<div class="fp-settings131-card"><label for="fpTheme131">Тема</label><select id="fpTheme131"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select><p>Шрифты, размер текста, превью тем и собственные обои добавим позже.</p></div>`, renderMain);
-      const select = root.querySelector('#fpTheme131');
-      select.value = themeValue();
-      select.onchange = () => applyTheme(select.value);
-      if (window.FPLocation194?.themePicker) {
-        const card = root.querySelector('.fp-settings131-card');
-        const title = document.createElement('h3');
-        title.className = 'fp-loc-theme-title194';
-        title.textContent = 'Тема карты';
-        card.querySelector('p')?.remove();
-        card.append(title, window.FPLocation194.themePicker());
+    function renderMessages215() {
+      currentPage='messages215';
+      const root=mount('Сообщения',`<div class="fp-settings131-card fp-privacy155-card">
+        <label class="fp-privacy155-option" for="fpBlockForward215"><span class="fp-privacy155-copy"><b>Запретить пересылку моих сообщений</b><small>Другие пользователи не смогут пересылать ваши сообщения. Ранее пересланные сообщения сохранятся.</small></span><span class="fp-privacy155-switch"><input id="fpBlockForward215" type="checkbox" disabled><span class="fp-privacy155-track"></span></span></label>
+      </div><div class="fp-privacy155-status" role="status">Загружаем настройки…</div>`,renderPrivacy);
+      const input=root.querySelector('input'),status=root.querySelector('[role=status]'),deviceId=settingsDeviceId();
+      let confirmed=false,challenge=null;
+      const load=async()=>{
+        const res=await fetch('/api/profile/messages215?'+new URLSearchParams({deviceId}),{cache:'no-store'});
+        const data=await res.json();if(!res.ok||!data.ok||typeof data.blockForwarding!=='boolean')throw Error('privacy');
+        confirmed=data.blockForwarding;input.checked=confirmed;challenge=data.challenge215||null;
+        if(!data.canChange215||challenge&&!window.FPAccount200?.savedCodes().has(challenge.room)){input.disabled=true;status.textContent='Подтвердите свой профиль: войдите в аккаунт или восстановите данные гостя.';return false;}
+        return true;
+      };
+      async function request(save){
+        input.disabled=true;status.textContent=save?'Сохраняем…':'Загружаем настройки…';
+        const wanted=input.checked;
+        try{
+          if(!save){if(await load()){input.disabled=false;status.textContent='';}return;}
+          let proof215;
+          if(challenge){
+            const code=window.FPAccount200?.savedCodes().get(challenge.room);
+            if(!code)throw Error('proof');
+            const enc=new TextEncoder(),digest=await crypto.subtle.digest('SHA-256',enc.encode(code+':'+challenge.salt));
+            const verifier=btoa(String.fromCharCode(...new Uint8Array(digest))),key=await crypto.subtle.importKey('raw',enc.encode(verifier),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+            const mac=await crypto.subtle.sign('HMAC',key,enc.encode(JSON.stringify(['FPChat/forward-privacy215',deviceId,challenge.nonce,wanted])));
+            proof215={nonce:challenge.nonce,mac:Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,'0')).join('')};
+          }
+          const res=await fetch('/api/profile/messages215',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,blockForwarding:wanted,proof215})});
+          const data=await res.json();if(!res.ok||!data.ok||typeof data.blockForwarding!=='boolean')throw Error('privacy');
+          confirmed=data.blockForwarding;input.checked=confirmed;
+          if(challenge&&!await load())return;
+          input.disabled=false;status.textContent='Сохранено';
+        }catch{input.checked=confirmed;status.textContent=save?'Не удалось сохранить настройку.':'Не удалось загрузить настройку. Откройте раздел повторно.';input.disabled=!save||!!challenge;}
       }
+      input.onchange=()=>void request(true);void request(false);
+    }
+
+    function renderAppearance() {
+      currentPage='appearance';
+      const A=window.FPAppearance215;
+      const choice=(id,label,theme=false)=>`<button type="button" class="fp-appearance215-choice" ${theme?'data-theme-choice215':'data-paper-choice215'}="${id}" aria-pressed="false"><span class="${theme?'fp-theme215-preview':'fp-wallpaper215-preview'}" ${theme?'data-mode':'data-paper'}="${id}">${theme?'<i></i><b></b><em></em>':''}</span><span>${label}</span></button>`;
+      const root=mount('Оформление',`<div class="fp-appearance215">
+        <section class="fp-appearance215-block"><h3>Тема</h3><div class="fp-appearance215-choices">${choice('auto','Системная',true)}${choice('light','Светлая',true)}${choice('dark','Тёмная',true)}</div></section>
+        <section class="fp-appearance215-block">
+          <label class="fp-appearance215-range" for="fpFont215"><b>Размер текста</b><output id="fpFontValue215"></output></label>
+          <input id="fpFont215" type="range" min="12" max="24" step="1"><div class="fp-appearance215-slider-labels"><span>Меньше</span><span>Больше</span></div>
+          <label class="fp-appearance215-range" for="fpRadius215"><b>Скругление</b><output id="fpRadiusValue215"></output></label>
+          <input id="fpRadius215" type="range" min="2" max="30" step="1"><div class="fp-appearance215-slider-labels"><span>Квадратные</span><span>Круглые</span></div>
+          <div class="fp-appearance215-sample"><div>Привет!</div><div>Как тебе оформление?</div></div>
+          <button type="button" id="fpResetShape215" class="fp-appearance215-action">По умолчанию</button>
+        </section>
+        <section class="fp-appearance215-block"><h3>Обои чата</h3><div class="fp-appearance215-choices wallpapers">${choice('default','Стандартные')}${choice('gradient','Градиент')}${choice('geometry','Геометрия')}${choice('horizon','Горизонт')}${choice('custom','Свои')}</div>
+          <input type="file" id="fpWallpaperFile215" accept="image/*" hidden><button type="button" id="fpUploadWallpaper215" class="fp-appearance215-action">Загрузить свои обои</button>
+          <button type="button" id="fpDeleteWallpaper215" class="fp-appearance215-action danger">Удалить свои обои</button>
+          <div class="fp-appearance215-status" role="status"></div>
+        </section>
+        <section class="fp-appearance215-block" id="fpMapTheme215"><h3>Тема карты</h3></section>
+      </div>`,renderMain);
+      const font=root.querySelector('#fpFont215'),radius=root.querySelector('#fpRadius215'),status=root.querySelector('[role=status]'),file=root.querySelector('#fpWallpaperFile215'),upload=root.querySelector('#fpUploadWallpaper215'),remove=root.querySelector('#fpDeleteWallpaper215');
+      const sync=()=>{
+        const p=A.prefs();font.value=p.font;radius.value=p.radius;root.querySelector('#fpFontValue215').textContent=p.font+' px';root.querySelector('#fpRadiusValue215').textContent=p.radius+' px';
+        for(const b of root.querySelectorAll('[data-theme-choice215]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice215===A.theme()));
+        for(const b of root.querySelectorAll('[data-paper-choice215]'))b.setAttribute('aria-pressed',String(b.dataset.paperChoice215===p.wallpaper));
+        root.querySelector('[data-paper-choice215=custom]').hidden=remove.hidden=!A.hasCustom();
+      };
+      const change=fn=>{try{fn();status.textContent='';}catch{status.textContent='Не удалось сохранить оформление.';}sync();};
+      for(const b of root.querySelectorAll('[data-theme-choice215]'))b.onclick=()=>change(()=>applyTheme(b.dataset.themeChoice215));
+      for(const b of root.querySelectorAll('[data-paper-choice215]'))b.onclick=()=>change(()=>A.selectWallpaper(b.dataset.paperChoice215));
+      font.oninput=()=>change(()=>A.set({font:Number(font.value)}));radius.oninput=()=>change(()=>A.set({radius:Number(radius.value)}));
+      root.querySelector('#fpResetShape215').onclick=()=>change(()=>A.set({font:16,radius:18}));
+      upload.onclick=()=>file.click();remove.onclick=()=>change(()=>A.deleteWallpaper());
+      file.onchange=async()=>{const image=file.files?.[0];file.value='';if(!image)return;upload.disabled=true;status.textContent='Подготавливаем обои…';try{await A.custom(image);status.textContent='';}catch(e){status.textContent=e.message||'Не удалось открыть изображение.';}finally{upload.disabled=false;if(root.isConnected)sync();}};
+      const map=root.querySelector('#fpMapTheme215');if(window.FPLocation194?.themePicker)map.append(window.FPLocation194.themePicker());else map.hidden=true;
+      sync();
     }
 
     function renderStorage() {
@@ -613,6 +676,7 @@
       if (page === 'notifications') return renderNotifications();
       if (page === 'privacy') return renderPrivacy();
       if (page === 'blacklist') return renderBlacklist();
+      if (page === 'messages215') return renderMessages215();
       if (page === 'appearance') return renderAppearance();
       if (page === 'storage') return renderStorage();
       if (page === 'about') return renderAbout();

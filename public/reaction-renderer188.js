@@ -137,7 +137,7 @@
 
     if (Number(provided?.participantId) === id) {
       const displayName = cleanName(provided?.displayName || '');
-      if (displayName || provided?.avatarUrl) {
+      if ((displayName&&displayName!=='FP') || provided?.avatarUrl) {
         return {
           participantId: id,
           displayName: displayName || 'FP',
@@ -164,14 +164,16 @@
     };
   }
 
-  function makeAvatar(participantId, provided = null) {
+  function makeAvatar(participantId, provided = null, roomId) {
     const presentation = participantPresentation(participantId, provided);
     const avatar = document.createElement('span');
     avatar.className = 'fp-reaction-avatar188';
     avatar.dataset.participantId = presentation.participantId ? String(presentation.participantId) : '';
     avatar.setAttribute('aria-hidden', 'true');
 
-    if (presentation.avatarUrl) {
+    if(window.FPChatAvatars206&&roomId&&presentation.participantId){
+      window.FPChatAvatars206.mountRoom(avatar,roomId,presentation.displayName,false,presentation.participantId);
+    }else if (presentation.avatarUrl) {
       const image = document.createElement('img');
       image.alt = '';
       image.decoding = 'async';
@@ -204,7 +206,7 @@
     ]);
   }
 
-  function updatePill(pill, reaction) {
+  function updatePill(pill, reaction, roomId) {
     const signature = reactionSignature(reaction);
     if (pill.dataset.fpReactionSignature188 === signature) return false;
 
@@ -231,7 +233,7 @@
       avatars.className = 'fp-reaction-avatars188';
       preview.forEach((participantId) => {
         const provided = previewParticipants.find((entry) => Number(entry?.participantId) === participantId) || null;
-        const avatar = makeAvatar(participantId, provided);
+        const avatar = makeAvatar(participantId, provided, roomId);
         avatar.setAttribute('aria-hidden', 'false');
         avatar.setAttribute('title', cleanName(provided?.displayName || participantPresentation(participantId)?.displayName || '') || 'Профиль');
         avatars.appendChild(avatar);
@@ -304,7 +306,7 @@
         pill.className = PILL;
         pill.dataset.reactionId = reactionId;
       }
-      updatePill(pill, reaction);
+      updatePill(pill, reaction, roomId);
       // Appending an existing node only reorders the reaction lane. The message
       // bubble itself is never rebuilt or replaced.
       container.appendChild(pill);

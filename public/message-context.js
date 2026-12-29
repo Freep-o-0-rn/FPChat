@@ -621,7 +621,9 @@
       const forward=buildMenuButton(window.FPForward214.svg('forward'),'Переслать',()=>{
         const roomId=state.roomId,id=stateForMenu.messageId;closeContext();void window.FPForward214.pick(roomId,[id]);
       });
-      forward.dataset.fpMessageAction='forward';menu.append(forward);
+      forward.dataset.fpMessageAction='forward';forward.hidden=true;menu.append(forward);
+      const roomId=state.roomId;
+      void window.FPForward214.eligible(roomId,[stateForMenu.messageId]).then(ok=>{if(forward.isConnected&&state.roomId===roomId)forward.hidden=!ok;});
     }
     return menu;
   }

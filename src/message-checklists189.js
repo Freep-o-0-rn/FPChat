@@ -2,6 +2,7 @@
  * item identity, order, permissions and completion metadata are server-visible. */
 'use strict';
 const forward214=require('./message-forward214');
+const forwardPrivacy215=require('./forward-privacy215');
 const MODES = new Set(['personal','shared','public']);
 const ITEM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const MAX_ITEMS = 100;
@@ -141,6 +142,7 @@ function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticip
       if (existing.type!=='checklist'||!forward214.matches(existing,forward)||(forward&&(existing.iv!==body.title?.iv||existing.ciphertext!==body.title?.ciphertext))) fail(409,'CHECKLIST_CLIENT_ID_CONFLICT');
       return {message:messageToDto(existing),checklist:dto(read(ctx,Number(existing.id))),created:false};
     }
+    forwardPrivacy215.validate(db,q,body,'checklist',forward,ctx.room,ctx.actor.device_id);
     const title=envelope(body.title), state=initialState(body);
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,'checklist',clientId,null).lastInsertRowid);
     forward214.write(db,id,forward);

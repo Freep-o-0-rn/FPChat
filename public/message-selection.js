@@ -154,7 +154,19 @@
       if(window.FPForward214){
         const forward=document.createElement('button');forward.type='button';forward.className='message-selection-forward214';
         forward.innerHTML=window.FPForward214.svg('forward')+'<span>Переслать</span>';
-        forward.onclick=()=>{if(!selection||selection.busy)return;const id=selection.roomId,ids=[...selection.ids].filter(mid=>window.FPForward214.canForward(id,mid,messageElement(mid)));if(!ids.length)return;exitSelection();void window.FPForward214.pick(id,ids);};
+        forward.onclick=async()=>{
+          if(!selection||selection.busy)return;
+          const current=selection,id=current.roomId,ids=[...current.ids];
+          if(!ids.length||ids.some(mid=>!window.FPForward214.canForward(id,mid,messageElement(mid))))return;
+          forward.disabled=true;const ok=await window.FPForward214.eligible(id,ids);
+          if(selection!==current)return;
+          if(!ok||ids.length!==current.ids.size||!ids.every(mid=>current.ids.has(mid))){
+            forward.disabled=false;
+            const status=bar.querySelector('.fp-forward215-selection-status')||document.createElement('small');
+            status.className='fp-forward215-selection-status';status.setAttribute('role','status');status.textContent='Некоторые сообщения нельзя пересылать.';bar.append(status);return;
+          }
+          exitSelection();void window.FPForward214.pick(id,ids);
+        };
         bar.prepend(forward);
       }
       host.insertBefore(bar, form);
@@ -175,7 +187,7 @@
     const disabled = count === 0 || selection.busy;
     if (deleteButton && deleteButton.disabled !== disabled) deleteButton.disabled = disabled;
     const forward=bottom?.querySelector('.message-selection-forward214');
-    if(forward)forward.disabled=disabled||![...selection.ids].some(mid=>window.FPForward214.canForward(selection.roomId,mid,messageElement(mid)));
+    if(forward)forward.disabled=disabled||[...selection.ids].some(mid=>!window.FPForward214.canForward(selection.roomId,mid,messageElement(mid)));
   }
 
   function updateAllVisuals() {

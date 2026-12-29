@@ -219,7 +219,14 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
       if(!d)continue;
       const {room,peer,viewer,principal=viewer,creator,verified}=d;
       if(room.mode206?.startsWith('private')){
+        // A room image and a person are different subjects. Use the existing
+        // participant's photo audience, never the encrypted private room photo.
+        const personId=peer&&person(peer.device_id),p=personId&&profile.get(personId);
+        const photoPerson=peer&&(registered.get(peer.device_id,peer.device_id)?personId:claim.get(room.public_id,peer.device_id)?.principal||personId);
+        const rel=peer&&photos.relation(principal,photoPerson,{roomViewer:viewer,roomSubject:peer.device_id});
+        const peerPhoto=peer?photos.photoFor(principal,photoPerson,{roomKnown:!!verified,roomViewer:viewer,roomSubject:peer.device_id}):'';
         faces.push({roomId:room.public_id,privateRoom:true,creator,revision:room.avatar201_revision,
+          peerParticipantId:peer?.id||null,peerUsername:!rel?.blocked&&p?.visible?p.username:null,peerPhoto,
           iv:room.avatar201_iv,ciphertext:room.avatar201_ciphertext,
           ...(b.original206===true&&room.avatar201_ciphertext?roomOriginal(room,b.knownOriginal206):{})});
       }else{

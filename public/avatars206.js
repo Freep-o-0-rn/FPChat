@@ -222,10 +222,18 @@
     const key=norm(username);if(!key)return;
     discardOriginal(s=>s.username===key||s.owner&&!s.username);
     cleanup();expireCard(key,hard,bioRevoked);
-    const ids=new Set([...roomBindings.values()].filter(b=>!b.privateRoom&&(!cachedRoom(b.id)?.username||cachedRoom(b.id)?.username===key)).map(b=>b.id));
+    const ids=new Set([...roomBindings.values()].filter(b=>!b.privateRoom&&!isPrivateRoom(b.id)&&(!cachedRoom(b.id)?.username||cachedRoom(b.id)?.username===key)).map(b=>b.id));
     for(const entry of roomCache.values())if(!entry.privateRoom&&(!entry.username||entry.username===key))ids.add(entry.roomId);
-    for(const id of [...roomInflight.keys(),...pendingRooms])if(!roomInfo(id)?.mode206?.startsWith('private')&&(!cachedRoom(id)?.username||cachedRoom(id)?.username===key))ids.add(id);
+    for(const id of [...roomInflight.keys(),...pendingRooms])if(!isPrivateRoom(id)&&(!cachedRoom(id)?.username||cachedRoom(id)?.username===key))ids.add(id);
     for(const id of ids)invalidateRoom(id,{hard});
+    // Private room's own encrypted photo is independent of its participant.
+    const privateIds=new Set([...roomBindings.values()].filter(b=>(b.privateRoom||isPrivateRoom(b.id))&&b.participantId!=null&&(!cachedRoom(b.id)?.peerUsername||cachedRoom(b.id)?.peerUsername===key)).map(b=>b.id));
+    for(const entry of roomCache.values())if(entry.privateRoom&&(!entry.peerUsername||entry.peerUsername===key))privateIds.add(entry.roomId);
+    for(const id of privateIds){
+      roomVersions.set(id,(roomVersions.get(id)||0)+1);roomRetry.delete(id);
+      const entry=cachedRoom(id);if(entry){entry.ts=0;if(hard)entry.peerPhoto='';}
+      for(const [node,b] of roomBindings)if(b.id===id&&b.participantId!=null){if(hard)drawRoom(node,b,entry);if(b.visible)queueRoom(id);}
+    }
   }
   function ingest(payload) {
     const username=norm(payload?.username);if(!username)return false;
@@ -311,7 +319,9 @@
       paint(node,b.name,entry?.privateRoom?'':entry?.photo||'',b.id);return;
     }
     if(b.participantId!==null&&b.participantId!==undefined){
-      const photo=!entry?.privateRoom&&Number(entry?.peerParticipantId)===Number(b.participantId)?entry.photo:'';
+      const self=b.self&&typeof state!=='undefined'&&state.roomId===b.id&&Number(state.me?.id)===Number(b.participantId)&&roomValid(b.id);
+      const photo=self?localStorage.getItem('fpchat:avatar200')||'':Number(entry?.peerParticipantId)===Number(b.participantId)?(entry.privateRoom?entry.peerPhoto:entry.photo):'';
+
       paint(node,b.name,photo,b.id+':'+b.participantId);return;
     }
     const privateRoom=b.privateRoom||entry?.privateRoom;
@@ -328,10 +338,11 @@
       if(b.visible&&!fresh(cachedRoom(b.id)))queueRoom(b.id);
     }
   },{rootMargin:'150px'}):null;
+  function isPrivateRoom(id){return cachedRoom(id)?.privateRoom||roomInfo(id)?.mode206?.startsWith('private')||state.chats.find(c=>c.roomId===id)?.mode206?.startsWith('private')||false;}
   function mountRoom(node,id,name,privateRoom=false,participantId=null,profileOnly=false){
     if(!node||!id)return;
     const previous=roomBindings.get(node);
-    const b={id,name,privateRoom,participantId,profileOnly,visible:previous?.visible??!observer};roomBindings.set(node,b);scheduleCleanup();
+    const b={id,name,privateRoom:privateRoom||participantId!=null&&isPrivateRoom(id),participantId,profileOnly,self:participantId!=null&&typeof state!=='undefined'&&state.roomId===id&&Number(state.me?.id)===Number(participantId),visible:previous?.visible??!observer};roomBindings.set(node,b);scheduleCleanup();
     drawRoom(node,b,roomValid(id)?cachedRoom(id):null);
     if(observer&&!previous)observer.observe(node);
     if(b.visible&&!fresh(cachedRoom(id)))queueRoom(id);
@@ -400,13 +411,13 @@
           if(face?.privateRoom&&face.ciphertext)try{photo=await decryptRoomText(item.roomId,face);}catch{photo='';}
           if(epoch!==myEpoch||(roomVersions.get(item.roomId)||0)!==item.version||roomKey(item.roomId)!==item.key){finish();continue;}
           finish();
-          const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',peerParticipantId:face?.peerParticipantId,displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,missing:!face,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
+          const entry={roomId:item.roomId,privateRoom:!!face?.privateRoom,username:face?.username||'',peerParticipantId:face?.peerParticipantId,peerUsername:face?.peerUsername||'',peerPhoto:isPhoto(face?.peerPhoto)&&roomValid(item.roomId)?face.peerPhoto:'',displayName:face?.displayName||'',creator:!!face?.creator,revision:face?.revision,missing:!face,photo:isPhoto(photo)&&roomValid(item.roomId)?photo:'',ts:Date.now()};
           const previous=roomCache.get(item.key);
           if(previous&&(previous.photo!==entry.photo||previous.revision!==entry.revision))discardOriginal(s=>s.roomId===item.roomId);
           roomRetry.delete(item.roomId);roomCache.set(item.key,entry);
           if(!entry.privateRoom&&entry.displayName&&typeof rememberPeer206==='function')rememberPeer206(item.roomId,{displayName:entry.displayName});
-          let bytes=[...roomCache.values()].reduce((n,v)=>n+v.photo.length,0);
-          while(roomCache.size>MAX_ENTRIES||bytes>8*1024*1024){const first=roomCache.keys().next().value;bytes-=roomCache.get(first).photo.length;roomCache.delete(first);}
+          let bytes=[...roomCache.values()].reduce((n,v)=>n+v.photo.length+(v.peerPhoto?.length||0),0);
+          while(roomCache.size>MAX_ENTRIES||bytes>8*1024*1024){const first=roomCache.keys().next().value;bytes-=roomCache.get(first).photo.length+(roomCache.get(first).peerPhoto?.length||0);roomCache.delete(first);}
           for(const [node,b] of roomBindings)if(b.id===item.roomId&&live(node,roomBindings,b))drawRoom(node,b,entry);
         }
         cleanup();
@@ -476,6 +487,7 @@
   });
   window.addEventListener('online', resync);
   window.addEventListener('fpchat:block-list-changed',revokeAccess);
+  window.addEventListener('fpchat:account-change',()=>{for(const [node,b] of roomBindings)if(b.self&&live(node,roomBindings,b))drawRoom(node,b,cachedRoom(b.id));});
   window.addEventListener('storage',e=>{if(e.key==='fpchat:account200'||e.key==='fpchat:device-id'||e.key===null)clear();});
   setInterval(()=>{if(!document.hidden)refreshVisible();},15000);
 })();

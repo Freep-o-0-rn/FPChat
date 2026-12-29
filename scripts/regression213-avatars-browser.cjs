@@ -62,6 +62,23 @@ run(async({newClient,origin,temp,errors})=>{
     assert(seen.some(b=>b.rooms.some(r=>r.proofRoom===room.id&&/^[a-f0-9]{64}$/.test(r.proof))));
     assert(!JSON.stringify(seen).includes(code));assert(!JSON.stringify(seen).includes(recovery.recovery_verifier));
     console.log('PASS 213 old guest restores list/header photo with only the current room code');
+    // Both clients see the real participant photo in reaction previews and details.
+    await owner.evaluate(id=>openChat(id),room.id);
+    await owner.waitForFunction(id=>state.roomId===id&&state.ws?.readyState===1&&window.FPReactionManager188,room.id);
+    await owner.locator('#msgInput').fill('Reaction avatar 215');await owner.locator('#sendBtn').click();
+    const msg=guest.locator('#messages .msg').filter({hasText:'Reaction avatar 215'});await msg.waitFor();
+    const mid=Number(await msg.getAttribute('data-message-id'));assert(mid>0);
+    await owner.evaluate(({roomId,messageId})=>FPReactionManager188.toggleReaction({roomId,messageId,reactionId:'heart'}),{roomId:room.id,messageId:mid});
+    const ownerMsg=owner.locator('#messages .msg').filter({hasText:'Reaction avatar 215'});
+    await ownerMsg.locator('.fp-reaction-avatar188 img').waitFor();
+    await msg.locator('.fp-reaction-avatar188 img').waitFor();
+    assert.equal(await msg.locator('.fp-reaction-avatar188 img').getAttribute('src'),src);
+    await guest.evaluate(({roomId,messageId})=>FPReactionDetails188.open({roomId,messageId}),{roomId:room.id,messageId:mid});
+    await guest.locator('.fp-reaction-details188-avatar img').waitFor();
+    assert.equal(await guest.locator('.fp-reaction-details188-avatar img').getAttribute('src'),src);
+    await guest.evaluate(()=>FPBack192.back());
+    console.log('PASS 215 self and restored guest peer reaction previews/details show actual avatar');
+
     // The exact room code may be stale while a saved anchor remains valid;
     // both proofs travel in the same bounded follow-up request.
     await guest.evaluate(({room,anchorRoom,anchorCode,legacy})=>{
@@ -73,10 +90,31 @@ run(async({newClient,origin,temp,errors})=>{
     await guest.waitForFunction(src=>document.querySelector('.p-header206 img')?.getAttribute('src')===src,src);
     assert(seen.some(b=>b.rooms.some(r=>r.proofs213?.some(k=>k.proofRoom===anchorRoom))));
     console.log('PASS 213 stale exact code does not suppress available valid anchor');
+    // Registered account and old guest both use their existing verified
+    // identity rather than letting another device id mutate the policy.
+    const setPolicy=async (page,value)=>{
+      await page.evaluate(()=>setView('settings'));
+      await page.locator('[data-open=privacy]').click();await page.locator('[data-open=messages215]').click();
+      await page.waitForFunction(()=>!document.querySelector('#fpBlockForward215')?.disabled);
+      if(await page.locator('#fpBlockForward215').isChecked()!==value){
+        await page.locator('label[for=fpBlockForward215]').click();
+        await page.waitForFunction(()=>document.querySelector('[data-page=messages215] [role=status]')?.textContent==='Сохранено');
+      }
+      assert.equal(await page.locator('#fpBlockForward215').isChecked(),value);
+      await page.evaluate(id=>{showChatsList();return openChat(id);},room.id);
+      await page.waitForFunction(id=>state.roomId===id&&state.ws?.readyState===1,room.id);
+    };
+    await setPolicy(owner,true);
+    assert.equal(await guest.evaluate(({r,mid})=>FPForward214.eligible(r,[mid]),{r:room.id,mid}),false);
+    await setPolicy(owner,false);
+    await setPolicy(guest,true);await setPolicy(guest,false);
+    console.log('PASS 215 registered profile policy and verified legacy guest proof; no raw recovery code');
+
     const next=await owner.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d');ctx.fillStyle='#2979dd';ctx.fillRect(0,0,40,40);return c.toDataURL('image/jpeg');});
     await guest.waitForFunction(()=>state.ws?.readyState===1);
     await api(owner,'avatar-photo201',{photo:next});
     await guest.waitForFunction(src=>document.querySelector('.p-header206 img')?.getAttribute('src')===src,next);
+    await guest.waitForFunction(src=>document.querySelector('.fp-reaction-avatar188 img')?.getAttribute('src')===src,next);
     await guest.evaluate(()=>showChatsList());
     await rowPhoto(guest,room.id,next);
     await api(owner,'avatar-photo201',{photo:''});
