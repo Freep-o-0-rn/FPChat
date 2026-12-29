@@ -2,12 +2,27 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <script>
+    // 216.1: installed iOS web apps use the 214 viewport contract. The
+    // default meta is present before first layout; keep 215's edge-to-edge
+    // mode everywhere else. Do not alter theme, status-bar style or insets.
+    (() => {
+      const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const standalone = navigator.standalone === true
+        || window.matchMedia('(display-mode: standalone)').matches;
+      if (!(ios && standalone)) {
+        document.querySelector('meta[name="viewport"]').content =
+          'width=device-width,initial-scale=1,viewport-fit=cover';
+      }
+    })();
+  </script>
 
   <title>FPChat</title>
 
   <meta name="theme-color" content="#162337" />
-  <script src="/appearance215.js?v=216"></script>
+  <script src="/appearance215.js?v=216.1"></script>
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,7 +33,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180x180.png">
   <link rel="manifest" href="/manifest.webmanifest" />
-  <script src="/pwa-install195.js?v=216"></script>
+  <script src="/pwa-install195.js?v=216.1"></script>
     <style>
     html, body {
       margin: 0;
@@ -115,8 +130,8 @@
       100% { left: 100%; }
     }
   </style>
-  <link rel="stylesheet" href="/browser-boundary207.css?v=216">
-  <script defer src="/browser-boundary207.js?v=216"></script>
+  <link rel="stylesheet" href="/browser-boundary207.css?v=216.1">
+  <script defer src="/browser-boundary207.js?v=216.1"></script>
 </head>
 <body>
   <div id="bootSplash">
@@ -176,31 +191,31 @@
 
   <div id="contextMenu" class="context-menu hidden"></div>
 
-  <link rel="stylesheet" href="/checklist189.css?v=216">
-  <link rel="stylesheet" href="/attachments211.css?v=216">
-  <script src="/files211.js?v=216"></script>
-  <script src="/checklist189.js?v=216"></script>
-  <link rel="stylesheet" href="/location194.css?v=216&amp;r=themes">
-  <script src="/location-contract194.js?v=216"></script>
-  <script src="/location194.js?v=216&amp;r=themes"></script>
-  <script src="/scroll-state190.js?v=216"></script>
-  <link rel="stylesheet" href="/room-media191.css?v=216">
-  <link rel="stylesheet" href="/profiles206.css?v=216&amp;r=7">
-  <script src="/avatars206.js?v=216"></script>
-  <link rel="stylesheet" href="/forward214.css?v=216">
-  <link rel="stylesheet" href="/appearance215.css?v=216">
-  <link rel="stylesheet" href="/polish216.css?v=216">
-  <script src="/read-receipts216.js?v=216"></script>
-  <script src="/forward214.js?v=216"></script>
-  <link rel="stylesheet" href="/navigation201.css?v=216">
-  <script src="/contacts201.js?v=216"></script>
-  <script src="/profiles206.js?v=216&amp;r=7"></script>
-  <script src="/room-media191.js?v=216&amp;r=profile7"></script>
-  <script src="/profile-lock195.js?v=216"></script>
-  <script src="/domain-migration-contract195.js?v=216&amp;r=login5"></script>
-  <script src="/account-core200.js?v=216&amp;r=profile7"></script>
-  <script defer src="/domain-migration-notice195.js?v=216"></script>
-  <script defer src="/domain-migration-setup195.js?v=216"></script>
+  <link rel="stylesheet" href="/checklist189.css?v=216.1">
+  <link rel="stylesheet" href="/attachments211.css?v=216.1">
+  <script src="/files211.js?v=216.1"></script>
+  <script src="/checklist189.js?v=216.1"></script>
+  <link rel="stylesheet" href="/location194.css?v=216.1&amp;r=themes">
+  <script src="/location-contract194.js?v=216.1"></script>
+  <script src="/location194.js?v=216.1&amp;r=themes"></script>
+  <script src="/scroll-state190.js?v=216.1"></script>
+  <link rel="stylesheet" href="/room-media191.css?v=216.1">
+  <link rel="stylesheet" href="/profiles206.css?v=216.1&amp;r=7">
+  <script src="/avatars206.js?v=216.1"></script>
+  <link rel="stylesheet" href="/forward214.css?v=216.1">
+  <link rel="stylesheet" href="/appearance215.css?v=216.1">
+  <link rel="stylesheet" href="/polish216.css?v=216.1">
+  <script src="/read-receipts216.js?v=216.1"></script>
+  <script src="/forward214.js?v=216.1"></script>
+  <link rel="stylesheet" href="/navigation201.css?v=216.1">
+  <script src="/contacts201.js?v=216.1"></script>
+  <script src="/profiles206.js?v=216.1&amp;r=7"></script>
+  <script src="/room-media191.js?v=216.1&amp;r=profile7"></script>
+  <script src="/profile-lock195.js?v=216.1"></script>
+  <script src="/domain-migration-contract195.js?v=216.1&amp;r=login5"></script>
+  <script src="/account-core200.js?v=216.1&amp;r=profile7"></script>
+  <script defer src="/domain-migration-notice195.js?v=216.1"></script>
+  <script defer src="/domain-migration-setup195.js?v=216.1"></script>
   <script>
     (async () => {
       try {
