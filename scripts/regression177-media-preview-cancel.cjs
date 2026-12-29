@@ -48,13 +48,13 @@ for(const required of [
   "contexts.cancelOperation(preview.operation, 'user-cancelled')",
   'if (mediaPreviewState === preview) closeMediaPreviewModal(preview);',
   'await preview.task?.catch(() => {});',
-  'await deleteUploadedPendingMedia(preview.items, preview.roomId);'
+  'await deleteUploadedPendingMedia(preview.items, preview.roomId, preview.deviceId);'
 ]){
   assert(workerBlock.includes(required),'existing cancel cleanup changed: '+required);
 }
 
-const facadeStart=media.indexOf('  function cancelPreview(preview = mediaPreviewState) {',workerEnd);
-const facadeEnd=media.indexOf('\n\n  async function send(',facadeStart);
+const facadeStart=media.indexOf('  function cancelPreview(preview=mediaPreviewState){',workerEnd);
+const facadeEnd=media.indexOf('\n  function retire(',facadeStart);
 assert(facadeStart>=0&&facadeEnd>facadeStart,'cancel facade missing');
 const facadeBlock=media.slice(facadeStart,facadeEnd);
 assert(facadeBlock.includes('const manager = window.FPMediaManager177;'),'cancel facade must resolve MediaManager');
@@ -62,8 +62,8 @@ assert(facadeBlock.includes('if (!manager?.cancel) return false;'),'cancel facad
 assert(facadeBlock.includes('return manager.cancel(preview, cancelPreviewWorker177);'),
   'cancel facade must delegate exactly the old worker');
 
-assert(media.includes('if (operation.signal.aborted && !preview.committed) await deleteUploadedPendingMedia(items, roomId, deviceId);'),
-  'existing send-finally abort cleanup changed');
+assert(workerBlock.includes('else releasePreview(preview);')&&workerBlock.includes('await preview.task?.catch(() => {});'),
+  'detached cancellation must release resources and wait for upload before deleting');
 assert(network.includes('try { xhr.abort(); } catch {}'),'existing XHR AbortSignal bridge changed');
 assert(server.includes('// Once the pending media row is committed, keep it independent of response delivery.'),
   'server pending-media response-loss contract missing');
@@ -194,17 +194,18 @@ run(async({browser,origin,errors})=>{
       }
     });
   });
+  await page.evaluate(()=>{window.__fp17723Uploading=mediaPreviewState;});
   await page.locator('#mediaPreviewRoot .media-send-btn').click();
   await page.waitForFunction(()=>window.__fp17723UploadStubActive===true);
   const duringSnapshot=await page.evaluate(()=>({
-    uploadId:mediaPreviewState?.items?.[0]?.uploadId||'',
-    operation:Boolean(mediaPreviewState?.operation),
-    sending:Boolean(mediaPreviewState?.sending)
+    uploadId:window.__fp17723Uploading?.items?.[0]?.uploadId||'',
+    operation:Boolean(window.__fp17723Uploading?.operation),
+    sending:Boolean(window.__fp17723Uploading?.sending)
   }));
   assert(duringSnapshot.uploadId,'stable uploadId missing during upload');
   assert.equal(duringSnapshot.operation,true);
   assert.equal(duringSnapshot.sending,true);
-  await page.evaluate(()=>window.FPMediaSend170.cancelPreview(mediaPreviewState));
+  await page.evaluate(()=>window.FPMediaSend170.cancelPreview(window.__fp17723Uploading));
   await waitPreviewGone();
   const duringAbort=await page.evaluate(()=>window.__fp17723UploadStubAborted===true);
   assert.equal(duringAbort,true,'cancel during upload must abort through the existing operation signal');

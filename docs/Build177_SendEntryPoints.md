@@ -125,3 +125,7 @@ Existing timing/ownership remains:
 The second-client regression verifies the visible remote activity plus the received `typing:update` stream. Stop acceptance requires the old state to disappear promptly through the existing explicit/server stop path, not by waiting for the 7–7.5 second safety timeout.
 
 SendManager remains activity-blind.
+
+### Build 212 amendment
+
+Ready media (only after all encrypted uploads and caption preparation) uses the existing pendingTextSends transport with a stable clientMessageId and full-message ACK. No new dispatcher or transport owner is created. Preparing albums remain local to FPMediaSend170 and never occupy the live message queue. Text and voice send entries retain their previous behavior.

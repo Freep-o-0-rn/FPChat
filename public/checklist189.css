@@ -21,7 +21,7 @@
 
 /* Build 189.2: minimized draft is not a modal and does not intercept chat gestures. */
 .fp-checklist-head-actions189{display:flex;align-items:center;gap:6px}
-.fp-checklist-dock189{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(88px + env(safe-area-inset-bottom));z-index:28;display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px - env(safe-area-inset-right) - env(safe-area-inset-left));padding:8px 10px;border:1px solid #8886;border-radius:14px;background:var(--panel,Canvas);color:var(--text,CanvasText);box-shadow:0 4px 18px #0003;box-sizing:border-box}
+.fp-checklist-dock189{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(88px + env(safe-area-inset-bottom) + var(--fp-media212-dock-space, 0px));z-index:28;display:flex;align-items:center;gap:6px;max-width:calc(100vw - 24px - env(safe-area-inset-right) - env(safe-area-inset-left));padding:8px 10px;border:1px solid #8886;border-radius:14px;background:var(--panel,Canvas);color:var(--text,CanvasText);box-shadow:0 4px 18px #0003;box-sizing:border-box}
 .fp-checklist-dock-text189{display:flex;flex-direction:column;min-width:0;gap:2px}
 .fp-checklist-dock-text189 strong,.fp-checklist-dock-text189 small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fp-checklist-dock-text189 small{opacity:.7}

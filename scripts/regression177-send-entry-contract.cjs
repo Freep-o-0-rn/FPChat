@@ -32,13 +32,13 @@ assert(app.includes("function handleWsMessageStatus(payload)"),'text status path
 
 assert(mediaSend.includes("sendMediaFromPreview = dispatchMediaFromPreview170;"),'media assigned entry must be the 177.19 dispatcher wrapper');
 assert(mediaSend.includes("return manager.dispatch(() => executeMediaFromPreview170(root));"),'media dispatcher must invoke the existing media entry executor');
-assert(mediaSend.includes("contexts.beginOperation(context.roomId, 'media-send')"),'media operation context changed');
-assert(mediaSend.includes("preview.sending || preview.cancelled || preview.committed"),'media duplicate guard changed');
+assert(mediaSend.includes("contexts.beginOperation(p.roomId,'media-send')"),'media operation context changed');
+assert(mediaSend.includes("preview.cancelled||preview.committed||preview.preparing"),'media duplicate guard changed');
 assert(mediaSend.includes("contexts.cancelOperation(preview.operation, 'user-cancelled')"),'media cancel path changed');
 assert(mediaSend.includes("item.uploadId ||= crypto.randomUUID()"),'media stable uploadId retry identity changed');
-assert(mediaSend.includes("if (mediaPreviewState === preview && confirm("),'media existing retry prompt changed');
+assert(mediaSend.includes("retryPreview(p)")&&mediaSend.includes("setStatus(preview,'error')"),'media background retry missing');
 assert(mediaSend.includes("{signal:operation.signal}"),'media upload cancellation signal changed');
-assert(!mediaSend.includes('clientMessageId'),'media must not gain text clientMessageId in 177.16');
+assert(mediaSend.includes('preview.clientMessageId=crypto.randomUUID()')&&mediaSend.includes('queuePendingTextSend(preview.outbound'),'212 ready media must have idempotent identity and reuse existing retry owner');
 
 assert(voice.includes("async function uploadAndSendVoice(data)"),'voice executor changed');
 assert(voice.includes("contexts?.beginOperation?.(data.roomId, 'voice-send')"),'voice operation context changed');

@@ -84,6 +84,11 @@ run(async({newClient,errors})=>{
  await page.locator('.media-preview-overlay').waitFor();
  await back('media-preview','.media-preview-overlay');
  assert.equal(await page.evaluate(()=>mediaPreviewState===null),true);
+ await page.locator('#fp-media212-dock').getByText('Черновик медиа').waitFor();
+ await page.locator('#fp-media212-dock').getByRole('button',{name:'Развернуть',exact:true}).click();
+ await page.locator('.media-preview-overlay').waitFor();
+ await page.locator('.media-preview-header .media-preview-remove').click();
+ await page.locator('#fp-media212-dock').waitFor({state:'detached'});
  // Attachment and draft creation use the actual dialog owner.
  const attach=async()=>{await page.locator('.composer-attach').click();await page.locator('dialog.fp-checklist-dialog189[open]').waitFor();};
  await attach();await back('checklist','dialog.fp-checklist-dialog189');
@@ -93,7 +98,7 @@ run(async({newClient,errors})=>{
  await d.getByRole('textbox',{name:'Пункт списка'}).first().fill('Keep this item');
  await back('checklist','dialog.fp-checklist-dialog189');
  await page.locator('.fp-checklist-dock189').waitFor();
- await page.getByRole('button',{name:'Развернуть',exact:true}).click();
+ await page.locator('.fp-checklist-dock189').getByRole('button',{name:'Развернуть',exact:true}).click();
  await d.waitFor();assert.equal(await d.getByRole('textbox',{name:'Название списка',exact:true}).inputValue(),'Draft retained 192');
  assert.equal(await d.getByRole('textbox',{name:'Пункт списка'}).first().inputValue(),'Keep this item');
  await back('checklist','dialog.fp-checklist-dialog189',null,{system:true});

@@ -268,7 +268,7 @@
     if(root){
       if(root.matches('.fp-profile144-overlay'))return route192('profile','modal',root,()=>window.FPUsernameSearch143?.closeProfile(),root.querySelector('.fp-profile144-sheet')||root);
       if(root.matches('.fp-reaction-details188-overlay'))return route192('reaction-details','modal',root,()=>window.FPReactionDetails188?.close('back'),root.querySelector('.fp-reaction-details188-sheet')||root);
-      if(root.matches('.media-preview-overlay'))return route192('media-preview','modal',root,()=>click192(root,'.media-preview-header .media-preview-remove'),root.querySelector('.media-preview-sheet')||root);
+      if(root.matches('.media-preview-overlay'))return route192('media-preview','modal',root,()=>click192(root,'.fp-media212-minimize'),root.querySelector('.media-preview-sheet')||root);
       if(root.matches('.message-selection-delete-overlay'))return route192('selection-delete','modal',root,()=>click192(root,'[data-selection-delete-cancel]'),root.querySelector('.message-delete-dialog')||root);
       if(root.matches('.message-delete-overlay'))return route192('delete','modal',root,()=>click192(root,'[data-delete-cancel]'),root.querySelector('.message-delete-dialog')||root);
       if(root.matches('.message-pin-overlay'))return route192('pin-choice','modal',root,()=>click192(root,'[data-pin-cancel]'),root.querySelector('.message-pin-dialog')||root);

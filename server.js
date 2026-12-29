@@ -1279,9 +1279,42 @@ function markMessageReceived(room, recipientParticipantId, messageId) {
 }
 function broadcastTextMessage(room, message, sourceDeviceId) { return broadcastRoomMessage(room, message, sourceDeviceId); }
 
+// Build 212: already uploaded media enters the same acknowledged message
+// transport as text. Legacy message:new remains compatible with older clients.
+function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,iv,replyToMessageId){
+  const reject=(error,code)=>sendMessageRejected(ws,room,clientMessageId,error,code);
+  const ids=Array.isArray(payload.mediaIds)?payload.mediaIds:[];
+  if(!ids.length||ids.length>10||new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<=0))
+    return reject('invalid media ids','MEDIA_UNAVAILABLE');
+  let row=q.findMessageByClientId.get(room.id,sender.id,clientMessageId),created=false;
+  if(!row){
+    try{
+      const commit=db.transaction(()=>{
+        if(!isRoomOpen(q.findRoomById.get(room.id))||!q.findParticipant.get(room.id,ws.deviceId))return null;
+        const items=q.listPendingMediaByIds.all(room.id,JSON.stringify(ids));
+        if(items.length!==ids.length||items.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==ws.deviceId))return null;
+        const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'media',clientMessageId,replyToMessageId);
+        for(const item of items)if(q.attachMediaToMessage.run(result.lastInsertRowid,item.id,room.id).changes!==1)throw Error('media attach failed');
+        return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
+      });
+      row=commit();created=!!row;
+    }catch{row=q.findMessageByClientId.get(room.id,sender.id,clientMessageId);}
+  }
+  if(!row)return reject('media unavailable','MEDIA_UNAVAILABLE');
+  const items=q.listMediaByMessageId.all(row.id);
+  if(row.type!=='media'||row.ciphertext!==ciphertext||row.iv!==iv||items.length!==ids.length||items.some(m=>!ids.includes(m.id)))
+    return reject('client message id already used','MESSAGE_ID_CONFLICT');
+  const message={...messageToDto(row),media:items.map(m=>({...m,thumbnail_url:m.media_kind==='file'?null:`${domainMigration195?'':PUBLIC_BASE_URL||''}/api/media/${m.public_id}/thumb`}))};
+  sendTextMessageAck(ws,room,message);
+  if(!created)return;
+  broadcastRoomMessage(room,message,ws.deviceId);broadcastUnreadState(room);
+  const preview=typeof payload.notificationPreview==='string'?payload.notificationPreview.slice(0,80):'';
+  void sendPushForMessage({roomId:room.id,messageId:message.id,roomPublicId:room.public_id,senderDeviceId:ws.deviceId,senderName:sender.display_name,preview}).catch(()=>{});
+}
+
 async function handleTextMessage(ws, payload) {
   const room = q.findRoomByPublicId.get(String(payload.roomId || ''));
-  if (!room) return;
+  if (!room) {if(payload.messageType==='media')sendMessageRejected(ws,{public_id:String(payload.roomId||'')},String(payload.clientMessageId||''),'room not found','ROOM_NOT_FOUND');return;}
   const clientMessageId = String(payload.clientMessageId || '').trim();
   const sender = q.findParticipant.get(room.id, ws.deviceId);
   if (!sender) return sendMessageRejected(ws, room, clientMessageId, 'forbidden', 'ACCESS_REVOKED');
@@ -1295,6 +1328,8 @@ async function handleTextMessage(ws, payload) {
   const rawReplyId = payload.replyToMessageId ?? payload.reply_to_message_id;
   let replyToMessageId = Number(rawReplyId);
   if (!Number.isInteger(replyToMessageId) || replyToMessageId <= 0 || !q.findMessageInRoom.get(replyToMessageId, room.id)) replyToMessageId = null;
+
+  if(payload.messageType==='media')return handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,iv,replyToMessageId);
 
   let row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId);
   if (!row) {

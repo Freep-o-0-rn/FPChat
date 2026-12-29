@@ -16,12 +16,12 @@ const executeStart=media.indexOf('  function executeMediaFromPreview170(root,due
 const executeEnd=media.indexOf('\n  function dispatchMediaFromPreview170(root)',executeStart);
 assert(executeStart>=0&&executeEnd>executeStart,'existing media entry executor missing');
 const executeBlock=media.slice(executeStart,executeEnd);
-assert(executeBlock.includes('preview.sending || preview.cancelled || preview.committed'),'media duplicate/cancel guard changed');
-assert(executeBlock.includes("contexts.beginOperation(context.roomId, 'media-send')"),'media operation context changed');
-assert(executeBlock.includes('preview.task = send(preview, context, root, preview.operation,dueAt);'),'existing media worker handoff changed');
+assert(executeBlock.includes('preview.cancelled||preview.committed||preview.preparing'),'media duplicate/cancel guard changed');
+assert(media.includes("contexts.beginOperation(p.roomId,'media-send')"),'media operation context changed');
+assert(media.includes('p.task=send(p,p.operation)')&&executeBlock.includes('minimize(preview,context);pump();'),'background handoff missing');
 
 const dispatchStart=media.indexOf('  function dispatchMediaFromPreview170(root) {');
-const dispatchEnd=media.indexOf('\n\n  sendMediaFromPreview = dispatchMediaFromPreview170;',dispatchStart);
+const dispatchEnd=media.indexOf('\n  // Existing navigation signals',dispatchStart);
 assert(dispatchStart>=0&&dispatchEnd>dispatchStart,'media dispatcher wrapper missing');
 const dispatchBlock=media.slice(dispatchStart,dispatchEnd);
 assert(dispatchBlock.includes('const manager = window.FPSendManager177;'),'media wrapper must resolve SendManager');
@@ -36,9 +36,9 @@ assert(media.includes('schedule:(root,dueAt)=>window.FPSendManager177?.dispatch(
   'scheduled and immediate media must share dispatch and the guarded executor');
 assert(manager.includes('return executor();'),'SendManager must remain stateless');
 assert(media.includes('item.uploadId ||= crypto.randomUUID().replaceAll'), 'stable media uploadId changed');
-assert(media.includes("confirm(`Не удалось загрузить файл"),'existing media retry prompt changed');
+assert(media.includes("setStatus(preview,'error')")&&media.includes("retryPreview(p)"),'background retry missing');
 assert(media.includes('{signal:operation.signal}'),'media upload AbortSignal changed');
-assert(media.includes("type:'message:new',roomId,messageType:'media'"),'final media message send changed');
+assert(media.includes("type:'message:send',roomId:preview.roomId,messageType:'media'")&&media.includes('queuePendingTextSend(preview.outbound'),'ready media must enter existing acknowledged queue');
 assert(voice.includes("return manager.dispatch(() => uploadAndSendVoice(data));"),
   '177.20 ready voice command must now use SendManager');
 
@@ -52,7 +52,7 @@ assert((media.match(/FPSendManager177/g)||[]).length>=1,'media must use SendMana
 assert((media.match(/manager\.dispatch/g)||[]).length===1,'photo/album/video must share one dispatcher adapter');
 
 console.log('PASS one media preview entry dispatches exactly one existing media executor');
-console.log('PASS media uploadId/retry/cancel/operation/message worker remains unchanged');
+console.log('PASS media uploadId/retry/cancel/operation owner retained; ready media uses acknowledged queue');
 console.log('PASS photo/album/video share one executor and one dispatcher adapter');
 console.log('PASS photo/video path still filters generic documents; explicit File mode is separate');
 console.log('PASS media contract remains intact after ready-voice transfer');
@@ -101,7 +101,7 @@ run(async({browser,origin,errors})=>{
     WebSocket.prototype.send=function(payload){
       try{
         const parsed=JSON.parse(String(payload));
-        if(parsed?.type==='message:new'&&parsed?.messageType==='media'){
+        if(parsed?.type==='message:send'&&parsed?.messageType==='media'){
           window.__fp17719.messages.push({
             roomId:String(parsed.roomId||''),
             mediaIds:[...(parsed.mediaIds||[])],
@@ -156,7 +156,7 @@ run(async({browser,origin,errors})=>{
     const count=await createPreview(kinds);
     assert.equal(count,kinds.length,label+' preview item count');
     await page.locator('#mediaPreviewRoot .media-send-btn').click();
-    await page.waitForFunction(()=>mediaPreviewState===null,null,{timeout:10000});
+    await page.waitForFunction(()=>mediaPreviewState===null&&!FPMediaSend170.hasPending(),null,{timeout:10000});
 
     let created=null;
     for(let i=0;i<40;i++){

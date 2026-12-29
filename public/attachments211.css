@@ -39,3 +39,35 @@ dialog.fp-attachments211 button.fp-attachment211-row:is(:hover,:active,:focus-vi
  padding:10px 45px 10px 10px;position:relative;box-sizing:border-box;background:var(--g202-field,var(--panel));border-radius:12px;overflow:hidden
 }
 .fp-file211-preview-list .media-item-remove{top:50%;transform:translateY(-50%);right:8px;min-width:34px;min-height:34px;color:var(--text);background:var(--g202-surface,var(--panel))}
+
+/* 212 media controls: compact glass actions, not a tile taking an album slot. */
+body:has(#appRoot) .media-preview-sheet{box-sizing:border-box;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));padding-top:12px}
+body:has(#appRoot) .media-preview-header{min-height:52px;gap:10px;padding:0 2px 5px;box-sizing:border-box}
+body:has(#appRoot) .media-preview-header strong{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px}
+body:has(#appRoot) .fp-media212-control{
+ display:grid;place-items:center;flex:none;width:40px;height:40px;padding:0;box-sizing:border-box;
+ color:var(--g202-link,var(--accent));background:var(--g202-field,var(--panel));border:1px solid var(--g202-edge);
+ border-radius:12px;cursor:pointer;box-shadow:none;touch-action:manipulation
+}
+body:has(#appRoot) .fp-media212-control svg{width:23px;height:23px}
+body:has(#appRoot) .fp-media212-control:active{background:var(--g202-active);transform:scale(.96)}
+body:has(#appRoot) .fp-media212-control:disabled{opacity:.45;cursor:default}
+body:has(#appRoot) .fp-media212-discard{background:color-mix(in srgb,#d75060 14%,var(--g202-field,var(--panel)));color:#d44855;border-color:color-mix(in srgb,#d75060 24%,transparent)}
+:root:is([data-theme=dark],.dark) body .fp-media212-discard{color:#ff8993}
+body:has(#appRoot) .fp-media212-control[hidden],#fp-media212-dock [hidden]{display:none!important}
+body #fp-media212-dock{display:flex;flex-direction:column;gap:4px;flex:none;max-height:144px;overflow:auto;overscroll-behavior:contain;margin:0 16px 3px;min-width:0;z-index:28}
+body #fp-media212-dock.fp-media212-global{position:fixed;right:12px;bottom:calc(80px + env(safe-area-inset-bottom,0px));width:min(370px,calc(100vw - 24px));margin:0;max-height:144px}
+#appRoot[data-main-tab201]:not([data-main-tab201=list]) > #fp-media212-dock.fp-media212-global{display:none}
+body #fp-media212-dock .fp-media212-row{display:flex;align-items:center;gap:4px;flex:none;min-width:0;padding:4px 6px;border-radius:14px;background:var(--g202-surface,var(--panel));border:1px solid var(--g202-edge);color:var(--g202-text,var(--text))}
+.fp-media212-info{display:flex;align-items:center;text-align:left;min-width:0;flex:1;gap:8px;border:0;background:transparent;color:inherit;font:inherit;padding:3px;cursor:pointer}
+.fp-media212-icon{display:grid;place-items:center;flex:none;color:var(--g202-link,var(--accent))}
+.fp-media212-icon svg{width:22px;height:22px}
+.fp-media212-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.fp-media212-copy strong,.fp-media212-copy small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-media212-copy strong{font-size:13px;font-weight:650}
+.fp-media212-copy small{font-size:12px;color:var(--g202-muted,var(--muted))}
+.fp-media212-track{height:3px;border-radius:3px;background:var(--g202-field,var(--panel));overflow:hidden}
+.fp-media212-track i{display:block;background:var(--g202-link,var(--accent));height:100%;border-radius:3px}
+body #fp-media212-dock .fp-media212-control{width:34px;height:34px;border-radius:10px}
+body #fp-media212-dock .fp-media212-control svg{width:19px;height:19px}
+@media(max-width:360px){body #fp-media212-dock{margin-inline:10px}body:has(#appRoot) .media-preview-header{gap:8px}}

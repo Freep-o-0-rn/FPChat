@@ -51,7 +51,7 @@ assert(!keyboard.includes('box.scrollTop ='),'keyboard-state owner started writi
 assert(keyboard.includes('html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .composer'),'keyboard composer CSS selector missing');
 assert(keyboard.includes('padding-bottom: 8px !important;'),'keyboard composer padding rule changed');
 assert(keyboard.includes('html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .new-messages-pill'),'keyboard pill CSS selector missing');
-assert(keyboard.includes('bottom: 72px !important;'),'keyboard pill bottom rule changed');
+assert(keyboard.includes('bottom: calc(72px + var(--fp-media212-dock-space, 0px)) !important;'),'keyboard pill bottom rule changed');
 
 // Safe-area geometry is static CSS/browser env input, not a JS viewport writer.
 assert(styles.includes('env(safe-area-inset-bottom)'),'safe-area CSS input missing');

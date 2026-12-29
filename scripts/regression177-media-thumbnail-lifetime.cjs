@@ -31,7 +31,7 @@ assert(app.includes('else FPMediaManager177.releasePreviewThumbnailObjectUrl(ite
   'stale preview preparation must release generated thumbnail through MediaManager');
 assert(app.includes('if(item){FPMediaManager177.releasePreviewThumbnailObjectUrl(item);void deleteUploadedPendingMedia'),
   'item removal must release generated thumbnail through MediaManager after rerender');
-assert(media.includes('window.FPMediaManager177?.releasePreviewThumbnailObjectUrl?.(item);'),
+assert(media.includes('FPMediaManager177.releasePreviewThumbnailObjectUrl(item);'),
   'stale media-send preview release must delegate generated thumbnail cleanup');
 assert(voice.includes('URL.revokeObjectURL(preview.url)'),
   'voice ObjectURL owner must remain unchanged');

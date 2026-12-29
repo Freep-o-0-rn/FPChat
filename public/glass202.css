@@ -269,7 +269,7 @@ body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-t
   #appRoot .chat-view .composer {
     padding: 10px max(16px, calc(6px + env(safe-area-inset-right, 0px))) var(--g202-composer-bottom) max(16px, calc(6px + env(safe-area-inset-left, 0px)));
   }
-  #appRoot .chat-view .new-messages-pill { bottom: calc(64px + var(--g202-composer-bottom)); }
+  #appRoot .chat-view .new-messages-pill { bottom: calc(64px + var(--g202-composer-bottom) + var(--fp-media212-dock-space, 0px)); }
   #appRoot .content.chat-content { border-left: 0; }
   body #appRoot[data-pane] .chat-view .chat-header {
     min-height: 58px;

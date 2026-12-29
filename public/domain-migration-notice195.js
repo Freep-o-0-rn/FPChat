@@ -24,7 +24,7 @@
     try{
       if(typeof state==='undefined'||!window.FPRoomContext170||!window.FPVoice)return true;
       const context=window.FPRoomContext170.snapshot();
-      if(context.pending||context.operations.length||pendingTextSends.size||mediaPreviewState||
+      if(context.pending||context.operations.length||pendingTextSends.size||mediaPreviewState||window.FPMediaSend170?.hasPending?.()||
         window.FPVoice.isMigrationBusy?.()||window.FPLocation194?.hasActiveTransfer?.())return true;
       if(document.getElementById('msgInput')?.value?.trim()||Object.values(state.drafts||{}).some(draft=>draft?.saveTimer))return true;
       const layer=window.FPLayer173?.topLayer?.();

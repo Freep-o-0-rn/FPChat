@@ -232,10 +232,11 @@ run(async({browser,origin,errors})=>{
       await new Promise(resolve=>setTimeout(resolve,5000));
       try{await route.continue();}catch{}
     });
+    await a.evaluate(()=>{window.testCancel212=mediaPreviewState;});
     await a.locator('#mediaPreviewRoot .media-send-btn').click();
     await Promise.race([mediaCancelReady,new Promise((_,reject)=>setTimeout(()=>reject(new Error('media cancel upload not reached')),5000))]);
     await waitRemote('photo');
-    await a.evaluate(async()=>{if(mediaPreviewState)await window.FPMediaSend170.cancelPreview(mediaPreviewState);});
+    await a.evaluate(async()=>{if(window.testCancel212)await window.FPMediaSend170.cancelPreview(window.testCancel212);});
     const mediaCancelStop=await waitClear();
     assert(mediaCancelStop<2500,'media cancel activity waited for safety timeout');
     await a.unroute('**/media/upload');
@@ -251,13 +252,14 @@ run(async({browser,origin,errors})=>{
       await new Promise(resolve=>setTimeout(resolve,150));
       await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({ok:false,error:'17721 media error'})});
     });
+    await a.evaluate(()=>{window.testError212=mediaPreviewState;});
     await a.locator('#mediaPreviewRoot .media-send-btn').click();
     await Promise.race([mediaErrorReady,new Promise((_,reject)=>setTimeout(()=>reject(new Error('media error upload not reached')),5000))]);
     await waitRemote('photo');
     const mediaErrorStop=await waitClear();
     assert(mediaErrorStop<2500,'media error activity waited for safety timeout');
     await a.unroute('**/media/upload');
-    if(await a.evaluate(()=>Boolean(mediaPreviewState))) await a.evaluate(()=>window.FPMediaSend170.cancelPreview(mediaPreviewState));
+    await a.evaluate(()=>window.FPMediaSend170.cancelPreview(window.testError212));
     console.log('PASS second client: media upload error clears prior photo activity');
 
     // VOICE cancel

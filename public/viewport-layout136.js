@@ -51,7 +51,7 @@
       }
 
       html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .new-messages-pill {
-        bottom: 72px !important;
+        bottom: calc(72px + var(--fp-media212-dock-space, 0px)) !important;
       }
 
       /* Avoid a transition from visually stretching the composer while the
