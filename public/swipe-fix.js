@@ -266,6 +266,7 @@
     const ranked=roots.map((root,index)=>({root,index,z:Number(getComputedStyle(root).zIndex)||0})).sort((x,y)=>x.z-y.z||x.index-y.index);
     const root=ranked.at(-1)?.root;
     if(root){
+      if(root.matches('.fp-forward214-overlay'))return route192('forward214','modal',root,()=>window.FPForward214?.back(),root.querySelector('.fp-fwd214-panel')||root);
       if(root.matches('.fp-profile144-overlay'))return route192('profile','modal',root,()=>window.FPUsernameSearch143?.closeProfile(),root.querySelector('.fp-profile144-sheet')||root);
       if(root.matches('.fp-reaction-details188-overlay'))return route192('reaction-details','modal',root,()=>window.FPReactionDetails188?.close('back'),root.querySelector('.fp-reaction-details188-sheet')||root);
       if(root.matches('.media-preview-overlay'))return route192('media-preview','modal',root,()=>click192(root,'.fp-media212-minimize'),root.querySelector('.media-preview-sheet')||root);

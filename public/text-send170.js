@@ -217,7 +217,7 @@
     function cancel(){if(!press)return;clearTimeout(press.timer);const lease=press.lease;press=null;lease?.release();}
     send.addEventListener('pointerdown',e=>{
       cancel();suppressUntil=0;
-      if(e.button!==0||!e.isPrimary||send.disabled||!eligible())return;
+      if(e.button!==0||!e.isPrimary||send.disabled||send.closest('[data-forward214]')||!eligible())return;
       if(e.pointerType!=='mouse'&&window.FPGesture135?.currentLayer(e,send)!==layer)return;
       const p={id:e.pointerId,x:e.clientX,y:e.clientY,lease:null,timer:0};press=p;
       if(e.pointerType!=='mouse'){
@@ -225,7 +225,7 @@
         if(!p.lease){cancel();return;}
       }
       p.timer=setTimeout(()=>{
-        if(press!==p||!contexts.isCurrent(context)||!eligible()||send.disabled){cancel();return;}
+        if(press!==p||!contexts.isCurrent(context)||!eligible()||send.disabled||send.closest('[data-forward214]')){cancel();return;}
         if(p.lease&&!p.lease.claim()){cancel();return;}
         suppressUntil=Date.now()+1200;
         cancel();open();
@@ -234,7 +234,7 @@
     send.addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel();});
     send.addEventListener('pointerup',cancel);send.addEventListener('pointercancel',cancel);send.addEventListener('pointerleave',cancel);
     send.addEventListener('click',e=>{if(scheduledOverlay||Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();suppressUntil=0;}},true);
-    send.addEventListener('contextmenu',e=>{if(send.disabled||!eligible())return;e.preventDefault();if(scheduledOverlay)return;cancel();suppressUntil=Date.now()+1200;open();});
+    send.addEventListener('contextmenu',e=>{if(send.disabled||send.closest('[data-forward214]')||!eligible())return;e.preventDefault();if(scheduledOverlay)return;cancel();suppressUntil=Date.now()+1200;open();});
     context.signal?.addEventListener('abort',cancel,{once:true});
   }
   function bindMedia193(root,preview){
@@ -252,6 +252,7 @@
     if (scheduledOverlay) return;
     const context = currentFormContext(form);
     if (!context) return;
+    if(window.FPForward214?.submit(form))return;
 
     const input = form.querySelector('#msgInput') || document.getElementById('msgInput');
     const text = String(input?.value || '').trim();

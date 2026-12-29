@@ -802,7 +802,7 @@
     const input = form.querySelector('#msgInput');
     const send = form.querySelector('#sendBtn');
     if (!input || !send) return;
-    const empty = !String(input.value || '').trim();
+    const empty = !String(input.value || '').trim()&&form.dataset.forward214!=='1';
     send.disabled = empty;
     const mic = form.querySelector('.fp-voice-record-btn');
     if (!mic) return;

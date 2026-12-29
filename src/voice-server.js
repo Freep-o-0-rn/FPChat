@@ -114,7 +114,16 @@ function installVoiceServer({accountGuard=(req,res,next)=>next(), app, db, q, up
       return res.status(400).json({ ok: false, error: 'invalid voice metadata' });
     }
 
-    const publicId = randomToken(24);
+    const uploadId=String(req.body?.uploadId||'');
+    if(uploadId&&!/^[a-f0-9]{32}$/.test(uploadId))return res.status(400).json({ok:false,error:'invalid uploadId'});
+    const publicId = uploadId||randomToken(24);
+    if(uploadId){
+      const previous=q.findMediaByPublicId.get(publicId);
+      if(previous){
+        if(previous.room_id!==room.id||previous.status!=='pending'||previous.upload_device_id!==deviceId||previous.media_kind!=='audio'||previous.size_bytes!==sizeBytes)return res.status(409).json({ok:false,error:'uploadId already used'});
+        return res.json({ok:true,media:{id:Number(previous.id),public_id:previous.public_id,mime_type:previous.mime_type,media_kind:previous.media_kind,size_bytes:Number(previous.size_bytes||0),encrypted_size_bytes:Number(previous.encrypted_size_bytes||0),duration_seconds:Number(previous.duration_seconds||0),file_order:Number(previous.file_order||0)}});
+      }
+    }
     const serverFilename = `voice_${publicId}.bin`;
     const filePath = path.join(UPLOAD_DIR, serverFilename);
     let media = null;
@@ -141,6 +150,7 @@ function installVoiceServer({accountGuard=(req,res,next)=>next(), app, db, q, up
       );
       media = q.findMediaByPublicId.get(publicId);
       if (!media) throw new Error('voice media was not saved');
+      db.prepare('UPDATE media SET upload_device_id=? WHERE id=?').run(deviceId,media.id);
       if (metaCiphertext && metaIv) upsertVoiceMeta.run(media.id, metaCiphertext, metaIv);
       return res.json({
         ok: true,

@@ -385,6 +385,7 @@
     const id = numericId(messageId);
     const roomId = String(state?.roomId || '');
     if (!id || !roomId) return;
+    window.FPForward214?.suspend(roomId);
     const el = typeof findMessageElement === 'function' ? findMessageElement(id) : null;
     if (!el?.classList.contains('mine') || el.querySelector('.media-grid') || (el.dataset.messageType||'text')!=='text') return;
     const cached = messageCache?.get?.(id);

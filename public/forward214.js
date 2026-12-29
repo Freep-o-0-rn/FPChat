@@ -1,0 +1,417 @@
+/* Build 214: encrypted forwarding drafts and a background batch of ordinary
+ * ready sends. No room switch, new socket, or plaintext shared media reference. */
+(()=>{
+  'use strict';
+  if(window.FPForward214)return;
+  const TYPES=new Set(['text','media','checklist','location','live_location']);
+  const KEY='fpchat:forward214';
+  const paths={
+    forward:'M4 17c1-6 5-9 11-9V4l7 7-7 7v-4c-5 0-8 1-11 3Z',
+    reply:'M20 17c-1-6-5-9-11-9V4l-7 7 7 7v-4c5 0 8 1 11 3Z',
+    copy:'M8 8h12v12H8zM16 8V4H4v12h4',
+    edit:'m13 5 6 6M4 20l1-5L16 4a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L9 19z',
+    pin:'M9 3h6l-1 6 4 4v2H6v-2l4-4zM12 15v6',
+    trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
+    select:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7 12l3 3 7-7',
+    download:'M12 3v12m-6-6 6 6 6-6M4 16v5h16v-5',
+    close:'M6 6l12 12M18 6 6 18',
+    back:'m15 5-7 7 7 7',
+    link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2',
+    users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2c0-2-1-3-3-4M17 3a4 4 0 0 1 0 8',
+    eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+    eyeOff:'M3 3l18 18M10 5c7-1 12 7 12 7a19 19 0 0 1-4 4M6 6c-3 2-4 6-4 6s4 7 10 7c2 0 3 0 5-1',
+    send:'M22 2 9 15M22 2l-7 20-6-7-7-6z'
+  };
+  const svg=name=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+  const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!=null)n.textContent=value;return n;};
+  const button=(label,icon,fn,cls='')=>{const b=el('button','fp-fwd214-btn '+cls);b.type='button';if(icon)b.innerHTML=svg(icon);b.append(el('span','',label));b.onclick=fn;return b;};
+  const compact=(label,icon,fn,cls='')=>{const b=button(label,icon,fn,'fp-fwd214-icon '+cls);b.setAttribute('aria-label',label);return b;};
+  const uuid=()=>crypto.randomUUID();
+  let draft=null,scope='',overlay=null,release=null,seq=0,loading=null,pendingWrite=Promise.resolve(),running=false,controller=null;
+  const identity=()=>String(localStorage.getItem('fpchat:device-id')||'')+'|'+String(localStorage.getItem('fpchat:account200')||'');
+  const room=id=>STORAGE.get(STORAGE.roomState(id));
+  const name=id=>state.roomNames[id]||'Комната '+String(id).slice(0,8);
+  const device=id=>{const d=room(id)?.deviceId;if(!d)throw Error('Нет доступа к чату');return d;};
+  const key=async id=>{const k=await getRoomKey(id);if(!k)throw Error('Ключ чата недоступен');return k;};
+  const locked=()=>window.FPAccount200?.shouldLock204?.()===true;
+  function active(d){return draft===d&&scope===identity()&&!locked();}
+  function assertActive(d){if(!active(d)||controller?.signal.aborted)throw new DOMException('Forward cancelled','AbortError');}
+  function notify(message){const n=el('div','fp-fwd214-toast',message);n.setAttribute('role','status');document.body.append(n);setTimeout(()=>n.remove(),3500);}
+  function persist(){
+    const d=draft,v=++seq,owner=scope;
+    if(!d){localStorage.removeItem(KEY);return Promise.resolve();}
+    const snapshot=JSON.stringify(d);
+    pendingWrite=pendingWrite.catch(()=>{}).then(async()=>{
+      if(v!==seq||owner!==identity())return;
+      const k=await key(d.source),enc=await encryptText(snapshot,k);
+      if(v===seq&&owner===identity())localStorage.setItem(KEY,JSON.stringify({owner,room:d.source,...enc}));
+    });
+    return pendingWrite;
+  }
+  async function restore(){
+    const owner=identity();
+    if(scope===owner&&draft)return draft;
+    if(loading)return loading;
+    scope=owner;
+    loading=Promise.resolve().then(async()=>{
+      try{
+        const raw=JSON.parse(localStorage.getItem(KEY)||'null');
+        if(raw?.owner!==owner||locked())return null;
+        const data=JSON.parse(await decryptText(raw.iv,raw.ciphertext,await key(raw.room)));
+        if(owner!==identity()||scope!==owner||draft||!Array.isArray(data.ids)||!Array.isArray(data.targets))return null;
+        draft=data;if(draft.status==='sending')draft.status='paused';
+        updateDock();mount();return draft;
+      }catch{return null;}
+      finally{loading=null;}
+    });return loading;
+  }
+  async function request(url,body,signal){
+    const r=await fetch(url,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),signal});
+    const data=await r.json().catch(()=>null);
+    if(!r.ok||!data?.ok)throw Object.assign(Error(data?.code||data?.error||'Ошибка сети'),{status:r.status});
+    return data;
+  }
+  const url=(id,suffix)=>'/api/rooms/'+encodeURIComponent(id)+suffix;
+  async function source(id,messageId,signal){return request(url(id,'/forward214/'+messageId+'?deviceId='+encodeURIComponent(device(id))),null,signal);}
+  function close(){
+    if(!overlay)return false;
+    overlay.remove();overlay=null;release?.();release=null;return true;
+  }
+  function panel(title){
+    close();overlay=el('div','fp-forward214-overlay');overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label',title);
+    const p=el('section','fp-fwd214-panel');const h=el('header','fp-fwd214-head');h.append(el('h2','',title),compact('Закрыть','close',close));p.append(h);overlay.append(p);overlay.onclick=e=>{if(e.target===overlay)close();};
+    document.body.append(overlay);release=window.FPLayer173?.claim('modal','forward214');return p;
+  }
+  function canForward(roomId,id,node){
+    if(!roomId||!Number.isSafeInteger(Number(id))||Number(id)<=0)return false;
+    return TYPES.has(node?.dataset?.messageType||window.FPMessageStore172?.get?.(roomId,id)?.raw?.type||'text');
+  }
+  async function pick(sourceRoom,ids){
+    if(locked())return;
+    await restore();
+    if(draft){if(draft.status!=='draft'){updateDock();notify('Сначала завершите текущую пересылку.');return;}const p=panel('Новая пересылка');p.append(el('p','','Заменить текущий черновик пересылки?'),button('Заменить','forward',async()=>{await cancel(false);void pick(sourceRoom,ids);},'primary'),button('Оставить черновик','back',close));return;}
+    const unique=[...new Set(ids.map(Number))].filter(id=>Number.isSafeInteger(id)&&id>0).sort((a,b)=>a-b);
+    if(!unique.length)return;
+    if(unique.length>100){notify('Можно переслать до 100 сообщений за раз.');return;}
+    scope=identity();draft={source:String(sourceRoom),ids:unique,targets:[],hidden:false,comment:'',status:'draft',jobs:[],preview:[]};
+    const d=draft;
+    picker();void persist();updateDock();
+    // Preview data is optional; actual access and contents are checked again at send.
+    try{
+      const k=await key(d.source);
+      for(const id of unique.slice(0,3)){
+        const row=await source(d.source,id);
+        if(!active(d))return;
+        const m=row.message;
+        const t=await decryptText(m.iv,m.ciphertext,k);
+        let meta=null;if(m.forward_iv214)meta=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,k));
+        if(!active(d))return;
+        d.preview.push({id,author:meta?.hidden?'':meta?.author||m.sender_name||'',text:t.slice(0,240)||({media:'Медиа',checklist:'Список',location:'Геопозиция',live_location:'Геопозиция'}[m.type]||'Сообщение')});
+      }
+      await persist();mount();
+    }catch{if(active(d))notify('Некоторые сообщения недоступны.');}
+  }
+  function picker(){
+    if(draft?.status!=='draft')return;
+    const d=draft,chosen=new Set(d.targets),p=panel('Переслать в…'),search=el('input','fp-fwd214-search');search.type='search';search.placeholder='Поиск чатов';search.setAttribute('aria-label','Поиск чатов');
+    const list=el('div','fp-fwd214-list'),go=button('Продолжить','forward',async()=>{
+      if(!active(d)||!chosen.size)return;
+      const previous=d.targets[0];d.targets=[...chosen];d.suspended=false;await persist();if(!active(d))return;close();
+      if(previous&&previous!==d.targets[0])unmount();
+      if(d.targets.length===1){if(state.roomId!==d.targets[0])await openChat(d.targets[0]);if(active(d))mount();}
+      else settings();
+      updateDock();
+    },'primary');
+    const draw=()=>{
+      list.replaceChildren();
+      const q=search.value.trim().toLowerCase();
+      for(const c of state.chats){
+        if(!room(c.roomId)?.deviceId||c.roomStatus==='closed'||c.status==='closed'||(c.expires206&&c.expires206<=Date.now()))continue;
+        const title=name(c.roomId);if(q&&!title.toLowerCase().includes(q))continue;
+        const b=el('button','fp-fwd214-row');b.type='button';b.setAttribute('aria-label',title);b.setAttribute('aria-pressed',String(chosen.has(c.roomId)));
+        const avatar=el('span','fp-fwd214-avatar',title.slice(0,2).toUpperCase());
+        try{window.FPChatAvatars206?.mountRoom(avatar,c.roomId,title,c.mode206?.startsWith('private'));}catch{}
+        const check=el('span','fp-fwd214-check');check.innerHTML=svg('select');
+        b.append(avatar,el('span','fp-fwd214-name',title),check);
+        b.onclick=()=>{chosen.has(c.roomId)?chosen.delete(c.roomId):chosen.add(c.roomId);draw();};list.append(b);
+      }
+      if(!list.children.length)list.append(el('p','fp-fwd214-empty','Нет подходящих чатов'));
+      go.disabled=!chosen.size;go.querySelector('span').textContent=chosen.size?'Продолжить · '+chosen.size:'Продолжить';
+    };
+    search.oninput=draw;p.append(search,list,go,button('Отменить пересылку','trash',()=>void cancel(true),'danger'));draw();
+  }
+  function settings(){
+    const d=draft;if(d?.status!=='draft')return;
+    const p=panel('Настройки пересылки');
+    const preview=el('div','fp-fwd214-preview');
+    function draw(){
+      preview.replaceChildren();
+      for(const item of d.preview){
+        const bubble=el('div','fp-fwd214-sample');bubble.append(el('small','',d.hidden||!item.author?'Пересланное сообщение':'Переслано от '+item.author),el('div','',item.text));preview.append(bubble);
+      }
+      if(d.ids.length>d.preview.length)preview.append(el('small','','Сообщений: '+d.ids.length));
+    }
+    draw();
+    const hide=button(d.hidden?'Показать имя отправителя':'Скрыть имя отправителя',d.hidden?'eye':'eyeOff',()=>{
+      d.hidden=!d.hidden;void persist();hide.innerHTML=svg(d.hidden?'eye':'eyeOff');hide.append(el('span','',d.hidden?'Показать имя отправителя':'Скрыть имя отправителя'));draw();mount();
+    });
+    p.append(preview,hide,button('Изменить получателя','users',picker));
+    if(d.targets.length!==1||state.roomId!==d.targets[0]){
+      const input=el('textarea','fp-fwd214-search');input.placeholder='Добавить комментарий…';input.value=d.comment;input.oninput=()=>{d.comment=input.value;void persist();};p.append(input);
+      p.append(button('Переслать · '+d.targets.length,'send',()=>void start(),'primary'));
+    }else p.append(button('Применить изменения','select',()=>{d.suspended=false;void persist();close();mount();},'primary'));
+    p.append(button('Отменить пересылку','trash',()=>void cancel(true),'danger'));
+  }
+  let bound=null;
+  function hasDraft(roomId){return Boolean(draft?.status==='draft'&&draft.targets.length===1&&draft.targets[0]===roomId&&scope===identity());}
+  function unmount(){
+    if(!bound)return;const {form,input,id,bar,attach,attachWasDisabled}=bound;bound=null;bar.remove();form.removeAttribute('data-forward214');if(attach)attach.disabled=attachWasDisabled;
+    if(input.isConnected){input.value=ensureDraftState(id).text||'';autoResizeMessageInput(input);updateReplyComposerBar();window.FPComposer177?.syncUI(form);}
+  }
+  function mount(){
+    if(typeof state==='undefined'||locked())return;
+    const form=document.getElementById('sendForm'),input=form?.querySelector('#msgInput');
+    if(!form||!hasDraft(state.roomId)||form.closest('.fp-editing-message')){unmount();updateDock();return;}
+    if(bound?.form!==form){
+      unmount();const bar=el('div','fp-fwd214-bar');form.parentNode.insertBefore(bar,form);const attach=form.querySelector('.composer-attach');bound={form,input,id:state.roomId,bar,attach,attachWasDisabled:attach?.disabled||false};if(attach)attach.disabled=true;
+      form.dataset.forward214='1';input.value=draft.comment;autoResizeMessageInput(input);
+    }
+    const bar=bound.bar;bar.replaceChildren();
+    const details=button('Переслать '+draft.ids.length+' сообщ.','forward',settings,'fp-fwd214-details');
+    details.append(el('small','',draft.hidden?'Имя отправителя скрыто':(draft.preview[0]?.author||'Пересланные сообщения')+(draft.preview[0]?.text?' · '+draft.preview[0].text:'')));
+    bar.append(details,compact('Настройки или отмена','close',()=>{
+      const p=panel('Пересылка');p.append(button('Настройки пересылки','forward',settings),button('Отменить пересылку','trash',()=>void cancel(true),'danger'));
+    }));
+    document.getElementById('replyComposerBar')?.classList.add('hidden');
+    window.FPComposer177?.syncUI(form);updateDock();
+  }
+  function suspend(roomId){if(!hasDraft(roomId))return false;draft.suspended=true;unmount();void persist();updateDock();return true;}
+  function captureInput(id,input){if(!hasDraft(id)||bound?.input!==input)return false;draft.comment=input.value;void persist();return true;}
+  function restoreInput(input){if(bound?.input!==input||!hasDraft(bound.id))return false;input.value=draft.comment;return true;}
+  async function cancel(keep){
+    const d=draft;if(!d||d.status!=='draft')return;
+    if(keep&&d.comment.trim()&&d.targets.length===1){
+      const id=d.targets[0],normal=ensureDraftState(id);
+      if(!normal.loaded){
+        try{
+          const response=await request(url(id,'/draft?deviceId='+encodeURIComponent(device(id))));
+          if(!active(d))return;
+          if(!normal.text&&response.draft?.iv)normal.text=await decryptText(response.draft.iv,response.draft.ciphertext,await key(id));
+          // A remote reply must not be silently discarded. Load the actual chat
+          // before merging rather than replacing a draft whose reply isn't cached.
+          if(response.draft?.reply_to_message_id&&!normal.replyTo){notify('Откройте чат получателя, чтобы сохранить комментарий в черновик.');return;}
+        }catch{notify('Не удалось загрузить обычный черновик. Повторите позже.');return;}
+      }
+      normal.text=[normal.text,d.comment].filter(Boolean).join('\n');void saveDraftNow(id);
+    }
+    draft=null;close();unmount();await persist();updateDock();
+  }
+  function updateDock(){
+    let dock=document.getElementById('fp-fwd214-dock');
+    if(!draft||locked()||scope!==identity()||(draft.status==='draft'&&bound?.form?.isConnected)){
+      dock?.remove();return;
+    }
+    if(!dock){dock=el('div','fp-fwd214-dock');dock.id='fp-fwd214-dock';document.body.append(dock);}
+    dock.replaceChildren();
+    const d=draft,done=d.jobs.filter(j=>j.done).length;
+    const label=d.status==='draft'?'Черновик пересылки':d.status==='sending'?'Пересылка '+done+' / '+d.jobs.length:'Пересылка приостановлена · '+done+' / '+d.jobs.length;
+    const b=button(label,'forward',()=>{if(d.status==='draft'){d.targets.length?settings():picker();}else if(d.status!=='sending')batchStatus();});
+    if(d.status==='sending')b.disabled=true;dock.append(b);
+  }
+  function batchStatus(){
+    const d=draft;if(!d||d.status==='draft')return;
+    const p=panel('Пересылка');
+    for(const id of d.targets){
+      const jobs=d.jobs.filter(j=>j.target===id),done=jobs.filter(j=>j.done).length;
+      p.append(el('div','fp-fwd214-job',name(id)+' · '+done+'/'+jobs.length+(jobs.find(j=>j.error)?' · '+humanError(jobs.find(j=>j.error).error):'')));
+    }
+    p.append(button('Повторить оставшиеся','forward',()=>{close();void run(d);},'primary'),button('Удалить незавершённую пересылку','trash',async()=>{
+      const confirmPanel=panel('Отменить незавершённую пересылку?');
+      confirmPanel.append(el('p','','Уже отправленные сообщения останутся в чатах.'),button('Вернуться','back',batchStatus),button('Удалить оставшиеся','trash',async()=>{
+      for(const j of d.jobs.filter(j=>!j.done&&j.uploadIds?.length)){
+        try{await fetch(url(j.target,'/media/pending'),{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:device(j.target),uploadIds:j.uploadIds})});}catch{}
+      }
+      if(draft===d){draft=null;close();await persist();updateDock();}
+      },'danger'));
+    },'danger'));
+  }
+  function humanError(s){return /ACCESS|ROOM|BLOCK|403/.test(s)?'Нет доступа':/MESSAGE_UNAVAILABLE|404/.test(s)?'Сообщение недоступно':'Не удалось отправить';}
+  async function start(){
+    const d=draft;if(d?.status!=='draft'||!d.targets.length||!active(d))return;
+    d.status='sending';
+    for(const target of d.targets){
+      if(d.comment.trim())d.jobs.push({target,sourceId:null,id:uuid(),done:false});
+      for(const sourceId of d.ids)d.jobs.push({target,sourceId,id:uuid(),done:false});
+    }
+    try{await persist();}catch{d.status='draft';d.jobs=[];notify('Не удалось сохранить черновик.');return;}
+    close();unmount();void run(d);
+  }
+  function submit(form){if(form.dataset.forward214!=='1')return false;if(hasDraft(state.roomId))void start();return true;}
+  async function wrapBlob(blob,k){
+    const iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,await blob.arrayBuffer());
+    return new Blob([iv,encrypted],{type:'application/octet-stream'});
+  }
+  async function uploadMedia(d,j,m,sourceKey,targetKey,signal){
+    const items=m.media||[];if(!items.length||items.length>10)throw Error('MEDIA_UNAVAILABLE');
+    j.uploadIds ||= items.map(()=>uuid().replaceAll('-',''));j.mediaIds ||= [];
+    await persist();
+    for(let i=0;i<items.length;i++){
+      if(j.mediaIds[i])continue;
+      assertActive(d);
+      const item=items[i],kind=item.media_kind;
+      if(!['image','video','file','audio'].includes(kind))throw Error('MEDIA_UNAVAILABLE');
+      const base='/api/media/'+encodeURIComponent(item.public_id),query='?deviceId='+encodeURIComponent(device(d.source));
+      const plain=await readEncryptedMedia174(base+'/blob'+query,item.mime_type,sourceKey,{signal});
+      const encrypted=await wrapBlob(plain,targetKey);
+      const fd=new FormData(),fields={deviceId:device(j.target),uploadId:j.uploadIds[i],mimeType:item.mime_type,mediaKind:kind,sizeBytes:plain.size,encryptedSizeBytes:encrypted.size,durationSeconds:item.duration_seconds||0,fileOrder:i};
+      fd.append('encryptedFile',encrypted,'file.bin');
+      if(kind==='audio'){
+        const data=await request(base+'/voice-meta'+query,null,signal);
+        if(data.meta){const meta=await encryptText(await decryptText(data.meta.iv,data.meta.ciphertext,sourceKey),targetKey);fields.metaCiphertext=meta.ciphertext;fields.metaIv=meta.iv;}
+      }else{
+        const original=item.original_name_iv&&item.original_name_ciphertext?await decryptText(item.original_name_iv,item.original_name_ciphertext,sourceKey):'media';
+        const encName=await encryptText(original,targetKey);
+        Object.assign(fields,{originalNameCiphertext:encName.ciphertext,originalNameIv:encName.iv,width:item.width||0,height:item.height||0});
+        if(kind!=='file'&&item.has_thumbnail214){
+          const thumb=await readEncryptedMedia174(base+'/thumb'+query,'image/jpeg',sourceKey,{signal});
+          const encThumb=await wrapBlob(thumb,targetKey);fields.thumbSizeBytes=thumb.size;fields.thumbEncryptedSizeBytes=encThumb.size;fd.append('encryptedThumbnail',encThumb,'thumb.bin');
+        }
+      }
+      for(const [k,v] of Object.entries(fields))fd.append(k,String(v));
+      assertActive(d);
+      let uploaded;
+      if(kind==='audio'){
+        const xhr=await FPNetwork171.upload({url:url(j.target,'/voice/upload'),body:fd,signal});const data=JSON.parse(xhr.responseText);
+        if(xhr.status<200||xhr.status>=300||!data.ok)throw Error(data.error||'VOICE_UPLOAD_FAILED');uploaded=data.media;
+      }else uploaded=await uploadEncryptedMediaXhr(j.target,device(j.target),fd,()=>{},{signal});
+      assertActive(d);j.mediaIds[i]=Number(uploaded.id);await persist();
+    }
+    return j.mediaIds;
+  }
+  async function prepare(d,j,signal){
+    const targetKey=await key(j.target),actor=device(j.target);
+    if(j.sourceId==null){for(const id of d.ids)await source(d.source,id,signal);return {path:'/forward214/send',body:{deviceId:actor,clientMessageId:j.id,messageType:'text',...await encryptText(d.comment,targetKey)}};}
+    const data=await source(d.source,j.sourceId,signal),m=data.message,sourceKey=await key(d.source);
+    if(!TYPES.has(m.type))throw Error('MESSAGE_UNAVAILABLE');
+    let origin=null;
+    if(m.forward_iv214||m.forward_ciphertext214){
+      origin=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,sourceKey));
+      if(origin.v!==1)throw Error('FORWARD_METADATA_INVALID');
+    }
+    const descriptor=d.hidden||origin?.hidden?{v:1,hidden:true}:{v:1,author:String(origin?.author||m.sender_name||'Участник').slice(0,100),username:origin?origin.username||null:data.username||null,source:origin?origin.source||null:{roomId:d.source,messageId:m.id}};
+    const forward=await encryptText(JSON.stringify(descriptor),targetKey);
+    const body={deviceId:actor,clientMessageId:j.id,forward},text=await decryptText(m.iv,m.ciphertext,sourceKey),enc=await encryptText(text,targetKey);
+    if(m.type==='checklist'){
+      const data=await request(url(d.source,'/messages/'+m.id+'/checklist?deviceId='+encodeURIComponent(device(d.source))),null,signal);
+      const list=data.checklist,items=[];
+      for(const item of list.items)items.push({id:uuid(),checked:item.checked===true,...await encryptText(await decryptText(item.iv,item.ciphertext,sourceKey),targetKey)});
+      return {path:'/checklists',body:{...body,title:enc,mode:list.mode,items}};
+    }
+    if(m.type==='location'||m.type==='live_location'){
+      const data=await request(url(d.source,'/messages/'+m.id+'/location?deviceId='+encodeURIComponent(device(d.source))),null,signal),p=data.location.point;
+      const point=await encryptText(await decryptText(p.iv,p.ciphertext,sourceKey),targetKey);
+      return {path:'/locations',body:{...body,type:'location',title:enc,point}};
+    }
+    if(m.type==='media'){
+      const mediaIds=await uploadMedia(d,j,m,sourceKey,targetKey,signal);
+      // Revalidate the exact source after the potentially lengthy download/upload.
+      await source(d.source,j.sourceId,signal);
+      return {path:'/forward214/send',body:{...body,messageType:'media',...enc,mediaIds}};
+    }
+    return {path:'/forward214/send',body:{...body,messageType:'text',...enc}};
+  }
+  async function run(d){
+    if(running||!active(d))return;running=true;controller=new AbortController();const signal=controller.signal;
+    d.status='sending';updateDock();
+    try{
+      await persist();
+      for(const target of d.targets){
+        for(const j of d.jobs.filter(j=>j.target===target&&!j.done)){
+          try{
+            assertActive(d);j.error=null;
+            if(j.ready){
+              const receipt=await request(url(j.target,'/forward214/receipt/'+encodeURIComponent(j.id)+'?deviceId='+encodeURIComponent(device(j.target))),null,signal);
+              if(receipt.saved){j.done=true;j.ready=null;j.error=null;await persist();updateDock();continue;}
+              if(j.sourceId!=null)await source(d.source,j.sourceId,signal);
+            }else{j.ready=await prepare(d,j,signal);assertActive(d);await persist();}
+            assertActive(d);
+            // If an ACK was lost, retry precisely the committed ciphertext and ID.
+            await window.FPSendManager177.dispatch(()=>request(url(j.target,j.ready.path),j.ready.body,signal));
+            assertActive(d);j.done=true;j.ready=null;j.error=null;await persist();updateDock();
+          }catch(e){if(signal.aborted||!active(d))throw e;j.error=String(e.message||e);await persist();break;}
+        }
+      }
+      if(!active(d))return;
+      if(d.jobs.every(j=>j.done)){draft=null;await persist();notify('Сообщения пересланы');}
+      else {d.status='paused';await persist();notify('Не все сообщения отправлены. Можно повторить оставшиеся.');}
+    }catch(e){if(active(d)){d.status='paused';void persist();}}
+    finally{running=false;controller=null;updateDock();}
+  }
+  async function openAuthor(meta,roomId){
+    if(!meta?.username)return;
+    try{
+      const data=await request('/api/users/by-username?'+new URLSearchParams({username:meta.username,deviceId:device(roomId)}));
+      if(state.roomId===roomId&&data.found&&data.user)window.FPUsernameSearch143?.openProfile(data.user);
+      else notify('Профиль недоступен');
+    }catch{notify('Профиль недоступен');}
+  }
+  async function decorate(node,m,roomId,k){
+    if(!m.forward_ciphertext214||!m.forward_iv214||!k)return;
+    try{
+      const meta=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,k));
+      if(meta.v!==1||!node.isConnected||state.roomId!==roomId)return;
+      const bubble=node.querySelector('.bubble');if(!bubble||bubble.querySelector('.fp-fwd214-origin'))return;
+      const origin=el('div','fp-fwd214-origin');
+      origin.append(el('small','',meta.hidden?'Пересланное сообщение':'Переслано от'));
+      if(!meta.hidden){
+        const author=el(meta.username?'button':'span','fp-fwd214-author',String(meta.author||'Участник').slice(0,100));
+        if(meta.username){author.type='button';author.onclick=e=>{e.stopPropagation();void openAuthor(meta,roomId);};}
+        origin.append(author);
+      }
+      const who=bubble.querySelector('.message-author2021');
+      if(who){
+        who.after(origin);
+        if(!node.classList.contains('mine')){
+          const sender=who.querySelector('b');if(sender){sender.setAttribute('role','button');sender.tabIndex=0;
+            const show=()=>{if(state.roomId===roomId)void window.FPProfiles206?.openRoom(roomId);};
+            sender.onclick=e=>{e.stopPropagation();show();};sender.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}};
+          }
+        }
+      }else bubble.prepend(origin);
+      if(!meta.hidden&&meta.source?.roomId&&room(meta.source.roomId)&&Number.isSafeInteger(Number(meta.source.messageId))){
+        try{
+          const original=await source(meta.source.roomId,meta.source.messageId);
+          if(!node.isConnected||state.roomId!==roomId)return;
+          if(!meta.username&&original.message.sender_device_id!==device(meta.source.roomId)){
+            const author=origin.querySelector('.fp-fwd214-author');if(author){
+              author.setAttribute('role','button');author.tabIndex=0;
+              const show=async()=>{try{await source(meta.source.roomId,meta.source.messageId);if(state.roomId!==roomId)return;if(state.roomId!==meta.source.roomId)await openChat(meta.source.roomId);if(state.roomId===meta.source.roomId)await window.FPProfiles206?.openRoom(meta.source.roomId);}catch{notify('Профиль недоступен');}};
+              author.onclick=e=>{e.stopPropagation();void show();};author.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();void show();}};
+            }
+          }
+          node.append(compact('Перейти к исходному сообщению','forward',async e=>{
+            e?.stopPropagation();
+            try{await source(meta.source.roomId,meta.source.messageId);if(state.roomId!==roomId)return;if(state.roomId!==meta.source.roomId)await openChat(meta.source.roomId);if(state.roomId===meta.source.roomId)await findAndFocusReplyMessage(Number(meta.source.messageId));}catch{notify('Исходное сообщение недоступно');}
+          },'fp-fwd214-jump'));
+        }catch{}
+      }
+    }catch{} // Old or malformed metadata never prevents message rendering.
+  }
+  function icons(root){
+    for(const b of root.querySelectorAll?.('.message-context-action')||[]){
+      const label=b.textContent.trim(),action=b.dataset.fpMessageAction;
+      const map={edit:'edit',delete:'trash',pin:'pin',select:'select',forward:'forward'};
+      const id=map[action]||(/Ответить/.test(label)?'reply':/Копировать/.test(label)?'copy':/Сохранить/.test(label)?'download':/Переслать/.test(label)?'forward':null);
+      const slot=b.querySelector('.message-context-action-icon');
+      if(id&&slot&&!slot.querySelector('svg'))slot.innerHTML=svg(id);
+    }
+  }
+  window.FPForward214=Object.freeze({pick,canForward,hasDraft,captureInput,restoreInput,mount,submit,decorate,back:close,suspend,hasPending:()=>Boolean(draft&&draft.status==='sending'),icons,svg});
+  window.addEventListener('fpchat:room-open170',e=>{if(e.detail.stage==='ready'){void restore().then(mount);}else if(e.detail.stage==='left'){close();unmount();updateDock();}});
+  window.addEventListener('fpchat:account-change',()=>{if(scope!==identity()||locked()){controller?.abort();++seq;draft=null;close();unmount();updateDock();scope=identity();}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay){e.preventDefault();e.stopImmediatePropagation();close();}},true);
+  document.addEventListener('visibilitychange',()=>{if(locked()){controller?.abort();close();unmount();updateDock();}else if(!document.hidden){void restore().then(mount);}});
+  const observer=new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1){if(n.matches?.('.message-context-root,.message-context-menu,.message-context-action'))icons(n.closest('.message-context-root')||n);else if(n.querySelector?.('.message-context-menu'))icons(n);}});
+  const ready=()=>{observer.observe(document.body,{childList:true,subtree:true});void restore().then(updateDock);};
+  if(document.readyState==='complete')setTimeout(ready,0);else window.addEventListener('load',ready,{once:true});
+})();

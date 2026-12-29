@@ -1,4 +1,5 @@
 'use strict';
+const forward214=require('./message-forward214');
 const contract = require('../public/location-contract194');
 function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage}) {
   db.exec(`
@@ -51,12 +52,15 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
   const create=db.transaction((ctx,body)=>{
     const clientId=body.clientMessageId;
     if(typeof clientId!=='string'||!/^[a-f0-9-]{36}$/i.test(clientId))fail(400,'LOCATION_CLIENT_ID_INVALID');
+    const forward=forward214.envelope(body.forward);
+    if(forward&&body.type!=='location')fail(400,'FORWARD_LOCATION_STATIC_REQUIRED');
     const old=q.findMessageByClientId.get(ctx.room.id,ctx.actor.id,clientId);
-    if(old){if(old.type!==body.type)fail(409,'LOCATION_CLIENT_ID_CONFLICT');return {message:messageToDto(old),location:dto(ctx,Number(old.id),read(ctx,Number(old.id))),created:false};}
+    if(old){if(old.type!==body.type||!forward214.matches(old,forward)||(forward&&(old.iv!==body.title?.iv||old.ciphertext!==body.title?.ciphertext)))fail(409,'LOCATION_CLIENT_ID_CONFLICT');return {message:messageToDto(old),location:dto(ctx,Number(old.id),read(ctx,Number(old.id))),created:false};}
     const session=contract.create({type:body.type,minutes:body.minutes,authorId:ctx.actor.id,point:body.point},Date.now());
     const title=contract.encryptedPoint(body.title);
     if(title.iv===session.point.iv)fail(400,'LOCATION_IV_REUSE');
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,session.type,clientId,null).lastInsertRowid);
+    forward214.write(db,id,forward);
     insert.run(id,ctx.room.id,JSON.stringify(session));
     return {message:messageToDto(q.findMessageById.get(id,ctx.room.id)),location:dto(ctx,id,session),created:true};
   });

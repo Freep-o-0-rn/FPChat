@@ -47,7 +47,7 @@ function installMessageActionsServer({
     CREATE INDEX IF NOT EXISTS idx_message_mutations_room_id ON message_mutations(room_id, id);
   `);
 
-  const SELECT_108 = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, m.iv, m.reply_to_message_id, m.status, m.event_type, m.event_actor_name, m.created_at, m.delivered_at, m.read_at, m.edited_at, m.deleted_for_all, m.deleted_at, p.display_name as sender_name, p.device_id as sender_device_id FROM messages m JOIN participants p ON p.id = m.sender_id`;
+  const SELECT_108 = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, m.iv, m.forward_ciphertext214, m.forward_iv214, m.reply_to_message_id, m.status, m.event_type, m.event_actor_name, m.created_at, m.delivered_at, m.read_at, m.edited_at, m.deleted_for_all, m.deleted_at, p.display_name as sender_name, p.device_id as sender_device_id FROM messages m JOIN participants p ON p.id = m.sender_id`;
 
   q.listMessagesLatest = db.prepare(`${SELECT_108} WHERE m.room_id=? AND COALESCE(m.deleted_for_all,0)=0 ORDER BY m.id DESC LIMIT ?`);
   q.listMessagesBefore = db.prepare(`${SELECT_108} WHERE m.room_id=? AND m.id<? AND COALESCE(m.deleted_for_all,0)=0 ORDER BY m.id DESC LIMIT ?`);
@@ -104,7 +104,7 @@ function installMessageActionsServer({
   const listMutations = db.prepare(`SELECT id, message_id, mutation_type, target_device_id, created_at FROM message_mutations WHERE room_id=? AND id>? AND (target_device_id IS NULL OR target_device_id=?) ORDER BY id ASC LIMIT ?`);
   const maxMutationForDevice = db.prepare(`SELECT MAX(id) AS id FROM message_mutations WHERE room_id=? AND (target_device_id IS NULL OR target_device_id=?)`);
   const updateText = db.prepare("UPDATE messages SET ciphertext=?, iv=?, edited_at=datetime('now') WHERE id=? AND room_id=? AND sender_id=? AND type='text' AND COALESCE(deleted_for_all,0)=0");
-  const deleteForAll = db.prepare("UPDATE messages SET ciphertext='', iv='', deleted_for_all=1, deleted_at=COALESCE(deleted_at, datetime('now')) WHERE id=? AND room_id=? AND sender_id=? AND COALESCE(deleted_for_all,0)=0");
+  const deleteForAll = db.prepare("UPDATE messages SET ciphertext='', iv='', forward_ciphertext214=NULL, forward_iv214=NULL, deleted_for_all=1, deleted_at=COALESCE(deleted_at, datetime('now')) WHERE id=? AND room_id=? AND sender_id=? AND COALESCE(deleted_for_all,0)=0");
   const listMessageMediaFiles = db.prepare('SELECT server_filename, thumbnail_filename FROM media WHERE room_id=? AND message_id=?');
   const deleteMessageMedia = db.prepare('DELETE FROM media WHERE room_id=? AND message_id=?');
   const deletePushDeliveriesForMessage = db.prepare('DELETE FROM push_deliveries WHERE room_id=? AND message_id=?');
@@ -130,6 +130,7 @@ function installMessageActionsServer({
       client_message_id: row.client_message_id || null,
       ciphertext: row.ciphertext,
       iv: row.iv,
+      ...require("./message-forward214").fields(row),
       reply_to_message_id: row.reply_to_message_id ? Number(row.reply_to_message_id) : null,
       status: row.status,
       event_type: row.event_type || null,

@@ -387,9 +387,9 @@ async function uploadEncryptedMediaXhr(roomId,deviceId,formData,onProgress,{sign
 }
 function makeReplyPreview(text){const safe=String(text||'').replace(/\s+/g,' ').trim();if(!safe)return'Сообщение недоступно';return safe.length>80?safe.slice(0,80).trimEnd()+'…':safe;}
 function ensureDraftState(roomId){if(!state.drafts[roomId])state.drafts[roomId]={text:'',replyTo:null,loaded:false,saveTimer:null};return state.drafts[roomId];}
-function setSelectedReply(roomId,replyTo){if(!roomId)return;const draft=ensureDraftState(roomId);draft.replyTo=replyTo;markReplyTargetRead(replyTo?.messageId);updateReplyComposerBar();void saveDraftNow(roomId);document.getElementById('msgInput')?.focus();}
+function setSelectedReply(roomId,replyTo){if(!roomId)return;window.FPForward214?.suspend(roomId);const draft=ensureDraftState(roomId);draft.replyTo=replyTo;markReplyTargetRead(replyTo?.messageId);updateReplyComposerBar();void saveDraftNow(roomId);document.getElementById('msgInput')?.focus();}
 function clearSelectedReply(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);draft.replyTo=null;updateReplyComposerBar();void saveDraftNow(roomId);}
-function updateReplyComposerBar(){const bar=document.getElementById('replyComposerBar');if(!bar||!state.roomId)return;const draft=ensureDraftState(state.roomId);let reply=draft.replyTo;if(reply?.messageId){const canonical=getMessageReplyMeta(reply.messageId);if(canonical){draft.replyTo=canonical;reply=canonical;}}window.FPComposer177?.syncReplyMode?.({bar,reply,onCancel:()=>clearSelectedReply(state.roomId)});}
+function updateReplyComposerBar(){const bar=document.getElementById('replyComposerBar');if(!bar||!state.roomId)return;if(window.FPForward214?.hasDraft(state.roomId)){bar.classList.add('hidden');return;}const draft=ensureDraftState(state.roomId);let reply=draft.replyTo;if(reply?.messageId){const canonical=getMessageReplyMeta(reply.messageId);if(canonical){draft.replyTo=canonical;reply=canonical;}}window.FPComposer177?.syncReplyMode?.({bar,reply,onCancel:()=>clearSelectedReply(state.roomId)});}
 function scheduleDraftSave(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);clearTimeout(draft.saveTimer);draft.saveTimer=setTimeout(()=>{void saveDraftNow(roomId);},DRAFT_SAVE_DEBOUNCE_MS);}
 async function saveDraftNow(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);clearTimeout(draft.saveTimer);draft.saveTimer=null;const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return;const text=draft.text||'';const replyToMessageId=draft.replyTo?.messageId||null;if(!text.trim()&&!replyToMessageId){await clearDraftOnServer(roomId);renderChats();return;}const body={deviceId:persisted.deviceId,replyToMessageId};if(text.trim()){const key=await getRoomKey(roomId,persisted.secret);if(!key)return;const enc=await encryptText(text,key);body.ciphertext=enc.ciphertext;body.iv=enc.iv;}else{body.ciphertext=null;body.iv=null;}await fetch(`/api/rooms/${roomId}/draft`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{});renderChats();}
 async function clearDraftOnServer(roomId){if(!roomId)return;const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return;const draft=ensureDraftState(roomId);clearTimeout(draft.saveTimer);draft.saveTimer=null;draft.text='';draft.replyTo=null;await fetch(`/api/rooms/${roomId}/draft`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:persisted.deviceId})}).catch(()=>{});renderChats();}
@@ -401,7 +401,7 @@ async function loadDraftForCurrentRoom(){
   const draft=ensureDraftState(roomId);
   const initialText=draft.text,initialReply=draft.replyTo,initialInput=input.value;
   const canApply=()=>isRoomViewCurrent170(view)&&input.isConnected
-    &&draft.text===initialText&&draft.replyTo===initialReply&&input.value===initialInput;
+    &&draft.text===initialText&&draft.replyTo===initialReply&&(window.FPForward214?.hasDraft(roomId)||input.value===initialInput);
   draft.loaded=true;
   let data;
   try{
@@ -1184,6 +1184,7 @@ const FPComposer177=Object.freeze({
   },
   queueDraftInput({roomId,input}={}){
     if(!roomId||!input)return false;
+    if(window.FPForward214?.captureInput(roomId,input))return true;
     const draft=ensureDraftState(roomId);
     draft.text=input.value;
     scheduleDraftSave(roomId);
@@ -1249,7 +1250,7 @@ const FPComposer177=Object.freeze({
   applyRestoredDraft({input,draft,text='',replyTo=null}={}){
     if(!input||!draft||!input.isConnected)return false;
     draft.text=text;
-    input.value=text;
+    if(!window.FPForward214?.restoreInput(input))input.value=text;
     draft.replyTo=replyTo;
     autoResizeMessageInput(input);
     updateReplyComposerBar();
@@ -1455,6 +1456,7 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
   }
 
   box.appendChild(w);
+  window.FPForward214?.decorate(w,m,state.roomId,state.key);
   if(documentMedia.length)window.FPFiles211?.mount(w,mediaList,captureRoomView170(),m);
   window.FPReactionRenderer188?.mount?.(w,state.roomId,m);
   window.FPChecklist189?.mount?.(w,state.roomId,m);
@@ -2256,7 +2258,7 @@ function isMainListRefreshSafe207(){
   if(els.sidebar?.classList.contains('open')||window.FPRoomContext170?.pending?.())return false;
   if(window.FPLayer173?.topLayer?.()&&window.FPLayer173.topLayer()!=='base')return false;
   if(els.search?.value?.trim()||document.activeElement?.closest?.('input,textarea,select,[contenteditable=true]'))return false;
-  return !window.FPMediaSend170?.hasPending?.()&&!document.querySelector('dialog[open],.media-viewer-overlay,.media-preview-overlay');
+  return !window.FPMediaSend170?.hasPending?.()&&!window.FPForward214?.hasPending()&&!document.querySelector('dialog[open],.media-viewer-overlay,.media-preview-overlay');
 }
 function canApplyAppUpdate207(){
   return document.visibilityState==='visible'&&

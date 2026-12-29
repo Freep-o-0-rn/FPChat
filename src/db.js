@@ -193,6 +193,8 @@ function createDb(databasePath) {
   if (!participantColumns.some((column) => column.name === 'permanent_left_at')) db.exec('ALTER TABLE participants ADD COLUMN permanent_left_at TEXT');
 
   const messageColumns = db.prepare('PRAGMA table_info(messages)').all();
+  if (!messageColumns.some(c=>c.name==='forward_ciphertext214')) db.exec('ALTER TABLE messages ADD COLUMN forward_ciphertext214 TEXT');
+  if (!messageColumns.some(c=>c.name==='forward_iv214')) db.exec('ALTER TABLE messages ADD COLUMN forward_iv214 TEXT');
   if (!messageColumns.some((column) => column.name === 'reply_to_message_id')) db.exec('ALTER TABLE messages ADD COLUMN reply_to_message_id INTEGER');
   if (!messageColumns.some((column) => column.name === 'type')) db.exec("ALTER TABLE messages ADD COLUMN type TEXT NOT NULL DEFAULT 'text'");
   if (!messageColumns.some((column) => column.name === 'client_message_id')) db.exec('ALTER TABLE messages ADD COLUMN client_message_id TEXT');

@@ -90,7 +90,8 @@ const ROOM_OPEN = 'open';
 const ROOM_CLOSED = 'closed';
 const SYSTEM_JOINED = 'participant_joined';
 const SYSTEM_LEFT = 'participant_left';
-const MESSAGE_SELECT = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, m.iv, m.reply_to_message_id, m.status, m.event_type, m.event_actor_name, m.created_at, m.delivered_at, m.read_at, p.display_name as sender_name, p.device_id as sender_device_id FROM messages m JOIN participants p ON p.id = m.sender_id`;
+const forward214 = require("./src/message-forward214");
+const MESSAGE_SELECT = `SELECT m.id, m.type, m.client_message_id, m.ciphertext, m.iv, m.forward_ciphertext214, m.forward_iv214, m.reply_to_message_id, m.status, m.event_type, m.event_actor_name, m.created_at, m.delivered_at, m.read_at, p.display_name as sender_name, p.device_id as sender_device_id FROM messages m JOIN participants p ON p.id = m.sender_id`;
 
 const q = {
   createRoom: db.prepare('INSERT INTO rooms (public_id, status) VALUES (?, \'open\')'),
@@ -347,6 +348,7 @@ function messageToDto(row) {
     client_message_id: row.client_message_id || null,
     ciphertext: row.ciphertext,
     iv: row.iv,
+    ...forward214.fields(row),
     reply_to_message_id: row.reply_to_message_id ? Number(row.reply_to_message_id) : null,
     status: row.status,
     event_type: row.event_type || null,
@@ -1281,7 +1283,7 @@ function broadcastTextMessage(room, message, sourceDeviceId) { return broadcastR
 
 // Build 212: already uploaded media enters the same acknowledged message
 // transport as text. Legacy message:new remains compatible with older clients.
-function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,iv,replyToMessageId){
+function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,iv,replyToMessageId,forward=null){
   const reject=(error,code)=>sendMessageRejected(ws,room,clientMessageId,error,code);
   const ids=Array.isArray(payload.mediaIds)?payload.mediaIds:[];
   if(!ids.length||ids.length>10||new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<=0))
@@ -1294,6 +1296,7 @@ function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,i
         const items=q.listPendingMediaByIds.all(room.id,JSON.stringify(ids));
         if(items.length!==ids.length||items.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==ws.deviceId))return null;
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'media',clientMessageId,replyToMessageId);
+        forward214.write(db,result.lastInsertRowid,forward);
         for(const item of items)if(q.attachMediaToMessage.run(result.lastInsertRowid,item.id,room.id).changes!==1)throw Error('media attach failed');
         return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
       });
@@ -1302,7 +1305,7 @@ function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,i
   }
   if(!row)return reject('media unavailable','MEDIA_UNAVAILABLE');
   const items=q.listMediaByMessageId.all(row.id);
-  if(row.type!=='media'||row.ciphertext!==ciphertext||row.iv!==iv||items.length!==ids.length||items.some(m=>!ids.includes(m.id)))
+  if(row.type!=='media'||row.ciphertext!==ciphertext||row.iv!==iv||!forward214.matches(row,forward)||items.length!==ids.length||items.some(m=>!ids.includes(m.id)))
     return reject('client message id already used','MESSAGE_ID_CONFLICT');
   const message={...messageToDto(row),media:items.map(m=>({...m,thumbnail_url:m.media_kind==='file'?null:`${domainMigration195?'':PUBLIC_BASE_URL||''}/api/media/${m.public_id}/thumb`}))};
   sendTextMessageAck(ws,room,message);
@@ -1325,24 +1328,32 @@ async function handleTextMessage(ws, payload) {
   const ciphertext = String(payload.ciphertext || '');
   const iv = String(payload.iv || '');
   if (!ciphertext || !iv) return sendMessageRejected(ws, room, clientMessageId, 'ciphertext and iv required');
+  let forward;
+  try{forward=forward214.envelope(payload.forward);}catch(e){return sendMessageRejected(ws,room,clientMessageId,e.message,e.code);}
   const rawReplyId = payload.replyToMessageId ?? payload.reply_to_message_id;
   let replyToMessageId = Number(rawReplyId);
   if (!Number.isInteger(replyToMessageId) || replyToMessageId <= 0 || !q.findMessageInRoom.get(replyToMessageId, room.id)) replyToMessageId = null;
 
-  if(payload.messageType==='media')return handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,iv,replyToMessageId);
+  if(payload.messageType==='media')return handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,iv,replyToMessageId,forward);
 
-  let row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId);
+  let row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId), created=false;
   if (!row) {
     try {
-      const result = q.createMessage.run(room.id, sender.id, ciphertext, iv, 'text', clientMessageId, replyToMessageId);
-      row = q.findMessageById.get(Number(result.lastInsertRowid), room.id);
+      row = db.transaction(()=>{
+        const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'text',clientMessageId,replyToMessageId);
+        forward214.write(db,result.lastInsertRowid,forward);
+        return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
+      })();
+      created=!!row;
     } catch {
       row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId);
     }
   }
   if (!row) return sendMessageRejected(ws, room, clientMessageId, 'message was not saved');
+  if((forward||row.forward_ciphertext214||payload.ready214)&&(!forward214.matches(row,forward)||row.type!=='text'||row.ciphertext!==ciphertext||row.iv!==iv))return sendMessageRejected(ws,room,clientMessageId,'client message id already used','MESSAGE_ID_CONFLICT');
   const message = messageToDto(row);
   sendTextMessageAck(ws, room, message);
+  if(payload.ready214&&!created)return;
   if (message.status === 'sent') broadcastTextMessage(room, message, ws.deviceId);
   broadcastUnreadState(room);
   const preview = typeof payload.notificationPreview === 'string' ? payload.notificationPreview.slice(0, 80) : '';
@@ -1538,6 +1549,45 @@ installMessageActionsServer({
   messageReactions: fpMessageReactions188
 });
 fpMessageReactions188.installRoutes(app);
+// Forwarding reads one exact visible source message and never grants room access.
+app.get('/api/rooms/:publicId/forward214/:id',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const room=q.findRoomByPublicId.get(req.params.publicId),deviceId=String(req.query.deviceId||'');
+  if(!room||!q.findParticipant.get(room.id,deviceId))return res.status(403).json({ok:false,code:'ACCESS_REVOKED'});
+  const id=Number(req.params.id);
+  const row=Number.isSafeInteger(id)&&id>0?q.findMessageById.get(id,room.id):null;
+  if(!row||row.deleted_for_all||!forward214.TYPES.has(row.type)||db.prepare('SELECT 1 FROM message_hidden WHERE room_id=? AND message_id=? AND device_id=?').get(room.id,id,deviceId))
+    return res.status(404).json({ok:false,code:'MESSAGE_UNAVAILABLE'});
+  const author=db.prepare('SELECT p.username,COALESCE(v.allow_username_search,1) AS searchable FROM user_profiles p LEFT JOIN user_privacy_settings v ON v.device_id=p.device_id WHERE p.device_id=?').get(row.sender_device_id);
+  const username=author?.searchable&&!fpUserBlocks165.relationship(deviceId,row.sender_device_id).blockedByPeer?author.username:null;
+  const message=serializeMessages([row])[0];
+  for(const item of message.media)item.has_thumbnail214=Boolean(db.prepare('SELECT thumbnail_filename FROM media WHERE id=?').get(item.id)?.thumbnail_filename);
+  res.json({ok:true,message,username});
+});
+// A lost ACK can be resolved without re-sending or reading the source.
+app.get('/api/rooms/:publicId/forward214/receipt/:clientId',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const room=q.findRoomByPublicId.get(req.params.publicId),deviceId=String(req.query.deviceId||'');
+  const actor=room&&q.findParticipant.get(room.id,deviceId);
+  if(!actor)return res.status(403).json({ok:false,code:'ACCESS_REVOKED'});
+  const saved=db.prepare('SELECT id FROM messages WHERE room_id=? AND sender_id=? AND client_message_id=?').get(room.id,actor.id,req.params.clientId);
+  res.json({ok:true,saved:!!saved});
+});
+// HTTP ACK adapter uses the same validated writer as the WebSocket transport.
+// It avoids switching the active room/socket when a background recipient differs.
+app.post('/api/rooms/:publicId/forward214/send',async(req,res,next)=>{
+  const room=q.findRoomByPublicId.get(req.params.publicId),deviceId=String(req.body?.deviceId||'');
+  if(!room||!q.findParticipant.get(room.id,deviceId))return res.status(403).json({ok:false,code:'ACCESS_REVOKED'});
+  const payload={...req.body,roomId:room.public_id,ready214:true};
+  if(!['text','media'].includes(payload.messageType))return res.status(400).json({ok:false,code:'MESSAGE_TYPE_INVALID'});
+  const transport={deviceId,local206:new Set([room.public_id]),readyState:WebSocket.OPEN,send(raw){
+    if(res.headersSent)return;
+    const ack=JSON.parse(raw);res.status(ack.accepted?200:409).json({ok:ack.accepted,...ack});
+  }};
+  try{await handleTextMessage(transport,payload);if(!res.headersSent)res.status(409).json({ok:false,code:'MESSAGE_UNAVAILABLE'});}
+  catch(e){if(!res.headersSent)next(e);}
+});
+
 require('./src/message-checklists189').installChecklists189({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, sendToRoomParticipants,
   broadcastRoomMessage, broadcastUnreadState, messageToDto, sendPushForMessage

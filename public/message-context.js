@@ -617,6 +617,12 @@
     if (stateForMenu.mediaKind === 'image' && stateForMenu.mediaIndex != null) {
       menu.appendChild(buildMenuButton('⇩', 'Сохранить фото', saveSelectedContent));
     }
+    if(window.FPForward214?.canForward(state.roomId,stateForMenu.messageId,stateForMenu.original)){
+      const forward=buildMenuButton(window.FPForward214.svg('forward'),'Переслать',()=>{
+        const roomId=state.roomId,id=stateForMenu.messageId;closeContext();void window.FPForward214.pick(roomId,[id]);
+      });
+      forward.dataset.fpMessageAction='forward';menu.append(forward);
+    }
     return menu;
   }
 
@@ -666,7 +672,7 @@
       point
     };
     const menu = buildMenu(nextState);
-    const menuHeight = mediaKind === 'image' ? 154 : 106;
+    const menuHeight = menu.children.length*46+12;
     const spaceBelow = window.innerHeight - sourceRect.bottom;
     const spaceAbove = sourceRect.top;
     const menuBefore = spaceBelow < menuHeight + 18 && spaceAbove > menuHeight + 18;

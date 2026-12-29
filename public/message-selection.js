@@ -151,6 +151,12 @@
       bar = document.createElement('div');
       bar.className = 'message-selection-bottombar';
       bar.innerHTML = '<button type="button" class="message-selection-delete" aria-label="Удалить выбранные сообщения"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-2 6h10l-1 12H8L7 9Zm3 2v7h2v-7h-2Zm4 0v7h2v-7h-2Z"/></svg><span>Удалить</span></button>';
+      if(window.FPForward214){
+        const forward=document.createElement('button');forward.type='button';forward.className='message-selection-forward214';
+        forward.innerHTML=window.FPForward214.svg('forward')+'<span>Переслать</span>';
+        forward.onclick=()=>{if(!selection||selection.busy)return;const id=selection.roomId,ids=[...selection.ids].filter(mid=>window.FPForward214.canForward(id,mid,messageElement(mid)));if(!ids.length)return;exitSelection();void window.FPForward214.pick(id,ids);};
+        bar.prepend(forward);
+      }
       host.insertBefore(bar, form);
       bar.querySelector('.message-selection-delete')?.addEventListener('click', openBulkDeleteDialog);
     }
@@ -168,6 +174,8 @@
     const deleteButton = bottom?.querySelector('.message-selection-delete');
     const disabled = count === 0 || selection.busy;
     if (deleteButton && deleteButton.disabled !== disabled) deleteButton.disabled = disabled;
+    const forward=bottom?.querySelector('.message-selection-forward214');
+    if(forward)forward.disabled=disabled||![...selection.ids].some(mid=>window.FPForward214.canForward(selection.roomId,mid,messageElement(mid)));
   }
 
   function updateAllVisuals() {

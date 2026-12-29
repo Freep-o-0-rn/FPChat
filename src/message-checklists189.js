@@ -1,6 +1,7 @@
 /* Build 189.1: checklist messages. Text is encrypted in the client; only
  * item identity, order, permissions and completion metadata are server-visible. */
 'use strict';
+const forward214=require('./message-forward214');
 const MODES = new Set(['personal','shared','public']);
 const ITEM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const MAX_ITEMS = 100;
@@ -134,13 +135,16 @@ function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticip
   const create=db.transaction((ctx,body)=>{
     const clientId=body.clientMessageId;
     if (typeof clientId!=='string'||!ITEM_ID.test(clientId)) fail(400,'CHECKLIST_CLIENT_ID_INVALID');
+    const forward=forward214.envelope(body.forward);
     const existing=q.findMessageByClientId.get(ctx.room.id,ctx.actor.id,clientId);
     if (existing) {
-      if (existing.type!=='checklist') fail(409,'CHECKLIST_CLIENT_ID_CONFLICT');
+      if (existing.type!=='checklist'||!forward214.matches(existing,forward)||(forward&&(existing.iv!==body.title?.iv||existing.ciphertext!==body.title?.ciphertext))) fail(409,'CHECKLIST_CLIENT_ID_CONFLICT');
       return {message:messageToDto(existing),checklist:dto(read(ctx,Number(existing.id))),created:false};
     }
     const title=envelope(body.title), state=initialState(body);
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,'checklist',clientId,null).lastInsertRowid);
+    forward214.write(db,id,forward);
+    if(forward)state.items.forEach((item,i)=>{item.checked=body.items[i].checked===true;});
     insert.run(id,ctx.room.id,state.mode,JSON.stringify(state.items));
     return {message:messageToDto(q.findMessageById.get(id,ctx.room.id)),checklist:dto(read(ctx,id)),created:true};
   });
