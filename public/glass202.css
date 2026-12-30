@@ -208,16 +208,17 @@ body .message-context-copy > .bubble > .meta {
   white-space: nowrap;
 }
 /* Text + timestamp may share a line. Replies, reactions, media and special
-   messages retain their block layout and their existing controls. */
-#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child),
-body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) {
+   messages retain their block layout and their existing controls. KLIPY GIFs
+   use the text wire type but must retain the media layout. */
+#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text]:where(:not(.fp2262-gif-message)) > .bubble:has(> .message-author2021 + .message-text + .meta:last-child),
+body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text]:where(:not(.fp2262-gif-message)) > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 3px 8px;
 }
-#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta,
-body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text] > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta { margin-inline-start: auto; }
+#messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text]:where(:not(.fp2262-gif-message)) > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta,
+body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text]:where(:not(.fp2262-gif-message)) > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta { margin-inline-start: auto; }
 #messages .reply-block, body .message-context-copy .reply-block {
   background: rgba(110,150,196,.12);
   border: 1px solid var(--g202-in-edge);

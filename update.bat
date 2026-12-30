@@ -24,7 +24,7 @@ set "NODE_MAJOR="
 set "STAGE="
 set "STAMP="
 set "APP_PORT=3010"
-set "EXPECTED_BUILD=228"
+set "EXPECTED_BUILD=228.1"
 set "SOURCE_BUILD="
 
 rem Prefer the folder that contains this updater. This keeps working when
@@ -215,7 +215,7 @@ if errorlevel 8 (
     echo Backup is available at: %BACKUP%
     goto :fail
 )
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $files=@('server.js','src\stickers221.js','public\version.json','public\index.html','public\app.js','public\stickers221.js','public\forward214.js','public\stickers221.css','public\message-preview225.js','public\media-send170.js','public\attachments211.css','public\media-gallery134.js','public\message-context.js','public\room-media191.js','public\room-media191.css','public\message-actions.js'); foreach($f in $files){$a=(Get-FileHash -LiteralPath (Join-Path $env:STAGE $f)).Hash; $b=(Get-FileHash -LiteralPath (Join-Path $env:DST $f)).Hash; if($a -ne $b){throw ('File mismatch: '+$f)}}"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $files=@('server.js','src\stickers221.js','public\version.json','public\index.html','public\app.js','public\glass202.css','public\stickers221.js','public\forward214.js','public\stickers221.css','public\message-preview225.js','public\media-send170.js','public\attachments211.css','public\media-gallery134.js','public\message-context.js','public\room-media191.js','public\room-media191.css','public\message-actions.js'); foreach($f in $files){$a=(Get-FileHash -LiteralPath (Join-Path $env:STAGE $f)).Hash; $b=(Get-FileHash -LiteralPath (Join-Path $env:DST $f)).Hash; if($a -ne $b){throw ('File mismatch: '+$f)}}"
 if errorlevel 1 (
     echo [ERROR] Installed build files do not match staging.
     goto :fail

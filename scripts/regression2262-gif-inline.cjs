@@ -122,6 +122,36 @@ run(async({newClient,temp,errors})=>{
      assert(s.w>50&&s.h>50&&s.h<=241&&s.left>=0&&s.right<=width&&s.box<=s.w+55&&s.metaLeft>=s.boxLeft-1&&s.metaRight<=s.boxRight+1,JSON.stringify({width,i,s}));
    }
  }
+ // KLIPY has the text wire type, which used to trigger the direct-chat
+ // inline text + time layout. Exercise the actual rendered rows in both
+ // room-layout modes and assert vertical geometry, not just containment.
+ const originalRoomMode=await page.locator('#messages').getAttribute('data-fp-room-mode2021');
+ try{
+   for(const mode of [originalRoomMode||'', 'direct']){
+     await page.locator('#messages').evaluate((el,mode)=>el.dataset.fpRoomMode2021=mode,mode);
+     for(const width of [320,390,1100]){
+       await page.setViewportSize({width,height:844});
+       for(const node of [native,local,external]){
+         const g=await node.evaluate(row=>{
+           const f=row.querySelector('.fp223-external-frame,.media-tile').getBoundingClientRect(),m=row.querySelector('.meta').getBoundingClientRect();
+           return {frameBottom:f.bottom,frameRight:f.right,metaTop:m.top,metaRight:m.right};
+         });
+         assert(g.metaTop>=g.frameBottom+2&&Math.abs(g.frameRight-g.metaRight)<=2,JSON.stringify({mode,width,...g}));
+       }
+     }
+   }
+   // A long-press/right-click preview uses the same direct-chat layout.
+   await page.setViewportSize({width:390,height:844});
+   await external.locator('.fp223-external-frame').click({button:'right'});
+   const copy=page.locator('.message-context-copy.fp2262-gif-message');await copy.waitFor();
+   const g=await copy.evaluate(row=>({frameBottom:row.querySelector('.fp223-external-frame').getBoundingClientRect().bottom,metaTop:row.querySelector('.meta').getBoundingClientRect().top}));
+   assert(g.metaTop>=g.frameBottom+2,JSON.stringify(g));
+   await page.evaluate(()=>FPMessageContext216.back());
+ }finally{
+   await page.locator('#messages').evaluate((el,mode)=>el.dataset.fpRoomMode2021=mode||'',originalRoomMode);
+   await page.setViewportSize({width:1100,height:844});
+ }
+ console.log('PASS 228.1: GIF timestamps below the animation in direct/room layout and context preview');
  assert.equal(await external.locator('.meta .fp223-gif-credit').textContent(),'KLIPY');
  console.log('PASS 226.2: native GIF, MP4 and KLIPY inline geometries at 320/390/1100 px, no fullscreen by tap');
  const pages=await page.evaluate(async room=>{
