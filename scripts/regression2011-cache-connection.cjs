@@ -4,7 +4,8 @@ const assert=require('node:assert/strict');
 const {run}=require('./browser-harness174.cjs');
 const Database=require('better-sqlite3');
 const path=require('node:path');
-const ready=p=>p.waitForFunction(()=>window.FPContacts201&&window.FPAccount200&&window.FPChatAvatars206&&!document.getElementById('bootHold152'));
+// Registration redirect can expose the early profile modules before app.js.
+const ready=p=>p.waitForFunction(()=>window.FPContacts201&&window.FPAccount200&&window.FPChatAvatars206&&window.FPMediaSend170&&typeof getOrCreateDeviceId==='function'&&!document.getElementById('bootHold152'));
 const api=(p,method,body)=>p.evaluate(({method,body})=>FPAccount200.api(method,body),{method,body});
 async function register(p,origin,name,login){
   await p.goto(origin+'/account?mode=register');

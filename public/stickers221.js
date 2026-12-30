@@ -297,7 +297,7 @@ async function refresh(a){
     if(a.tab==='gif'&&a.sub==='all'){await renderExternalCatalog(a,ok,old);return;}
     const d=await api('list',{sort:'popular'});if(!d.registered){const ids=arr('guest-packs');const subs=await Promise.all(ids.slice(0,30).map(id=>api('pack',{id}).then(r=>r.pack).catch(()=>null)));d.added=subs.filter(Boolean);}if(!ok())return;a.data=d;a.body.replaceChildren();
     if(a.tab==='gif'){
-      if(a.sub==='mine'){heading(a,'Мои GIF');const g=grid(a,'gif');if(d.registered)g.append(btn('Добавить GIF',()=>chooseEditor('gif'),'plus'));d.gifs.filter(i=>match(i,a.q)).forEach(i=>tile(a,g,i));}
+      if(a.sub==='mine'){heading(a,'Мои GIF');const g=grid(a,'gif');if(d.registered)g.append(btn('Добавить GIF',()=>chooseGIFFile2271(),'plus'));d.gifs.filter(i=>match(i,a.q)).forEach(i=>tile(a,g,i));}
       else{const k=a.sub==='favorite'?'favorite':'recent';const local=d.marks.filter(m=>m.kind===k&&m.item.kind==='gif').map(m=>m.item);heading(a,k==='favorite'?'Избранное':'Недавние');const g=grid(a,'gif');local.filter(i=>match(i,a.q)).forEach(i=>tile(a,g,i));const ids=arr('klipy-'+k);if(ids.length){try{const remote=await requestGIF('items',{slugs:ids.slice(0,24).join(',')},a.controller.signal);if(!ok())return;heading(a,'KLIPY');const rg=grid(a,'gif');for(const i of resultItems(remote)){if(!match(i,a.q))continue;externalTile(a,rg,i);}}catch{}}}
     }else{
       const packs=[...d.own,...d.added],known=[...packs,...d.public],allItems=known.flatMap(p=>p.items);
@@ -343,7 +343,7 @@ async function openManager(tab='mine'){
   const list=el('div','fp221-list');m.body.append(list);
   const load=async(q='',page=0,append=false)=>{try{const d=await api('list',{q,page,sort:sort.value});if(tab==='added'&&!d.registered)d.added=(await Promise.all(arr('guest-packs').slice(0,30).map(id=>api('pack',{id}).then(r=>r.pack).catch(()=>null)))).filter(Boolean);if(modal!==m)return;if(!append){list.querySelectorAll('video[data-src]').forEach(v=>{m.observer?.unobserve(v);releaseVideo226(v);});list.replaceChildren();}if(tab==='mine'){if(d.registered)list.append(btn('Создать набор',async()=>{const title=prompt('Название набора');if(!title?.trim())return;try{await api('create',{title});openManager(tab);}catch(e){m.status.textContent=error(e);}}));else list.append(el('p','','Создание наборов доступно после входа.'));
       for(const p of d.own){const row=el('div','fp221-pack-row');row.append(el('strong','',p.title),el('small','',p.items.length+' стикеров · '+({pending:'На проверке',rejected:'Отклонён: '+p.reason,approved:'Одобрен',changes:'Есть неопубликованные изменения',draft:'Личный'}[p.status]||p.status)),btn('Открыть и редактировать',()=>managePack(p.id)));list.append(row);}}
-      else if(tab==='gifs'){if(d.registered)list.append(btn('Добавить GIF',()=>chooseEditor('gif')));for(const i of d.gifs){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),dangerButton2261('Удалить',()=>confirmDeleteGIF2261(i,{back:()=>openManager('gifs'),done:()=>openManager('gifs')})));list.append(row);}}
+      else if(tab==='gifs'){if(d.registered)list.append(btn('Добавить GIF',()=>chooseGIFFile2271(()=>{if(modal===m)void load();})));for(const i of d.gifs){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),dangerButton2261('Удалить',()=>confirmDeleteGIF2261(i,{back:()=>openManager('gifs'),done:()=>openManager('gifs')})));list.append(row);}}
       else if(tab==='favorite'){const known=[...d.own,...d.added,...d.public].flatMap(p=>p.items).concat(d.gifs),fav=d.registered?d.marks.filter(x=>x.kind==='favorite').map(x=>x.item):arr('favorite-ids').map(id=>known.find(x=>x.id===id)).filter(Boolean);for(const i of fav){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),btn('Убрать',async()=>{await mark(i,'favorite',true);load();}));list.append(row);}for(const slug of arr('klipy-favorite')){const row=el('div','fp221-pack-row');row.append(el('span','','GIF · KLIPY'),btn('Убрать',()=>{write(scoped('klipy-favorite'),arr('klipy-favorite').filter(x=>x!==slug));load();}));list.append(row);}}
       else{const packs=tab==='added'?d.added:d.public;for(const [index,p] of packs.entries()){const row=el('div','fp221-pack-row');row.append(el('strong','',p.title),el('small','',p.items.length+' стикеров · @'+p.author),btn('Открыть',()=>openPack(p.id)));if(tab==='added'){const reorder=async(ids)=>{if(account())await api('order',{ids});else write(scoped('guest-packs'),ids);load();};
         const move=delta=>{if(index+delta<0||index+delta>=packs.length)return;const ids=packs.map(x=>x.id);[ids[index],ids[index+delta]]=[ids[index+delta],ids[index]];void reorder(ids);};const up=btn('Выше',()=>move(-1),'up'),down=btn('Ниже',()=>move(1),'down');up.disabled=index===0;down.disabled=index===packs.length-1;row.append(up,down);
@@ -358,6 +358,51 @@ async function managePack(id){const m=showModal('Редактировать на
   m.body.append(el('p','','Доступ: '+p.visibility+' · '+p.status));for(const [v,label] of [['private','Личный'],['link','По ссылке'],['public','Отправить на модерацию']])m.body.append(btn(label,async()=>{if(v!=='private'&&!confirm('Сделать изображения набора доступными другим пользователям?'))return;try{await api('visibility',{id,visibility:v});managePack(id);}catch(e){m.status.textContent=error(e);}}));
   m.body.append(btn('Поделиться',()=>openPack(id)),btn('Удалить набор',async()=>{if(confirm('Удалить набор? Уже отправленные стикеры сохранятся в чатах.')){await api('delete',{id});openManager();}}));
   }catch(e){m.status.textContent=error(e);}}
+// Ready animations are personal library imports, not editor projects.
+// Keep the original bytes and use the existing authenticated upload/validation.
+let gifImport2271=null;
+function gifNotice2271(text){
+  const node=el('div','p-toast206',text);node.setAttribute('role','status');node.dataset.gifImport2271='1';document.body.append(node);return node;
+}
+async function addOriginalGIF2271(source,{name='',allowed=()=>true,onSaved}={}){
+  const identity=localKey(),generation=accountGeneration;
+  const sameAccount=()=>account()&&localKey()===identity&&accountGeneration===generation;
+  if(!sameAccount()||!allowed()||gifImport2271?.identity===identity)return;
+  const job={identity,notice:gifNotice2271('Добавляем GIF…')};gifImport2271=job;
+  let finished=false;
+  const say=text=>{if(!sameAccount())return;job.notice.textContent=text;finished=true;};
+  try{
+    const file=await (typeof source==='function'?source():source);
+    if(!sameAccount()||!allowed())return;
+    if(!file?.size)throw Error('INVALID_IMAGE');
+    if(file.size>8*1024*1024)throw Error('IMAGE_TOO_LARGE');
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('INVALID_IMAGE'));reader.readAsDataURL(file);});
+    if(!sameAccount()||!allowed())return;
+    const result=await api('upload',{kind:'gif',name:name||file.name?.replace(/\.[^.]+$/,'').slice(0,80)||'GIF',data,reuseExisting:true});
+    if(!sameAccount())return;
+    refreshPersonalGIF2261();
+    onSaved?.();
+    say(result.reused?'GIF уже есть в «Мои GIF»':'GIF добавлена в «Мои GIF»');
+  }catch(e){
+    if(sameAccount()&&allowed())say(e?.message==='FORWARD_FORBIDDEN'?'Пересылка запрещена':error(e));
+  }finally{
+    if(gifImport2271===job)gifImport2271=null;
+    if(finished&&sameAccount())setTimeout(()=>job.notice.remove(),2400);else job.notice.remove();
+  }
+}
+function chooseGIFFile2271(onSaved){
+  if(!account()){alert('Добавление GIF доступно только зарегистрированным пользователям.');return;}
+  if(gifImport2271?.identity===localKey())return;
+  const identity=localKey(),generation=accountGeneration;
+  const input=el('input');input.type='file';input.accept='image/gif,image/webp,video/*,.gif,.webp,.mp4';
+  input.onchange=()=>{
+    const file=input.files?.[0];if(!file||localKey()!==identity||accountGeneration!==generation||!account())return;
+    // Retain the existing explicit video-to-GIF workflow for other videos.
+    if(file.type.startsWith('video/')&&file.type!=='video/mp4'&&!/\.mp4$/i.test(file.name)){void editor(file,'gif','');return;}
+    void addOriginalGIF2271(file,{onSaved});
+  };
+  input.click();
+}
 function chooseEditor(kind,pack='',source=null){
   if(!account()){alert('Создание доступно только зарегистрированным пользователям.');return;}
   if(source){void editor(source,kind,pack);return;}
@@ -423,15 +468,30 @@ function flushExternal(q){
     const batch=pending.slice(offset,offset+24);batch.forEach(([,entry])=>entry.started=true);
     const fail=e=>batch.forEach(([,entry])=>entry.reject(e));
     if(q.identity!==localKey()||!isRoomViewCurrent170(q.view)){fail(Error('ROOM_CHANGED'));batch.forEach(([id])=>q.entries.delete(id));continue;}
-    void requestGIF('items',{slugs:batch.map(([id])=>id).join(',')},q.view.context?.signal).then(data=>{
-      const items=resultItems(data),found=new Map(items.map(item=>[item.slug,item]));
-      // A single-item response was the working contract in 221. Never
-      // assign an unmatched item by index when resolving multiple slugs.
+    void requestGIF('items',{slugs:batch.map(([id])=>id).join(',')},q.view.context?.signal).then(async data=>{
+      const items=resultItems(data),found=new Map(items.map(item=>[item.slug,item])),missing=[];
+      // Never map an ambiguous multi-item response by index. A legacy alias
+      // can still resolve through the provider's working single-item path.
       for(const [id,entry] of batch){
         const item=found.get(id)||(batch.length===1&&items.length===1?items[0]:null);
-        if(item&&rendition(item,'hd'))entry.resolve(item);else entry.reject(Error('UNAVAILABLE'));
+        if(item&&rendition(item,'hd'))entry.resolve(item);
+        else if(batch.length>1)missing.push([id,entry]);
+        else entry.reject(Error('UNAVAILABLE'));
       }
-    },fail).finally(()=>{for(const [id] of batch)q.entries.delete(id);});
+      // Only unmatched references get one fallback, sequentially and
+      // deduplicated for this room generation. No persistent provider cache.
+      for(const [id,entry] of missing){
+        if(q.identity!==localKey()||!isRoomViewCurrent170(q.view)){entry.reject(Error('ROOM_CHANGED'));continue;}
+        try{
+          const one=resultItems(await requestGIF('items',{slugs:id},q.view.context?.signal));
+          if(one.length===1&&rendition(one[0],'hd'))entry.resolve(one[0]);
+          else entry.reject(Error('UNAVAILABLE'));
+        }catch(e){
+          entry.reject(e);
+          if(e.message==='KLIPY_429'){for(const [,remaining] of missing)remaining.reject(e);break;}
+        }
+      }
+    },fail).catch(fail).finally(()=>{for(const [id] of batch)q.entries.delete(id);});
   }
 }
 function trackAnimation(row,view,element,update,stop){
@@ -587,7 +647,7 @@ function decorateImageAnimation2262(row,view,tile,img,item,isGIF){
     finally{loading=false;if(controller===c)controller=null;if(c.signal.aborted&&admitted()&&!failed)void update();}
   };
   if(isGIF)img.addEventListener('load',()=>{if(img.dataset.full221&&row.classList.contains('fp2262-gif-message'))sizeGIF2262(tile,img.naturalWidth,img.naturalHeight);});
-  trackAnimation(row,view,img,update,()=>{disposed=true;stop();});
+  trackAnimation(row,view,tile,update,()=>{disposed=true;stop();});
 }
 function decorate(row,message,text,view){
   const p=parse(text),media=Array.isArray(message.media)?message.media:[];
@@ -628,7 +688,7 @@ function header(view){
   updateBadge();
 }
 function messageMenu(context,menu,build,closeContext,sourceFile){
-  const row=context.original,p=row?.dataset.expression221;
+  const row=context.original,p=row?.dataset.expression221||(context.mediaKind==='gif'||row?.classList.contains('fp2262-gif-message')?'gif':'');
   if(!p)return;
   if(p==='klipy'){
     const slug=row.dataset.expressionAsset221;if(!window.FPMessagePreview225.validProviderSlug(slug))return;
@@ -643,7 +703,11 @@ function messageMenu(context,menu,build,closeContext,sourceFile){
   }
   if(pack){const open=build('▦','Открыть набор',()=>{closeContext();openPack(pack);});menu.append(open);open.hidden=true;void api('pack',{id:pack}).then(()=>{if(open.isConnected)open.hidden=false;}).catch(()=>{});}
   if(account()&&sourceFile){
-    const save=build(svg('plus'),p==='gif'?'Добавить GIF':'Сохранить стикер',async()=>{closeContext();try{const file=await sourceFile();chooseEditor(p==='gif'?'gif':'sticker','',file);}catch{alert('Изображение недоступно или пересылка запрещена.');}});
+    const save=build(svg('plus'),p==='gif'?'Добавить GIF':'Сохранить стикер',async()=>{
+      const view=captureRoomView170();closeContext();
+      if(p==='gif'){void addOriginalGIF2271(sourceFile,{name:'GIF',allowed:()=>isRoomViewCurrent170(view)});return;}
+      try{const file=await sourceFile();chooseEditor('sticker','',file);}catch{alert('Изображение недоступно или пересылка запрещена.');}
+    });
     save.hidden=true;menu.append(save);void window.FPForward214?.eligible(roomId,[context.messageId]).then(ok=>{if(save.isConnected&&state.roomId===roomId)save.hidden=!ok;});
   }
 }
@@ -659,10 +723,10 @@ async function moderation(){
     m.body.append(el('h3','','Журнал'));for(const log of d.log)m.body.append(el('p','',new Date(log.created).toLocaleString()+' · '+log.action+' · '+(log.reason||'—')));
   }catch(e){m.status.textContent=error(e);}
 }
-window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,lookupExternal,rendition,api,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
+window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
 window.addEventListener('fpchat:room-context-ended',()=>{close();closeModal();});
 window.addEventListener('fpchat:boot-ready',()=>{const url=new URL(location.href),id=url.searchParams.get('stickerPack');if(id&&/^[a-f0-9-]{36}$/i.test(id)){url.searchParams.delete('stickerPack');history.replaceState(history.state,'',url.href);openPack(id);}}, {once:true});
-window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;close();closeModal();});
+window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;gifImport2271?.notice.remove();close();closeModal();});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&(active||modal)&&back()){e.preventDefault();e.stopImmediatePropagation();}},true);
 let domWired=false;function wireDOM(){if(domWired||!window.FPDOM173)return;domWired=true;FPDOM173.on('message','unmounted',({node})=>{if(!node.isConnected)for(const dispose of animationRows.get(node)||[])dispose();});}
 wireDOM();window.addEventListener('fpchat:boot-ready',wireDOM,{once:true});

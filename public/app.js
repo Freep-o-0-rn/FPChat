@@ -244,7 +244,6 @@ class FPMediaManager177Class {
   async libraryPage(roomId,options={},signal){
     const deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
     if(!deviceId)throw Error('Room access unavailable');
-    if(options.kind==='gif')return this.gifLibraryPage(roomId,options,signal);
     const filter=['media','image','video'].includes(options.kind||'media'),preview=window.FPMessagePreview225;
     // The original caption is encrypted. Classify locally with the room key,
     // never publish a new plaintext expression flag to the server.
@@ -276,32 +275,6 @@ class FPMediaManager177Class {
       if(options.around||data.items.length||!data.hasMore||!data.nextCursor||data.nextCursor===cursor)return data;
       cursor=data.nextCursor;
     }
-  }
-
-  // Existing authorized history; expression classification stays on-device.
-  async gifLibraryPage(roomId,options={},signal){
-    const deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
-    const key=await getRoomKey(roomId),preview=window.FPMessagePreview225;
-    if(!deviceId||!key)throw Error('Room access unavailable');
-    const items=[],cursor=options.cursor;
-    const limit=Math.min(100,Math.max(1,Number(options.limit)||60));
-    const query=new URLSearchParams({deviceId,limit:String(limit),...(cursor?{before:String(cursor)}:{})});
-    const res=await fetch('/api/rooms/'+encodeURIComponent(roomId)+'/messages?'+query,{cache:'no-store',signal});
-    const data=await res.json();
-    if(!res.ok||!Array.isArray(data.messages))throw Error('GIF library '+res.status);
-    for(const m of [...data.messages].reverse()){
-      if(signal?.aborted)throw new DOMException('Aborted','AbortError');
-      const media=Array.isArray(m.media)?m.media:[];
-      const candidate=m.type==='text'||media.some(i=>preview.isNativeGIF(i)||i.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(i.mime_type||'')||i.media_kind==='image'&&/^image\/webp(?:;|$)/i.test(i.mime_type||''));
-      if(!candidate)continue;
-      const plain=await decryptMessage2011(roomId,m,key).catch(()=>null),p=preview.parse(plain);
-      const meta={message_id:m.id,created_at:m.created_at,sender_name:m.sender_name};
-      if(m.type==='text'&&p?.kind==='klipy')items.push({...meta,source:'klipy',slug:p.id});
-      else if(m.type==='media'&&p?.kind!=='sticker')for(const item of media)if(preview.isGIFMedia(item,plain))items.push({...item,...meta,source:'local'});
-    }
-    if(signal?.aborted)throw new DOMException('Aborted','AbortError');
-    const next=Number(data.nextCursor),hasMore=Boolean(data.hasMore&&next>0&&(!cursor||next<Number(cursor)));
-    return {items,hasMore,nextCursor:hasMore?next:null};
   }
 
   current() {
@@ -1816,7 +1789,6 @@ async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{not
   }
   const text=await decryptRoomText(roomId,message).catch(()=>'[cannot decrypt]');
   if(!hasLocalRoomState(roomId))return;
-  if(window.FPMessagePreview225.parse(text)?.kind==='klipy')window.FPRoomMedia191?.invalidate(roomId,messageId);
   // Decryption yields. Re-evaluate the destination rather than retaining an
   // obsolete box or treating an opening/just-opened room as background.
   if(window.FPRoomContext170?.pending()?.roomId===roomId)bufferRoomMessage(roomId,message,false);

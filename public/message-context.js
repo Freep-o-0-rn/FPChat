@@ -920,7 +920,7 @@
   });
 
   // Back/Escape must remain responsive during the action-only guard.
-  window.FPMessageContext216=Object.freeze({openForMessage:openContext,copyImage:copyImage217,back:()=>{if(!contextState)return false;closeContext();return true;}});
+  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,back:()=>{if(!contextState)return false;closeContext();return true;}});
 
   window.FPDOM173?.on?.('chat', 'unmounted', () => {
     closeContextBoundary178();

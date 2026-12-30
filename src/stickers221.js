@@ -127,6 +127,12 @@ function installStickers221({app,db,post,authorized,current,check,staffGate,role
     const info=isMP4&&kind==='gif'?mp4Info(bytes):imageInfo(bytes);
     check(info,isMP4?'INVALID_MP4':'INVALID_IMAGE');
     check(kind!=='gif'||info.animated,'ANIMATION_REQUIRED');
+    // Quick copies reuse an identical private asset of this account only.
+    // Explicit editor uploads retain their previous naming/duplicate behavior.
+    if(kind==='gif'&&b.reuseExisting===true){
+      const existing=sql('SELECT '+itemSelect+" FROM sticker_assets221 WHERE owner=? AND kind='gif' AND pack IS NULL AND active=1 AND length(bytes)=? AND bytes=? ORDER BY created DESC,id LIMIT 1").get(s.account,bytes.length,bytes);
+      if(existing)return {item:dto(existing),reused:true};
+    }
     const quota=sql('SELECT count(*) n, COALESCE(sum(length(bytes)),0) bytes FROM sticker_assets221 WHERE owner=?').get(s.account);
     check(quota.n<500&&quota.bytes+bytes.length<=150*1024*1024,'QUOTA',409);
     const id=randomUUID();

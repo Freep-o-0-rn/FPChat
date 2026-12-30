@@ -24,7 +24,7 @@ run(async({newClient,errors})=>{
          item.file.md={gif:{url:'https://static.klipy.com/'+id+'-md.gif',width:80,height:300}};
          item.file.sm.gif.width=50;item.file.sm.gif.height=200;
        }
-       if(id==='legacy-alias')delete item.slug;
+       if(id==='legacy-alias'||id.startsWith('partial-legacy'))delete item.slug;
        return item;
      }):Array.from({length:page===3?8:24},(_,i)=>fixture((u.searchParams.get('q')||'trend')+'-'+page+'-'+i));
      await r.fulfill({headers:{'access-control-allow-origin':'*'},json:{result:true,data:{data:items,has_next:page<3}}});
@@ -126,6 +126,25 @@ run(async({newClient,errors})=>{
  const batches=requests.slice(count).filter(r=>r.endpoint==='items'&&r.slugs.includes('batch-'));
  assert.equal(batches.length,1);assert.deepEqual(batches[0].slugs.split(',').filter(s=>s.startsWith('batch-')).sort(),['batch-other','batch-same']);
  console.log('PASS 223: simultaneous visible KLIPY references batched and deduplicated');
+ // Returning to a room can expose several existing GIF references at once.
+ // Legacy provider aliases may have no canonical slug in a multi-item response.
+ const startPartial=requests.length;
+ await p.evaluate(()=>{
+   const box=document.getElementById('messages'),view=captureRoomView170();
+   box.querySelectorAll('[data-test-batch223]').forEach(n=>n.remove());
+   for(const slug of ['partial-legacy-a','partial-legacy-a','partial-normal']){
+     const row=document.createElement('div');row.className='msg bubble-wrap';row.dataset.testBatch223='1';
+     row.innerHTML='<div class="bubble"><div class="message-text"></div></div>';box.append(row);
+     FPExpressions221.decorate(row,{type:'text'},'[FPChat221:'+JSON.stringify({kind:'klipy',id:slug,pack:''})+']',view);
+   }
+   box.scrollTop=box.scrollHeight;
+ });
+ await p.waitForFunction(()=>[...document.querySelectorAll('[data-test-batch223] .fp221-external-gif')].filter(n=>!n.hidden&&n.naturalWidth>0).length===3,null,{timeout:12000});
+ const partial=requests.slice(startPartial).filter(r=>r.endpoint==='items'&&r.slugs.includes('partial-'));
+ assert.equal(partial.length,2);
+ assert.deepEqual(partial[0].slugs.split(',').sort(),['partial-legacy-a','partial-normal']);
+ assert.equal(partial[1].slugs,'partial-legacy-a');
+ console.log('PASS 227.1: unmatched legacy alias in a batch recovered automatically, with a single deduplicated fallback');
  // Build 224: the server can return unusable variants, or a single legacy
  // reference without a canonical slug. Both recover without provider storage.
  await p.evaluate(()=>{

@@ -290,9 +290,25 @@
         const original=item.original_name_iv&&item.original_name_ciphertext?await decryptText(item.original_name_iv,item.original_name_ciphertext,sourceKey):'media';
         const encName=await encryptText(original,targetKey);
         Object.assign(fields,{originalNameCiphertext:encName.ciphertext,originalNameIv:encName.iv,width:item.width||0,height:item.height||0});
-        if(kind!=='file'&&item.has_thumbnail214){
-          const thumb=await readEncryptedMedia174(base+'/thumb'+query,'image/jpeg',sourceKey,{signal});
-          const encThumb=await wrapBlob(thumb,targetKey);fields.thumbSizeBytes=thumb.size;fields.thumbEncryptedSizeBytes=encThumb.size;fd.append('encryptedThumbnail',encThumb,'thumb.bin');
+        if(kind!=='file'){
+          let thumb=null;
+          if(item.has_thumbnail214){
+            try{thumb=await readEncryptedMedia174(base+'/thumb'+query,'image/webp',sourceKey,{signal});}
+            catch(e){
+              // A missing or damaged preview is not the original attachment.
+              // Keep transport/access errors visible and never bypass a 403.
+              if(signal.aborted||!(e.message==='Media 404'||e.name==='OperationError'||e.name==='DataError'))throw e;
+            }
+          }
+          if(!thumb?.size){
+            assertActive(d);
+            try{const preview=await (kind==='image'?createImageThumbBlob(plain):createVideoThumbBlob(plain));thumb=preview.thumbnailBlob;}
+            catch{ /* Some old formats cannot produce a local thumbnail. */ }
+          }
+          assertActive(d);
+          if(thumb?.size){
+            const encThumb=await wrapBlob(thumb,targetKey);fields.thumbSizeBytes=thumb.size;fields.thumbEncryptedSizeBytes=encThumb.size;fd.append('encryptedThumbnail',encThumb,'thumb.bin');
+          }
         }
       }
       for(const [k,v] of Object.entries(fields))fd.append(k,String(v));

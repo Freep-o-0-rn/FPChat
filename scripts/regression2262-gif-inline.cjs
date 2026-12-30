@@ -92,6 +92,24 @@ run(async({newClient,temp,errors})=>{
  await page.waitForFunction(id=>{const img=document.querySelector('.msg[data-message-id="'+id+'"] .media-thumb');return img&&img.dataset.full221&&img.naturalWidth===72;},lastNative.id);
  await native.locator('.media-tile').click();
  assert.equal(await page.locator('#mediaViewerRoot .media-viewer-overlay').count(),0);
+ // Repeat the actual exit / entry route, with auto-loading enabled and no manual tap.
+ await page.evaluate(()=>FPExpressions221.setAutoloadGIF(true));
+ const timeOrigin=await page.evaluate(()=>performance.timeOrigin);
+ for(let attempt=0;attempt<2;attempt++){
+   await page.locator('#backMob').click();
+   await page.waitForFunction(()=>!state.roomId);
+   await page.evaluate(id=>openChat(id),fixture.room);
+   await page.waitForFunction(id=>chatViewReadyRoomId===id,fixture.room);
+   for(const [id,selector] of [[latest.id,'.fp221-external-gif'],[lastNative.id,'.media-thumb'],[lastMP4.id,'.fp226-chat-gif']]){
+     await row(id).scrollIntoViewIfNeeded();
+     await page.waitForFunction(({id,selector})=>{
+       const node=document.querySelector('.msg[data-message-id="'+id+'"] '+selector);
+       return node&&!node.hidden&&(node.tagName==='VIDEO'?node.readyState>=2&&!node.paused:node.naturalWidth>0&&(selector!=='.media-thumb'||node.dataset.full221));
+     },{id,selector},{timeout:12000});
+   }
+ }
+ assert.equal(await page.evaluate(()=>performance.timeOrigin),timeOrigin);
+ console.log('PASS 227.1: auto-load after two same-session exits and reentries, native GIF, MP4 and KLIPY');
  for(const width of [320,390,1100]){
    await page.setViewportSize({width,height:844});
    const sizes=await page.evaluate(({ids})=>ids.map(id=>{
@@ -113,12 +131,6 @@ run(async({newClient,temp,errors})=>{
    return [a.items,v.items,i.items].map(items=>items.map(x=>x.public_id));
  },fixture.room);
  assert.deepEqual(pages,[['normal-video','normal-photo'],['normal-video'],['normal-photo']]);
- const gifPages=await page.evaluate(async room=>{
-   const first=await FPMediaManager177.libraryPage(room,{kind:'gif',limit:60});
-   const second=await FPMediaManager177.libraryPage(room,{kind:'gif',limit:60,cursor:first.nextCursor});
-   return {sources:first.items.map(i=>i.source),local:[...first.items,...second.items].filter(i=>i.source==='local').map(i=>i.public_id),hasMore:second.hasMore};
- },fixture.room);
- assert.equal(gifPages.sources[0],'klipy');assert.equal(gifPages.local.length,66);assert(!gifPages.local.includes('normal-video'));assert(!gifPages.hasMore);
  await local.locator('.media-tile').click({button:'right'});
  await page.locator('.message-context-root').waitFor();
  await page.waitForTimeout(450);
@@ -126,18 +138,8 @@ run(async({newClient,temp,errors})=>{
  assert.equal(await page.locator('#mediaViewerRoot .media-viewer-overlay').count(),0);
  assert.equal(await page.locator('.message-context-viewer-hidden').count(),0);
  await page.evaluate(()=>FPMessageContext216.back());
- await page.locator('#roomInfo191').click();
- await page.locator('[data-media-kind191=gif]').click();
- const gifTile=page.locator('.fp-media227-gif-tile[data-message-id="'+latest.id+'"]');
- await gifTile.waitFor();
- assert.equal(await page.locator('.fp-media227-gif-grid').count(),2);
- await gifTile.click();
- await page.locator('.message-context-root').waitFor();
- assert.equal(await page.locator('#mediaViewerRoot .media-viewer-overlay').count(),0);
- assert.equal(await page.locator('.message-context-menu').getByRole('button',{name:'В избранное',exact:true}).count(),1);
- await page.evaluate(()=>FPMessageContext216.back());
- console.log('PASS 227: dedicated paged GIF library with separate KLIPY grid, GIF context preview and source navigation never enter full viewer');
  await page.locator('#roomInfo191').click();await page.locator('.fp-media191-tile').first().waitFor();
+ assert.deepEqual(await page.locator('[data-media-kind191]').evaluateAll(nodes=>nodes.map(n=>n.dataset.mediaKind191)),['media','image','video','file','audio','checklist']);
  assert.equal(await page.locator('.fp-media191-tile').count(),2);
  await page.locator('.fp-media191-tile').first().click();
  await page.waitForFunction(()=>{const v=document.querySelector('#mediaViewerRoot [data-slot=current] video');return v&&v.controls&&!v.loop&&v.readyState>=2;});

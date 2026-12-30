@@ -14,23 +14,6 @@ async function thumb(a,item,img,signal){
  const url=URL.createObjectURL(blob);a.urls.add(url);img.src=url;
  }catch{if(live(a)&&!signal.aborted&&img.isConnected)img.alt='Нет превью';}
 }
-async function jumpGIF(a,id){
- if(!live(a))return;
- const view=a.view;close();await findAndFocusReplyMessage(Number(id));
- if(!isRoomViewCurrent170(view))return;
- const row=findMessageElement(id);
- if(row?.isConnected)window.FPMessageContext216?.openForMessage(row,row.querySelector('.media-tile')||row.querySelector('.fp223-external-frame')||row);
-}
-async function externalThumb(a,item,img,signal){
- if(!window.FPExpressions221?.autoloadGIF()||signal.aborted)return;
- try{
-  const data=await window.FPExpressions221.lookupExternal(a.view,item.slug);
-  if(!live(a)||signal.aborted||!img.isConnected)return;
-  // Direct provider rendition, no proxy or persistent media cache.
-  const url=window.FPExpressions221.rendition(data,'sm','jpg')||(window.FPExpressions221.autoplay()?window.FPExpressions221.rendition(data,'sm','gif'):null);
-  if(url){img.referrerPolicy='no-referrer';img.src=url;}
- }catch{}
-}
 function jump(a,id){if(!live(a))return;close();void findAndFocusReplyMessage(Number(id));}
 async function load(a,cursor=null,preserve=false){
  if(!live(a))return;
@@ -42,25 +25,7 @@ async function load(a,cursor=null,preserve=false){
  a.content.replaceChildren();a.next=data.hasMore?data.nextCursor:null;
  a.prev.disabled=!a.stack.length;a.more.disabled=!a.next;
  a.pageLabel.textContent='Страница '+(a.stack.length+1);
- if(!data.items.length){a.content.append(el('div','fp-media191-status',a.kind==='gif'&&a.next?'В этой части истории нет GIF. Можно посмотреть более старые сообщения.':'Здесь пока ничего нет'));return;}
- if(a.kind==='gif'){
-   const pending=[];
-   for(const [source,label] of [['local','GIF из чата'],['klipy','KLIPY']]){
-     const items=data.items.filter(i=>i.source===source);if(!items.length)continue;
-     a.content.append(el('h3','fp-media191-month',label));const grid=el('div','fp-media191-grid fp-media227-gif-grid');a.content.append(grid);
-     for(const item of items){
-       const b=button('',()=>void jumpGIF(a,item.message_id));b.className='fp-media191-tile fp-media227-gif-tile';b.dataset.messageId=String(item.message_id);b.setAttribute('aria-label','Перейти к GIF в чате');
-       b.oncontextmenu=e=>{e.preventDefault();void jumpGIF(a,item.message_id);};
-       const img=el('img');img.alt='';img.draggable=false;img.decoding='async';img.hidden=true;img.onload=()=>{if(live(a)&&!signal.aborted)img.hidden=false;};
-       b.append(el('span','fp-media227-gif-label','GIF'),img);grid.append(b);pending.push([img,item]);
-     }
-   }
-   // Observe the tile, not the initially hidden image.
-   const byTile=new Map(pending.map(([img,item])=>[img.parentElement,[img,item]]));
-   a.observer=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;a.observer?.unobserve(entry.target);const [img,item]=byTile.get(entry.target)||[];if(item)void (item.source==='klipy'?externalThumb(a,item,img,signal):thumb(a,item,img,signal));}},{root:a.content,rootMargin:'120px'});
-   for(const [b] of byTile)a.observer.observe(b);
-   a.content.scrollTop=savedTop;return;
- }
+ if(!data.items.length){a.content.append(el('div','fp-media191-status','Здесь пока ничего нет'));return;}
  const visual=['media','image','video'].includes(a.kind);
  let group=null,month=null;const pending=[];
  for(const item of data.items){
@@ -105,7 +70,7 @@ function open(room,initialKind='media'){
  a.prev=button('‹ Новее',()=>{if(a.stack.length)void load(a,a.stack.pop());});
  a.more=button('Старее ›',()=>{if(a.next){a.stack.push(a.cursor);void load(a,a.next);}});
  footer.append(a.prev,label,a.more);const panel=el('div','fp-media191-panel');panel.append(head,info,tabs,content,footer);root.append(panel);root.onclick=e=>{if(e.target===root)close();};
- for(const [kind,name] of [['media','Медиа'],['image','Фото'],['video','Видео'],['gif','GIF'],['file','Файлы'],['audio','Голосовые'],['checklist','Списки']]){
+ for(const [kind,name] of [['media','Медиа'],['image','Фото'],['video','Видео'],['file','Файлы'],['audio','Голосовые'],['checklist','Списки']]){
   const b=button(name,()=>{if(!live(a)||a.kind===kind)return;a.kind=kind;a.stack=[];for(const x of tabs.children)x.setAttribute('aria-selected',String(x===b));void load(a);});b.dataset.mediaKind191=kind;b.setAttribute('role','tab');b.setAttribute('aria-selected',String(kind===a.kind));tabs.append(b);
  }
  tabs.setAttribute('role','tablist');active=a;document.body.append(root);a.release=window.FPLayer173?.claim('modal','room-media191');
