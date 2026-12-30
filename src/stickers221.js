@@ -2,6 +2,7 @@
 // Account-owned reusable media, separate from encrypted chat messages. Public
 // releases are immutable snapshots; edits never bypass moderation.
 const {randomUUID}=require('node:crypto');
+const {mp4Info}=require('./mp4-gif226');
 const MAX_BYTES=8*1024*1024, MAX_PIXELS=4096*4096;
 const boundedAnimation=(frames,duration,pixels)=>frames>0&&frames<=180&&duration<=30000&&pixels<=70_000_000;
 function gifInfo(b,w,h){
@@ -113,7 +114,9 @@ function installStickers221({app,db,post,authorized,current,check,staffGate,role
     const s=authorized(req),kind=b.kind==='gif'?'gif':'sticker';let p=null;
     if(kind==='sticker'){p=owner(req,b.pack)[1];check(items(p.id).length<120,'LIMIT',409);}
     check(typeof b.data==='string'&&b.data.length<=Math.ceil(MAX_BYTES/3)*4&&/^[A-Za-z0-9+/]+={0,2}$/.test(b.data),'INVALID_IMAGE');
-    const bytes=Buffer.from(b.data,'base64'),info=imageInfo(bytes);check(info,'INVALID_IMAGE');
+    const bytes=Buffer.from(b.data,'base64'),isMP4=bytes.toString('ascii',4,8)==='ftyp';
+    const info=isMP4&&kind==='gif'?mp4Info(bytes):imageInfo(bytes);
+    check(info,isMP4?'INVALID_MP4':'INVALID_IMAGE');
     check(kind!=='gif'||info.animated,'ANIMATION_REQUIRED');
     const quota=sql('SELECT count(*) n, COALESCE(sum(length(bytes)),0) bytes FROM sticker_assets221 WHERE owner=?').get(s.account);
     check(quota.n<500&&quota.bytes+bytes.length<=150*1024*1024,'QUOTA',409);
@@ -170,7 +173,24 @@ function installStickers221({app,db,post,authorized,current,check,staffGate,role
     const s=current(req),a=sql('SELECT * FROM sticker_assets221 WHERE id=?').get(text(req.params.id));
     let review=false;if(req.query.review==='1'){try{staff(req);review=true;}catch{}}
     if(!canRead(a,s,review))return res.sendStatus(404);
-    res.set({'Content-Type':a.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Content-Disposition':'inline'}).send(a.bytes);
+    res.set({'Content-Type':a.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Content-Disposition':'inline'});
+    // Safari requires byte-range responses for a video source. Authorization
+    // above applies equally to the full file, HEAD and every requested range.
+    if(a.mime==='video/mp4'){
+      const size=a.bytes.length;res.set('Accept-Ranges','bytes');
+      const range=req.headers?.range;
+      if(range){
+        const match=/^bytes=(\d*)-(\d*)$/.exec(range);
+        let start=0,end=size-1;
+        if(match&&(match[1]||match[2])){
+          if(match[1]){start=Number(match[1]);if(match[2])end=Math.min(end,Number(match[2]));}
+          else start=Math.max(0,size-Number(match[2]));
+        }else start=size;
+        if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start){res.set('Content-Range','bytes */'+size);return res.sendStatus(416);}
+        res.status(206).set('Content-Range','bytes '+start+'-'+end+'/'+size).set('Content-Length',String(end-start+1));return res.send(a.bytes.subarray(start,end+1));
+      }
+    }
+    res.send(a.bytes);
   });
   // The public client key is necessary for the documented direct integration.
   // Never provide application secrets; only a specifically configured browser key.

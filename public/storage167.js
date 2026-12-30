@@ -83,6 +83,7 @@
 
   function classifyMedia(item, expression = null) {
     const kind = normalizeKind(item?.media_kind);
+    if (kind === 'video' && expression?.kind === 'gif' && item?.mime_type === 'video/mp4') return 'gif';
     if (kind !== 'image') return kind;
     if (expression?.kind === 'sticker' || expression?.kind === 'gif') return expression.kind;
     return /^image\/gif(?:;|$)/i.test(String(item?.mime_type || '')) ? 'gif' : 'image';

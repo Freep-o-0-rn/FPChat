@@ -205,3 +205,10 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-gl
 #appRoot .fp223-from-keyboard:not(.fp-expression221-full) .fp-expression221 {
   height:max(0px,calc(var(--fp223-enter-slot) - max(0px,var(--fp223-enter-base) - var(--fpchat-visible-height,100dvh))));
 }
+
+/* 226: a local MP4 is a GIF presentation, not a normal video tile. */
+#appRoot .fp-expression221-grid.gif > button .fp226-picker-video{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;border-radius:8px;pointer-events:none}
+#appRoot .fp-expression221-grid.gif > button:has(.fp226-picker-video){color:transparent;font-size:0;background:color-mix(in srgb,var(--panel) 92%,var(--muted))}
+.fp221-pack-row .fp226-picker-video{width:44px;height:44px;object-fit:contain}
+#appRoot .fp-expression221-message .media-tile.fp226-gif-tile{position:relative;max-width:100%;min-height:0;height:auto;overflow:hidden}
+#appRoot .fp-expression221-message .fp226-gif-tile img,#appRoot .fp-expression221-message .fp226-chat-gif{position:absolute;inset:0;display:block;width:100%;height:100%;max-height:240px;object-fit:contain;pointer-events:none;border-radius:inherit}

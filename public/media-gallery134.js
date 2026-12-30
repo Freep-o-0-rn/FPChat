@@ -120,7 +120,8 @@
       const key=String(v.messageMedia[v.index]?.public_id||'');
       const index=data.items.findIndex(i=>String(i.public_id)===key);
       if(index<0){window.FPRuntime169?.loading?.finish(trace,'cancelled');return;}
-      v.messageMedia=data.items;v.index=index;v.fpOlder=data.hasOlder;v.fpNewer=data.hasNewer;
+      const gifIds=new Set(v.messageMedia.filter(i=>i.__fpGif226).map(i=>i.public_id));
+      v.messageMedia=data.items.map(i=>gifIds.has(i.public_id)?{...i,__fpGif226:true}:i);v.index=index;v.fpOlder=data.hasOlder;v.fpNewer=data.hasNewer;
       renderMediaViewer134();
       window.FPRuntime169?.loading?.finish(trace);
     }catch(e){window.FPRuntime169?.loading?.fail(trace,'history',e);if(e.name!=='AbortError')console.warn('Media catalog unavailable',e);}
@@ -528,7 +529,10 @@
         video.preload = 'metadata';
         video.playsInline = true;
         if (active) {
-          video.controls = true;
+          const record=window.FPMessageStore172?.get(viewerState.fpRoomId,Number(item.message_id||item.__fpMessageId));
+          const gif=item.mime_type==='video/mp4'&&(item.__fpGif226||window.FPMessagePreview225?.kind(record?.text)==='gif');
+          if(gif){video.muted=true;video.defaultMuted=true;video.loop=true;}
+          video.controls = !gif;
           video.autoplay = true;
           video.addEventListener('loadedmetadata',()=>readyFilm216(viewerState,item,video),{once:true});
           video.addEventListener('loadeddata', () => video.play().catch(() => {}), { once: true });
