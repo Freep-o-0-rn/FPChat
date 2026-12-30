@@ -13,11 +13,6 @@
   let repairTask = null;
   let repairRequested = false;
 
-  function normalizeKind(value) {
-    const kind = String(value || '').toLowerCase();
-    return ['image', 'video', 'audio', 'file'].includes(kind) ? kind : 'file';
-  }
-
   function readMeta() {
     try {
       const parsed = JSON.parse(localStorage.getItem(META_KEY) || '{}');
@@ -31,15 +26,17 @@
     try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch {}
   }
 
-  function rememberMediaList(list) {
+  function rememberMediaList(list, text) {
     if (!Array.isArray(list)) return;
+    const owner = window.FPStorage167;
+    const expression = list.length === 1 ? window.FPExpressions221?.parse(text) : null;
     let changed = false;
     for (const item of list) {
       const publicId = String(item?.public_id || '').trim();
       if (!publicId) continue;
       const previous = mediaIndex.get(publicId);
       const next = {
-        kind: normalizeKind(item?.media_kind),
+        kind: owner.mergeKind(previous?.kind, owner.classifyMedia(item, expression)),
         bytes: Math.max(0, Number(item?.encrypted_size_bytes || item?.size_bytes || previous?.bytes || 0) || 0),
         thumbBytes: Math.max(0, Number(item?.thumb_encrypted_size_bytes || item?.thumb_size_bytes || previous?.thumbBytes || 0) || 0)
       };
@@ -89,18 +86,7 @@
       await cache.put(info.request, copy);
       if (clearing()) return;
 
-      const indexed = mediaIndex.get(info.publicId) || {};
-      const fallbackBytes = info.endpoint === 'thumb' ? indexed.thumbBytes : indexed.bytes;
-      const meta = readMeta();
-      meta[info.url] = {
-        publicId: info.publicId,
-        endpoint: info.endpoint,
-        kind: normalizeKind(indexed.kind),
-        bytes: Math.max(0, Number(headerBytes || 0) || Number(fallbackBytes || 0) || 0),
-        cachedAt: Date.now()
-      };
-      writeMeta(meta);
-      window.dispatchEvent(new CustomEvent('fpchat:storage-changed'));
+      window.FPStorage167?.recordCacheEntry(info, headerBytes, mediaIndex.get(info.publicId));
     } catch {}
   }
 
@@ -165,15 +151,16 @@
         if (!indexed) continue;
         const current = meta[info.url] || {};
         const bytes = info.endpoint === 'thumb' ? indexed.thumbBytes : indexed.bytes;
-        const nextKind = normalizeKind(indexed.kind);
+        const nextKind = window.FPStorage167.mergeKind(current.kind,indexed.kind);
         const nextBytes = Math.max(0, Number(current.bytes || 0) || Number(bytes || 0) || 0);
         if (current.publicId !== info.publicId || current.endpoint !== info.endpoint || current.kind !== nextKind || Number(current.bytes || 0) !== nextBytes) {
           meta[info.url] = {
-            publicId: info.publicId,
+            ...current, publicId: info.publicId,
             endpoint: info.endpoint,
             kind: nextKind,
             bytes: nextBytes,
-            cachedAt: Math.max(0, Number(current.cachedAt || 0) || Date.now())
+            cachedAt: Math.max(0, Number(current.cachedAt || 0) || Date.now()),
+            lastAccessAt: Math.max(0, Number(current.lastAccessAt || current.cachedAt || 0) || Date.now())
           };
           changed++;
         }
@@ -208,7 +195,7 @@
     if (typeof appendMessage !== 'function' || appendMessage.__fpStorage167CacheFix) return false;
     const base = appendMessage;
     const wrapped = function fpStorage167CacheFixAppend(box, message, text, mine, autoScroll = true) {
-      if (Array.isArray(message?.media)) rememberMediaList(message.media);
+      if (Array.isArray(message?.media)) rememberMediaList(message.media, text);
       return base.call(this, box, message, text, mine, autoScroll);
     };
     wrapped.__fpStorage167CacheFix = true;

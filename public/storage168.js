@@ -22,11 +22,6 @@
     return String(localStorage.getItem('fpchat:device-id') || '').trim();
   }
 
-  function normalizeKind(value) {
-    const kind = String(value || '').toLowerCase();
-    return ['image', 'video', 'audio', 'file'].includes(kind) ? kind : 'file';
-  }
-
   function readMeta() {
     try {
       const value = JSON.parse(localStorage.getItem(META_KEY) || '{}');
@@ -87,7 +82,7 @@
     for (const item of items) {
       const publicId = String(item?.public_id || '').trim();
       if (!publicId) continue;
-      const kind = normalizeKind(item?.media_kind);
+      const kind = window.FPStorage167.classifyMedia(item);
       records.push({
         url: new URL(`/api/media/${encodeURIComponent(publicId)}/blob?deviceId=${encodeURIComponent(dev)}`, location.href).href,
         publicId,
@@ -130,11 +125,12 @@
           ? Math.max(0, Number(item.thumb_encrypted_size_bytes || item.thumb_size_bytes || 0) || 0)
           : Math.max(0, Number(item.encrypted_size_bytes || item.size_bytes || 0) || 0);
         const next = {
-          publicId,
+          ...current, publicId,
           endpoint,
-          kind: normalizeKind(item.media_kind),
+          kind: window.FPStorage167.mergeKind(current.kind,window.FPStorage167.classifyMedia(item)),
           bytes: Math.max(0, Number(current.bytes || 0) || wantedBytes),
-          cachedAt: Math.max(0, Number(current.cachedAt || 0) || Date.now())
+          cachedAt: Math.max(0, Number(current.cachedAt || 0) || Date.now()),
+          lastAccessAt: Math.max(0, Number(current.lastAccessAt || current.cachedAt || 0) || Date.now())
         };
         if (current.publicId !== next.publicId || current.endpoint !== next.endpoint || current.kind !== next.kind || Number(current.bytes || 0) !== next.bytes || !current.cachedAt) {
           meta[url.href] = next;
@@ -207,11 +203,12 @@
     for (const hit of hits) {
       const current = meta[hit.url] || {};
       meta[hit.url] = {
-        publicId: hit.publicId,
+        ...current, publicId: hit.publicId,
         endpoint: hit.endpoint,
-        kind: hit.kind,
+        kind: window.FPStorage167.mergeKind(current.kind,hit.kind),
         bytes: Math.max(0, Number(hit.bytes || 0) || Number(current.bytes || 0) || 0),
-        cachedAt: Math.max(0, Number(current.cachedAt || 0) || Date.now())
+        cachedAt: Math.max(0, Number(current.cachedAt || 0) || Date.now()),
+          lastAccessAt: Math.max(0, Number(current.lastAccessAt || current.cachedAt || 0) || Date.now())
       };
     }
     writeMeta(meta);

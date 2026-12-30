@@ -40,7 +40,15 @@ const requestGIF=async(endpoint,params={},signal)=>{
   const j=await r.json();if(!j.result)throw Error('KLIPY_UNAVAILABLE');return j.data;
 };
 function resultItems(data){return Array.isArray(data)?data:Array.isArray(data?.data)?data.data:[];}
-function rendition(i,size='sm',type='gif'){return providerURL(i?.file?.[size]?.[type]?.url)||providerURL(i?.file?.hd?.[type]?.url)||providerURL(i?.file?.md?.[type]?.url);}
+function renditions(i,size='sm',type='gif'){
+  const seen=new Set(),out=[];
+  for(const key of [size,'hd','md','sm','xs']){
+    const f=i?.file?.[key]?.[type],url=providerURL(f?.url);
+    if(url&&!seen.has(url)){seen.add(url);out.push({...f,url});}
+  }
+  return out;
+}
+function rendition(i,size='sm',type='gif'){return renditions(i,size,type)[0]?.url||null;}
 const emotions=[['❤️','любовь'],['👍','согласие'],['👎','не нравится'],['🎉','праздник'],['😂','смех'],['😲','удивление'],['😢','грусть'],['😡','злость']];
 const emojis=[['Лица и эмоции','😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😋 😜 🤪 😎 🤓 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 😢 😭 😤 😠 😡 🤬 🤯 😳 🥺 😱 😨 😰 😴 🤔 🤭 🤫 🤗 🙄 😬 🤥 🤢 🤮 🤧 😷 🤒 🫠 🫡 💀 👻 🤡 💩'],['Жесты','👍 👎 👏 🙌 🤝 🤞 ✌️ 👌 🤌 👋 🤙 💪 🙏 🤟 🤘 ✊ 👊 🤛 🤜 ☝️ 👈 👉 👆 👇 🫶 🖐️ 🖖'],['Сердца','❤️ 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❤️‍🔥 💕 💞 💓 💗 💖 💘 💝'],['Животные','🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🦄 🐔 🐧 🐦 🦉 🐺 🐢 🦋 🐝 🐈 🐕'],['Еда','🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🍍 🥑 🍆 🍅 🍕 🍔 🍟 🌭 🍿 🍩 🍪 🎂 ☕ 🍵 🧃'],['Предметы','🎉 🎊 🎁 🎈 🎵 🎮 🎯 ⚽ 🏆 🚀 🚗 ✈️ 🌍 🔥 ⭐ 🌈 ☀️ 🌙 ❄️ ⚡ 💡 📱 💻 📷']];
 const tones=['','🏻','🏼','🏽','🏾','🏿'];
@@ -336,8 +344,13 @@ function flushExternal(q){
     const fail=e=>batch.forEach(([,entry])=>entry.reject(e));
     if(q.identity!==localKey()||!isRoomViewCurrent170(q.view)){fail(Error('ROOM_CHANGED'));batch.forEach(([id])=>q.entries.delete(id));continue;}
     void requestGIF('items',{slugs:batch.map(([id])=>id).join(',')},q.view.context?.signal).then(data=>{
-      const found=new Map(resultItems(data).map(item=>[item.slug,item]));
-      for(const [id,entry] of batch){const item=found.get(id);if(item&&rendition(item,'hd'))entry.resolve(item);else entry.reject(Error('UNAVAILABLE'));}
+      const items=resultItems(data),found=new Map(items.map(item=>[item.slug,item]));
+      // A single-item response was the working contract in 221. Never
+      // assign an unmatched item by index when resolving multiple slugs.
+      for(const [id,entry] of batch){
+        const item=found.get(id)||(batch.length===1&&items.length===1?items[0]:null);
+        if(item&&rendition(item,'hd'))entry.resolve(item);else entry.reject(Error('UNAVAILABLE'));
+      }
     },fail).finally(()=>{for(const [id] of batch)q.entries.delete(id);});
   }
 }
@@ -353,49 +366,67 @@ function trackAnimation(row,view,element,update,stop){
 }
 function decorateExternal(row,view,p){
   const label=row.querySelector('.message-text');if(!label)return;
-  const frame=el('div','fp223-external-frame'),img=el('img','fp221-external-gif'),action=btn('Загрузить GIF',()=>{manual=true;failed=false;void update();}),status=el('small','fp223-gif-status');
+  const frame=el('div','fp223-external-frame'),img=el('img','fp221-external-gif'),action=btn('Загрузить GIF',()=>{
+    manual=true;if(failed){failed=false;item=null;failedURLs.clear();singleRetry=true;}void update();
+  }),status=el('small','fp223-gif-status');
   img.referrerPolicy='no-referrer';img.decoding='async';img.alt='GIF';img.hidden=true;
   action.classList.add('fp223-gif-action');status.hidden=true;
   frame.append(img,action,status);label.replaceChildren(frame,el('small','fp223-gif-credit','KLIPY'));
-  let visible=false,disposed=false,loading=false,manual=false,failed=false,item=null;
-  const setSource=url=>{if(url){img.hidden=false;if(img.getAttribute('src')!==url)img.src=url;}else{img.hidden=true;img.removeAttribute('src');}};
-  const size=(w,h)=>{if(w>0&&h>0){const scale=Math.min(240/w,240/h);frame.style.width=Math.round(w*scale)+'px';frame.style.height=Math.round(h*scale)+'px';frame.style.aspectRatio=w+'/'+h;}};
-  img.onload=()=>{if(!frame.style.width)size(img.naturalWidth,img.naturalHeight);};
-  img.onerror=()=>{if(disposed)return;failed=true;setSource(null);action.hidden=false;action.textContent='Повторить';status.hidden=true;};
+  let visible=false,disposed=false,loading=false,manual=false,failed=false,item=null,sourceURL=null,singleRetry=false;
+  const failedURLs=new Set();
+  const admitted=()=>!disposed&&row.isConnected&&isRoomViewCurrent170(view)&&visible&&!document.hidden&&(autoloadGIF()||manual);
+  const setSource=url=>{
+    if(url){img.hidden=false;if(sourceURL!==url){sourceURL=url;img.src=url;}}
+    else{sourceURL=null;img.hidden=true;if(img.hasAttribute('src'))img.removeAttribute('src');}
+  };
+  const size=(w,h)=>{if(w>0&&h>0){const scale=Math.min(240/w,240/h);frame.style.width=Math.max(1,Math.round(w*scale))+'px';frame.style.height=Math.max(1,Math.round(h*scale))+'px';frame.style.aspectRatio=w+'/'+h;}};
+  const showAction=text=>{frame.classList.add('fp224-gif-placeholder');action.hidden=false;action.textContent=text;action.setAttribute('aria-label',text);status.hidden=true;};
+  const hideAction=()=>{frame.classList.remove('fp224-gif-placeholder');action.hidden=true;status.hidden=true;};
+  const showError=()=>{failed=true;setSource(null);showAction('Повторить');};
+  img.onload=()=>{if(sourceURL&&img.naturalWidth>0)size(img.naturalWidth,img.naturalHeight);};
+  img.onerror=()=>{
+    // Removing src on scrolling, tab hiding or disposing is not a CDN error.
+    if(!sourceURL||!admitted()||img.getAttribute('src')!==sourceURL)return;
+    failedURLs.add(sourceURL);setSource(null);void update();
+  };
   const update=async(next)=>{
     if(typeof next==='boolean')visible=next;
     if(disposed||!row.isConnected||!isRoomViewCurrent170(view))return;
-    const allowed=autoloadGIF()||manual,near=visible&&!document.hidden;
-    if(!allowed){setSource(null);action.hidden=false;action.textContent='Загрузить GIF';status.hidden=true;return;}
-    if(!near){
+    if(!autoloadGIF()&&!manual){setSource(null);showAction('Загрузить GIF');return;}
+    if(!visible||document.hidden){
       setSource(null);
       status.hidden=true;return;
     }
-    if(failed){action.hidden=false;action.textContent='Повторить';return;}
+    if(failed){showAction('Повторить');return;}
     if(!item){
-      if(loading)return;loading=true;action.hidden=true;status.hidden=false;status.textContent='Загрузка GIF…';
-      try{item=await lookupExternal(view,p.id);}
+      if(loading)return;loading=true;frame.classList.add('fp224-gif-placeholder');action.hidden=true;status.hidden=false;status.textContent='Загрузка GIF…';
+      try{
+        if(singleRetry){
+          singleRetry=false;
+          const items=resultItems(await requestGIF('items',{slugs:p.id},view.context?.signal));
+          item=items.length===1&&rendition(items[0],'hd')?items[0]:null;
+        }else item=await lookupExternal(view,p.id);
+      }
       catch{failed=true;}
       finally{loading=false;}
       if(disposed||!row.isConnected||!isRoomViewCurrent170(view))return;
-      if(!item){status.hidden=true;action.hidden=false;action.textContent='Повторить';manual=false;return;}
-      action.hidden=true;status.hidden=true;
-      // Re-check the toggle and visibility after the network request.
+      if(!item){showError();return;}
       return update();
     }
     status.hidden=true;img.alt=item.title||'GIF';
-    const play=autoplay()||manual,source=play?rendition(item,'hd'):rendition(item,'sm','jpg');
-    action.hidden=Boolean(source)&&play;action.textContent='Воспроизвести GIF';setSource(source);
-    if(source){
-      const f=item.file?.hd?.gif||item.file?.md?.gif||item.file?.sm?.gif;
-      const w=Number(f?.width),h=Number(f?.height);
-      size(w,h);
+    const play=autoplay()||manual;
+    const candidate=renditions(item,play?'hd':'sm',play?'gif':'jpg').find(f=>!failedURLs.has(f.url));
+    if(!candidate){
+      if(play)showError();else{setSource(null);showAction('Воспроизвести GIF');}
+      return;
     }
+    if(play)hideAction();else showAction('Воспроизвести GIF');
+    size(Number(candidate.width),Number(candidate.height));setSource(candidate.url);
   };
-  // Failed images can be retried deliberately; no automatic retry storms.
   action.addEventListener('click',e=>{e.stopPropagation();});
-  trackAnimation(row,view,frame,update,()=>{disposed=true;setSource(null);});
   action.hidden=autoloadGIF();
+  if(!action.hidden)showAction('Загрузить GIF');
+  trackAnimation(row,view,frame,update,()=>{disposed=true;setSource(null);});
 }
 function decorate(row,message,text,view){
   const p=parse(text);if(!p)return;const media=Array.isArray(message.media)?message.media:[];

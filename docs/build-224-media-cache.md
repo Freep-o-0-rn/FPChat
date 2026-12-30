@@ -1,0 +1,7 @@
+# Build 224 — managed cache / GIF recovery
+
+Base: build/223-gif-picker-polish. Uses the existing encrypted CacheStorage and physical mutation gate. The six categories represent cached encrypted originals and thumbnails, not server storage. Generic GIF MIME and decrypted expression markers classify existing copies; legacy sticker identity becomes available when the message is rendered. The browser's opaque HTTP cache and third-party provider bytes are not part of these totals. A missing size is recovered from the existing cached response without a network transfer.
+
+The device-local size option defaults to unlimited; 500 MiB, 1/2/5 GiB. Idle maintenance uses last access and never triggers the manual clear overlay, cancels downloads or removes message/pack/draft/key records. Age-based expiration remains tied to creation time. Quotas are best-effort: active I/O, browser storage errors or concurrent contexts can temporarily leave the cache above the chosen limit.
+
+External KLIPY GIFs continue using the direct provider API. Individual visible references use the original single-item response contract; multi-item matches remain by slug. Try the next allowed GIF rendition after image failure, ignore unmounted/hidden requests, preserve attribution and autoplay settings. Explicit retry resolves the reference again; no periodic retry storms or persistent provider caching. The regression tests mock KLIPY responses and CDN failures; real iOS PWA and production provider availability require device verification.

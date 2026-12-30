@@ -17,10 +17,19 @@ run(async({newClient,errors})=>{
    await p.route('**/api/stickers221/klipy-config',r=>r.fulfill({json:{enabled:true,key:'TEST_CLIENT',sandbox:true}}));
    await p.route('https://api.klipy.com/**',async r=>{
      const u=new URL(r.request().url()),endpoint=u.pathname.split('/').at(-1),page=Number(u.searchParams.get('page')||1);requests.push({endpoint,page,q:u.searchParams.get('q'),slugs:u.searchParams.get('slugs')});
-     const items=endpoint==='items'?u.searchParams.get('slugs').split(',').map(fixture):Array.from({length:page===3?8:24},(_,i)=>fixture((u.searchParams.get('q')||'trend')+'-'+page+'-'+i));
+     const items=endpoint==='items'?u.searchParams.get('slugs').split(',').map(id=>{
+       const item=fixture(id);
+       if(id==='fallback-hd'||id==='all-fail'){
+         item.file.hd.gif.url='https://static.klipy.com/'+id+'-hd.gif';
+         item.file.md={gif:{url:'https://static.klipy.com/'+id+'-md.gif',width:80,height:300}};
+         item.file.sm.gif.width=50;item.file.sm.gif.height=200;
+       }
+       if(id==='legacy-alias')delete item.slug;
+       return item;
+     }):Array.from({length:page===3?8:24},(_,i)=>fixture((u.searchParams.get('q')||'trend')+'-'+page+'-'+i));
      await r.fulfill({headers:{'access-control-allow-origin':'*'},json:{result:true,data:{data:items,has_next:page<3}}});
    });
-   await p.route('https://static.klipy.com/**',r=>{mediaRequests.push(r.request().url());return r.fulfill({contentType:'image/gif',body:gif});});
+   await p.route('https://static.klipy.com/**',r=>{mediaRequests.push(r.request().url());if(/fallback-hd-(hd|md)\.gif|all-fail/.test(r.request().url()))return r.fulfill({status:404,body:'not found'});return r.fulfill({contentType:'image/gif',body:gif});});
  });
  await p.waitForFunction(()=>window.FPExpressions221);
  await p.evaluate(()=>{window.confirm=()=>{throw Error('Unexpected GIF confirmation');};});
@@ -51,7 +60,7 @@ run(async({newClient,errors})=>{
  await p.locator('.fp-expression221-search input').fill('cat');await p.locator('.fp-expression221-search input').fill('cats');
  await p.getByRole('button',{name:'GIF cats-1-0',exact:true}).waitFor();assert.deepEqual(requests.filter(r=>r.endpoint==='search').map(r=>r.q),['cats']);
  await p.getByRole('button',{name:'GIF cats-1-0',exact:true}).click();
- await p.waitForFunction(()=>document.querySelector('.msg[data-expression221=klipy] .fp221-external-gif[src]'));
+ await p.waitForFunction(()=>document.querySelector('.msg[data-expression221=klipy] .fp221-external-gif[src]')?.naturalWidth>0);
  assert.equal(await panel.count(),1);assert.equal(await tab('GIF').getAttribute('class'),'fp-expression221-button selected');
  assert.equal(await input.inputValue(),'Че😀рновик');assert.equal(await p.getByRole('button',{name:'Открыть GIF · KLIPY',exact:true}).count(),0);
  console.log('PASS 223: no confirmation, full cell layout, compact height, auto pagination, debounced search, auto visible sent GIF and retained panel/draft');
@@ -117,5 +126,37 @@ run(async({newClient,errors})=>{
  const batches=requests.slice(count).filter(r=>r.endpoint==='items'&&r.slugs.includes('batch-'));
  assert.equal(batches.length,1);assert.deepEqual(batches[0].slugs.split(',').filter(s=>s.startsWith('batch-')).sort(),['batch-other','batch-same']);
  console.log('PASS 223: simultaneous visible KLIPY references batched and deduplicated');
+ // Build 224: the server can return unusable variants, or a single legacy
+ // reference without a canonical slug. Both recover without provider storage.
+ await p.evaluate(()=>{
+   const box=document.getElementById('messages'),view=captureRoomView170();
+   box.querySelectorAll('[data-test-batch223]').forEach(n=>n.remove());
+   const row=document.createElement('div');row.className='msg bubble-wrap';row.id='fallback224';
+   row.innerHTML='<div class="bubble"><div class="message-text"></div></div>';box.append(row);
+   FPExpressions221.decorate(row,{type:'text'},'[FPChat221:'+JSON.stringify({kind:'klipy',id:'fallback-hd',pack:''})+']',view);box.scrollTop=box.scrollHeight;
+ });
+ await p.waitForFunction(()=>document.querySelector('#fallback224 img')?.naturalWidth>0);
+ assert.match(await p.locator('#fallback224 img').getAttribute('src'),/fallback-hd\.gif$/);
+ assert.equal(await p.locator('#fallback224 .fp223-gif-action:visible').count(),0);
+ assert(mediaRequests.some(u=>u.endsWith('fallback-hd-hd.gif'))&&mediaRequests.some(u=>u.endsWith('fallback-hd-md.gif')));
+ await p.evaluate(()=>{
+   const box=document.getElementById('messages'),view=captureRoomView170();
+   document.getElementById('fallback224').remove();
+   const row=document.createElement('div');row.className='msg bubble-wrap';row.id='failed224';
+   row.innerHTML='<div class="bubble"><div class="message-text"></div></div>';box.append(row);
+   FPExpressions221.decorate(row,{type:'text'},'[FPChat221:'+JSON.stringify({kind:'klipy',id:'all-fail',pack:''})+']',view);box.scrollTop=box.scrollHeight;
+ });
+ await p.locator('#failed224').getByRole('button',{name:'Повторить',exact:true}).waitFor();
+ const failedGeometry=await p.locator('#failed224 .fp223-gif-action').evaluate(n=>({w:n.clientWidth,scroll:n.scrollWidth,height:n.clientHeight}));
+ assert(failedGeometry.w>=80&&failedGeometry.scroll<=failedGeometry.w+1,JSON.stringify(failedGeometry));
+ await p.evaluate(()=>{
+   const box=document.getElementById('messages'),view=captureRoomView170();
+   document.getElementById('failed224').remove();
+   const row=document.createElement('div');row.className='msg bubble-wrap';row.id='legacy224';
+   row.innerHTML='<div class="bubble"><div class="message-text"></div></div>';box.append(row);
+   FPExpressions221.decorate(row,{type:'text'},'[FPChat221:'+JSON.stringify({kind:'klipy',id:'legacy-alias',pack:''})+']',view);box.scrollTop=box.scrollHeight;
+ });
+ await p.waitForFunction(()=>document.querySelector('#legacy224 img')?.naturalWidth>0);
+ console.log('PASS 224: real decoded GIF after HD/MD failures, non-clipped retry, single legacy reference without slug');
  assert.deepEqual(errors,[]);
 }).catch(e=>{console.error(e);process.exitCode=1;});

@@ -6,6 +6,9 @@
 
   const CACHE_NAME = 'fpchat-media-v167';
   const META_KEY = 'fpchat:storage:cache-meta167';
+  const LIMIT_KEY = 'fpchat:storage:limit-mib224';
+  const LIMIT_VALUES = new Set([0, 500, 1024, 2048, 5120]);
+  let maintenanceTimer = 0, maintenanceTask = null, manualMutations = 0;
   const RETENTION_KEY = 'fpchat:storage:retention-days167';
   const AUTOLOAD_KEY = 'fpchat:storage:autoload167';
   const RETENTION_VALUES = new Set([0, 3, 7, 30]);
@@ -40,7 +43,7 @@
 
   function normalizeKind(value) {
     const kind = String(value || '').toLowerCase();
-    if (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'file') return kind;
+    if (['image', 'video', 'audio', 'file', 'gif', 'sticker'].includes(kind)) return kind;
     return 'file';
   }
 
@@ -78,16 +81,80 @@
     return safe;
   }
 
-  function rememberMediaList(list) {
+  function classifyMedia(item, expression = null) {
+    const kind = normalizeKind(item?.media_kind);
+    if (kind !== 'image') return kind;
+    if (expression?.kind === 'sticker' || expression?.kind === 'gif') return expression.kind;
+    return /^image\/gif(?:;|$)/i.test(String(item?.mime_type || '')) ? 'gif' : 'image';
+  }
+
+  // A decrypted expression marker is more specific than the HTTP inventory's
+  // generic image MIME. Keep the known category across scans and restarts.
+  function mergeKind(previous, incoming) {
+    if (incoming === 'sticker' || previous === 'sticker') return 'sticker';
+    if (incoming === 'gif' || previous === 'gif') return 'gif';
+    return normalizeKind(incoming || previous);
+  }
+
+  function rememberMediaList(list, text) {
     if (!Array.isArray(list)) return;
+    const expression = list.length === 1 ? window.FPExpressions221?.parse(text) : null;
     for (const item of list) {
       const publicId = String(item?.public_id || '').trim();
       if (!publicId) continue;
+      const prev = mediaIndex.get(publicId) || {};
       mediaIndex.set(publicId, {
-        kind: normalizeKind(item?.media_kind),
-        bytes: Math.max(0, Number(item?.encrypted_size_bytes || item?.size_bytes || 0) || 0),
-        thumbBytes: Math.max(0, Number(item?.thumb_encrypted_size_bytes || item?.thumb_size_bytes || 0) || 0)
+        kind: mergeKind(prev.kind, classifyMedia(item, expression)),
+        bytes: Math.max(0, Number(item?.encrypted_size_bytes || item?.size_bytes || prev.bytes || 0) || 0),
+        thumbBytes: Math.max(0, Number(item?.thumb_encrypted_size_bytes || item?.thumb_size_bytes || prev.thumbBytes || 0) || 0)
       });
+    }
+  }
+
+  function getLimitMiB() {
+    const value = Number(localStorage.getItem(LIMIT_KEY));
+    return LIMIT_VALUES.has(value) ? value : 0;
+  }
+
+  function setLimitMiB(value) {
+    const n = Number(value), safe = LIMIT_VALUES.has(n) ? n : 0;
+    try { localStorage.setItem(LIMIT_KEY, String(safe)); } catch {}
+    scheduleLimit();
+    return safe;
+  }
+
+  function cacheClearing() {
+    return manualMutations > 0 || window.FPStorage167ClearGuard?.isClearing?.() === true;
+  }
+
+  function scheduleLimit(delay = 400) {
+    if (!getLimitMiB() || maintenanceTimer) return;
+    maintenanceTimer = setTimeout(() => {
+      maintenanceTimer = 0;
+      if (cacheClearing() || maintenanceTask || window.FPNetwork171?.hasPendingMedia?.()) return scheduleLimit();
+      void enforceLimit();
+    }, delay);
+  }
+
+  function recordCacheEntry(info, headerBytes, indexed = mediaIndex.get(info.publicId) || {}, accessed = true) {
+    if (cacheClearing()) return;
+    const meta = metaMap(), old = meta[info.url] || {}, now = Date.now();
+    const fallback = info.endpoint === 'thumb' ? indexed.thumbBytes : indexed.bytes;
+    const exactBytes = Number(headerBytes || 0) || 0;
+    const next = {
+      ...old, publicId: info.publicId, endpoint: info.endpoint,
+      kind: mergeKind(old.kind, indexed.kind),
+      bytes: Math.max(0, Number(exactBytes || old.bytes || fallback || 0) || 0),
+      bytesVerified: exactBytes > 0 || old.bytesVerified === true,
+      cachedAt: Math.max(0, Number(old.cachedAt || 0) || now),
+      lastAccessAt: accessed ? now : Math.max(0, Number(old.lastAccessAt || old.cachedAt || 0) || now)
+    };
+    if (old.cachedAt && old.kind === next.kind && old.bytes === next.bytes && old.bytesVerified === next.bytesVerified && old.lastAccessAt === next.lastAccessAt) return;
+    meta[info.url] = next;
+    safeJsonWrite(META_KEY, meta);
+    // A true read changes LRU order, not the creation time or summary size.
+    if (!old.cachedAt || old.kind !== next.kind || old.bytes !== next.bytes) {
+      window.dispatchEvent(new CustomEvent('fpchat:storage-changed'));
     }
   }
 
@@ -127,19 +194,7 @@
     try {
       const cache = await caches.open(CACHE_NAME);
       await cache.put(info.request, response.clone());
-      const indexed = mediaIndex.get(info.publicId) || {};
-      const headerBytes = Number(response.headers.get('content-length') || 0);
-      const fallbackBytes = info.endpoint === 'thumb' ? indexed.thumbBytes : indexed.bytes;
-      const meta = metaMap();
-      meta[info.url] = {
-        publicId: info.publicId,
-        endpoint: info.endpoint,
-        kind: normalizeKind(indexed.kind),
-        bytes: Math.max(0, headerBytes || fallbackBytes || 0),
-        cachedAt: Date.now()
-      };
-      safeJsonWrite(META_KEY, meta);
-      window.dispatchEvent(new CustomEvent('fpchat:storage-changed'));
+      if (!cacheClearing()) recordCacheEntry(info, response.headers.get('content-length'));
     } catch {}
   }
 
@@ -171,6 +226,7 @@
         diagnostic?.step(trace, 'cache-match-ready');
         if (cached) {
           diagnostic?.cache(trace, 'hit'); diagnostic?.step(trace, 'cache-ready');
+          recordCacheEntry(info, cached.headers.get('content-length'));
           return cached;
         }
         diagnostic?.cache(trace, 'miss');
@@ -187,44 +243,85 @@
   async function listEntries() {
     if (!cacheSupported()) return [];
     const cache = await caches.open(CACHE_NAME);
-    const requests = await cache.keys();
-    const meta = metaMap();
-    const entries = [];
-    const alive = new Set();
-
+    const requests = await cache.keys(), entries = [], initial = metaMap(), scannedAt = Date.now();
     for (const request of requests) {
-      const url = request.url;
-      alive.add(url);
-      const info = requestInfo(url);
-      const saved = meta[url] || {};
-      const indexed = info ? mediaIndex.get(info.publicId) : null;
-      let bytes = Math.max(0, Number(saved.bytes || 0) || 0);
-      if (!bytes) {
+      const url = request.url, info = requestInfo(url);
+      if (!info) continue; // Only encrypted chat media, never provider responses.
+      const saved = initial[url] || {};
+      const indexed = mediaIndex.get(info.publicId);
+      let bytes = Math.max(0, Number(saved.bytes || 0) || 0), bytesVerified = saved.bytesVerified === true;
+      // Older copies may lack Content-Length and a metadata size. Count the
+      // existing cached stream in chunks, never download an original to count it.
+      if (!bytesVerified) {
         try {
           const response = await cache.match(request);
-          bytes = Math.max(0, Number(response?.headers?.get('content-length') || 0) || 0);
+          if (!response) continue;
+          bytes = Math.max(0, Number(response.headers.get('content-length') || 0) || 0);
+          if (!bytes && response.body) {
+            const reader = response.body.getReader();
+            try { while (true) { const chunk = await reader.read(); if (chunk.done) break; bytes += chunk.value.byteLength; } }
+            finally { reader.releaseLock(); }
+          }
+          bytesVerified = true;
         } catch {}
       }
-      entries.push({
-        request,
-        url,
-        publicId: String(saved.publicId || info?.publicId || ''),
-        endpoint: String(saved.endpoint || info?.endpoint || ''),
-        kind: normalizeKind(saved.kind || indexed?.kind),
-        bytes,
-        cachedAt: Math.max(0, Number(saved.cachedAt || 0) || 0)
-      });
+      const kind = mergeKind(saved.kind, indexed?.kind), stamp = Number(saved.cachedAt || 0) || scannedAt;
+      entries.push({request, url, publicId:info.publicId, endpoint:info.endpoint, kind, bytes, bytesVerified,
+        cachedAt: stamp, lastAccessAt: Number(saved.lastAccessAt || stamp)});
     }
-
-    let changed = false;
-    for (const key of Object.keys(meta)) {
-      if (!alive.has(key)) {
-        delete meta[key];
-        changed = true;
+    // Merge only observations still present in the initial metadata snapshot;
+    // do not overwrite concurrent reads/writes with a stale scan.
+    if (!cacheClearing()) {
+      const meta = metaMap();
+      let changed = false;
+      for (const entry of entries) {
+        const old = meta[entry.url], before = initial[entry.url];
+        if (old && !before) continue;
+        if (!old && before) continue;
+        if (old && (old.kind !== before.kind || old.bytes !== before.bytes || old.bytesVerified !== before.bytesVerified || old.lastAccessAt !== before.lastAccessAt)) continue;
+        if (!old || old.kind !== entry.kind || old.bytes !== entry.bytes || old.bytesVerified !== entry.bytesVerified || !old.cachedAt || !old.lastAccessAt) {
+          const {request,url,...fields} = entry; meta[url] = {...old,...fields}; changed = true;
+        }
       }
+      const alive = new Set(requests.map(request => request.url));
+      for (const key of Object.keys(initial)) {
+        if (!alive.has(key) && meta[key] && JSON.stringify(meta[key]) === JSON.stringify(initial[key])) {
+          // A stale record is not counted; drop it only when no writes/read
+          // leases are active, so a concurrent cache fill is not overwritten.
+          if (!window.FPNetwork171?.hasPendingMedia?.()) { delete meta[key]; changed = true; }
+        }
+      }
+      if (changed) safeJsonWrite(META_KEY, meta);
     }
-    if (changed) safeJsonWrite(META_KEY, meta);
     return entries;
+  }
+
+  // Automatic eviction is opportunistic. It never uses the exclusive UI
+  // clear guard or reserves/aborts foreground downloads.
+  function enforceLimit() {
+    if (maintenanceTask) return maintenanceTask;
+    maintenanceTask = (async () => {
+      if (!getLimitMiB() || !cacheSupported() || cacheClearing()) return;
+      if (window.FPNetwork171?.hasPendingMedia?.()) { scheduleLimit(); return; }
+      const entries = await listEntries(), cache = await caches.open(CACHE_NAME);
+      let total = entries.reduce((sum, entry) => sum + entry.bytes, 0), deleted = 0;
+      entries.sort((a,b) => a.lastAccessAt-b.lastAccessAt || a.cachedAt-b.cachedAt || a.url.localeCompare(b.url));
+      for (const entry of entries) {
+        const limit = getLimitMiB() * 1024 * 1024;
+        if (!limit || total <= limit) break;
+        if (cacheClearing() || window.FPNetwork171?.hasPendingMedia?.()) { scheduleLimit(); break; }
+        const current = metaMap()[entry.url];
+        if (current && Number(current.lastAccessAt || current.cachedAt) > entry.lastAccessAt) { scheduleLimit(); continue; }
+        try {
+          if (await cache.delete(entry.request)) {
+            const meta = metaMap(); delete meta[entry.url]; safeJsonWrite(META_KEY,meta);
+            total -= entry.bytes; deleted++;
+          }
+        } catch { /* Keep the remaining entry visible in the next summary. */ }
+      }
+      if (deleted) window.dispatchEvent(new CustomEvent('fpchat:storage-changed'));
+    })().catch(() => {}).finally(() => { maintenanceTask = null; });
+    return maintenanceTask;
   }
 
   async function getStats() {
@@ -233,7 +330,9 @@
       image: { bytes: 0, count: 0 },
       video: { bytes: 0, count: 0 },
       audio: { bytes: 0, count: 0 },
-      file: { bytes: 0, count: 0 }
+      file: { bytes: 0, count: 0 },
+      gif: { bytes: 0, count: 0 },
+      sticker: { bytes: 0, count: 0 }
     };
     let totalBytes = 0;
     for (const entry of entries) {
@@ -253,14 +352,16 @@
       }
     } catch {}
 
-    return { supported: cacheSupported(), totalBytes, categories, originUsage, quota, entryCount: entries.length };
+    return { supported: cacheSupported(), totalBytes, categories, originUsage, quota, entryCount: entries.length, limitMiB: getLimitMiB() };
   }
 
   async function clearCache(kinds, onProgress) {
+    manualMutations++;
+    try {
+    if (maintenanceTask) await maintenanceTask;
     const selected = new Set((Array.isArray(kinds) ? kinds : []).map(normalizeKind));
     const entries = (await listEntries()).filter((entry) => selected.has(entry.kind));
     const cache = cacheSupported() ? await caches.open(CACHE_NAME) : null;
-    const meta = metaMap();
     const weights = entries.map((entry) => Math.max(1, entry.bytes));
     const totalWeight = weights.reduce((sum, value) => sum + value, 0);
     const totalBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
@@ -275,37 +376,40 @@
 
     for (let i = 0; i < entries.length; i += 1) {
       const entry = entries[i];
-      try { await cache?.delete(entry.request); } catch {}
-      delete meta[entry.url];
+      if (!await cache?.delete(entry.request) && await cache?.match(entry.request)) throw Error('CACHE_DELETE_FAILED');
+      const meta = metaMap(); delete meta[entry.url]; safeJsonWrite(META_KEY, meta);
       processedWeight += weights[i];
       processedBytes += entry.bytes;
       emit(i + 1);
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
-    safeJsonWrite(META_KEY, meta);
     window.dispatchEvent(new CustomEvent('fpchat:storage-changed'));
     return { deleted: entries.length, bytes: processedBytes };
+    } finally { manualMutations--; scheduleLimit(); }
   }
 
   async function cleanupExpired() {
     const days = getRetentionDays();
     if (!days || !cacheSupported()) return { deleted: 0, bytes: 0 };
+    manualMutations++;
+    try {
+    if (maintenanceTask) await maintenanceTask;
     const cutoff = Date.now() - days * 86400000;
     const entries = await listEntries();
     const expired = entries.filter((entry) => entry.cachedAt > 0 && entry.cachedAt <= cutoff);
     if (!expired.length) return { deleted: 0, bytes: 0 };
     const cache = await caches.open(CACHE_NAME);
-    const meta = metaMap();
-    let bytes = 0;
+    let bytes = 0, deleted = 0;
     for (const entry of expired) {
-      try { await cache.delete(entry.request); } catch {}
-      delete meta[entry.url];
-      bytes += entry.bytes;
+      try { if (await cache.delete(entry.request)) {
+        const meta = metaMap(); delete meta[entry.url]; safeJsonWrite(META_KEY,meta);
+        bytes += entry.bytes; deleted++;
+      } } catch {}
     }
-    safeJsonWrite(META_KEY, meta);
     window.dispatchEvent(new CustomEvent('fpchat:storage-changed'));
-    return { deleted: expired.length, bytes };
+    return { deleted, bytes };
+    } finally { manualMutations--; scheduleLimit(); }
   }
 
   function currentRoomDeviceId() {
@@ -367,7 +471,7 @@
     const prefs = getAutoload();
     for (const item of message.media) {
       const publicId = String(item?.public_id || '').trim();
-      const kind = normalizeKind(item?.media_kind);
+      const kind = classifyMedia(item);
       if (!publicId || prefs[kind] !== true) continue;
       const url = `/api/media/${encodeURIComponent(publicId)}/blob?deviceId=${encodeURIComponent(deviceId)}`;
       enqueuePrefetch(url);
@@ -378,7 +482,7 @@
     if (typeof appendMessage !== 'function' || appendMessage.__fpStorage167) return false;
     const base = appendMessage;
     const wrapped = function fpStorage167AppendMessage(box, message, text, mine, autoScroll = true) {
-      if (Array.isArray(message?.media)) rememberMediaList(message.media);
+      if (Array.isArray(message?.media)) rememberMediaList(message.media, text);
       const result = base.call(this, box, message, text, mine, autoScroll);
       scheduleAutoload(message, autoScroll, mine, text);
       return result;
@@ -398,6 +502,7 @@
     getAutoload,
     setAutoload,
     rememberMediaList,
+    classifyMedia, mergeKind, recordCacheEntry, getLimitMiB, setLimitMiB, enforceLimit,
     open: renderStorage
   });
   window.FPStorage167 = API;
@@ -408,7 +513,8 @@
     if (installAppendWrapper() || installAttempts >= 100) clearInterval(installTimer);
   }, 50);
   installAppendWrapper();
-  setTimeout(() => void cleanupExpired(), 1200);
+  setTimeout(() => { void cleanupExpired(); scheduleLimit(); }, 1200);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLimit(); });
 
   const BACK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
   const style = document.createElement('style');
@@ -424,7 +530,7 @@
     .fp-storage167-origin{margin-top:7px;color:var(--muted);font-size:12px;line-height:1.35}
     .fp-storage167-bar{height:8px;display:flex;overflow:hidden;border-radius:999px;background:rgba(127,145,165,.15);margin:18px 0 12px}
     .fp-storage167-bar span{display:block;height:100%;min-width:0;transition:width .2s ease}
-    .fp-storage167-bar .image{background:#3390ec}.fp-storage167-bar .video{background:#8e5cf6}.fp-storage167-bar .audio{background:#34b27b}.fp-storage167-bar .file{background:#f5a623}
+    .fp-storage167-bar .image{background:#3390ec}.fp-storage167-bar .video{background:#8e5cf6}.fp-storage167-bar .audio{background:#34b27b}.fp-storage167-bar .file{background:#f5a623}.fp-storage167-bar .gif,.fp-storage167-dot.gif{background:#dd6eba}.fp-storage167-bar .sticker,.fp-storage167-dot.sticker{background:#39bfc9}
     .fp-storage167-categories{display:grid;gap:8px}
     .fp-storage167-category{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
     .fp-storage167-dot{width:10px;height:10px;border-radius:50%}.fp-storage167-dot.image{background:#3390ec}.fp-storage167-dot.video{background:#8e5cf6}.fp-storage167-dot.audio{background:#34b27b}.fp-storage167-dot.file{background:#f5a623}
@@ -471,7 +577,9 @@
     { key: 'image', label: 'Изображения' },
     { key: 'video', label: 'Видео' },
     { key: 'audio', label: 'Голосовые' },
-    { key: 'file', label: 'Файлы' }
+    { key: 'file', label: 'Файлы' },
+    { key: 'gif', label: 'GIF-анимации' },
+    { key: 'sticker', label: 'Стикеры' }
   ];
 
   function settingsReady() {
@@ -512,6 +620,7 @@
 
         <div><div class="fp-storage167-section-title">Хранение кэша</div><div class="fp-settings131-card fp-storage167-settings-card">
           <label class="fp-storage167-setting-row"><span class="fp-storage167-setting-copy"><b>Хранить медиа</b><small>Старые локальные копии удаляются автоматически</small></span><select id="fpStorage167Retention" class="fp-storage167-select"><option value="0">Без ограничения</option><option value="3">3 дня</option><option value="7">1 неделя</option><option value="30">1 месяц</option></select></label>
+          <label class="fp-storage167-setting-row"><span class="fp-storage167-setting-copy"><b>Размер кэша</b><small>При превышении удаляются давно не открывавшиеся копии</small></span><select id="fpStorage224Limit" class="fp-storage167-select"><option value="0">Без ограничения</option><option value="500">500 МБ</option><option value="1024">1 ГБ</option><option value="2048">2 ГБ</option><option value="5120">5 ГБ</option></select></label>
         </div></div>
 
         <div><div class="fp-storage167-section-title">Автозагрузка медиа</div><div class="fp-settings131-card fp-storage167-settings-card">
@@ -524,7 +633,7 @@
           ].map(([key, title, sub]) => `<label class="fp-storage167-setting-row"><span class="fp-storage167-setting-copy"><b>${title}</b><small>${sub}</small></span><span class="fp-privacy155-switch"><input type="checkbox" data-autoload="${key}" ${key === 'gif' ? 'id="fpAutoloadGIF223"' : ''} ${auto[key] ? 'checked' : ''}><span class="fp-privacy155-track"></span></span></label>`).join('')}
         </div></div>
 
-        <div class="fp-storage167-note">Внешние GIF загружаются напрямую из KLIPY. Провайдер получает сетевой адрес и поисковые запросы. Стикеры загружаются автоматически.</div>
+        <div class="fp-storage167-note">Внешние GIF загружаются напрямую из KLIPY и не входят в управляемый кэш FPChat. Старые стикеры уточняются при открытии переписки. Провайдер получает сетевой адрес и поисковые запросы. Стикеры загружаются автоматически.</div>
         <div class="fp-storage167-note">Очистка удаляет только локальные зашифрованные копии медиа. Сообщения, комнаты, файлы на сервере, recovery, deviceId и настройки FPChat не удаляются.</div>
       </div>`, renderMainSettings);
     if (!root) return;
@@ -538,6 +647,9 @@
       retentionSelect.disabled = false;
       await refreshStorageStats(root);
     };
+    const limitSelect = root.querySelector('#fpStorage224Limit');
+    limitSelect.value = String(getLimitMiB());
+    limitSelect.onchange = () => setLimitMiB(limitSelect.value);
     root.querySelectorAll('[data-autoload]').forEach((input) => {
       input.addEventListener('change', () => setAutoload(input.dataset.autoload, input.checked));
     });
@@ -564,8 +676,8 @@
         const bar = root.querySelector(`[data-bar="${item.key}"]`);
         if (bar) bar.style.width = stats.totalBytes > 0 ? `${bytes / stats.totalBytes * 100}%` : '0%';
       }
-      clear.disabled = !stats.supported || stats.totalBytes <= 0;
-      clear.textContent = stats.totalBytes > 0 ? `Очистить кэш · ${formatBytes(stats.totalBytes)}` : 'Кэш пуст';
+      clear.disabled = !stats.supported || stats.entryCount <= 0;
+      clear.textContent = stats.entryCount > 0 ? `Очистить кэш · ${formatBytes(stats.totalBytes)}` : 'Кэш пуст';
       clear.onclick = () => void renderClearPicker(stats);
     } catch {
       total.textContent = '—';
@@ -581,7 +693,7 @@
         <div class="fp-settings131-card fp-storage167-picker">
           ${categoryDefs.map((item) => {
             const bytes = Number(data.categories[item.key]?.bytes || 0);
-            return `<label class="fp-storage167-pick"><input type="checkbox" data-clear-kind="${item.key}" ${bytes > 0 ? 'checked' : 'disabled'}><b>${item.label}</b><span>${formatBytes(bytes)}</span></label>`;
+            return `<label class="fp-storage167-pick"><input type="checkbox" data-clear-kind="${item.key}" ${data.categories[item.key]?.count > 0 ? 'checked' : 'disabled'}><b>${item.label}</b><span>${formatBytes(bytes)}</span></label>`;
           }).join('')}
         </div>
         <button id="fpStorage167StartClear" class="fp-storage167-action" type="button">Очистить</button>
@@ -654,6 +766,7 @@
   }
 
   window.addEventListener('fpchat:storage-changed', () => {
+    scheduleLimit();
     const root = activeStorageRoot;
     if (root?.isConnected) void refreshStorageStats(root);
   });
