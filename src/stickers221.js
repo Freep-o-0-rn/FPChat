@@ -70,6 +70,15 @@ function installStickers221({app,db,post,authorized,current,check,staffGate,role
   `);
   const sql=s=>db.prepare(s),text=(v,n=80)=>typeof v==='string'?v.trim().slice(0,n):'';
   const itemSelect='id,owner,pack,kind,name,emoji,mime,width,height,animated,active,created';
+  // Old GIF removals only toggled active=0. They are private standalone
+  // assets, never part of a published pack snapshot. Sent chat messages
+  // hold their own encrypted media copy, so their source is independent.
+  if(sql("SELECT 1 FROM sticker_assets221 WHERE kind='gif' AND pack IS NULL AND active=0 LIMIT 1").get()){
+    db.transaction(()=>{
+      sql("DELETE FROM sticker_marks221 WHERE asset IN (SELECT id FROM sticker_assets221 WHERE kind='gif' AND pack IS NULL AND active=0)").run();
+      sql("DELETE FROM sticker_assets221 WHERE kind='gif' AND pack IS NULL AND active=0").run();
+    })();
+  }
   const pack=id=>sql('SELECT * FROM sticker_packs221 WHERE id=? AND deleted=0').get(text(id));
   const dto=a=>({id:a.id,pack:a.pack,kind:a.kind,name:a.name,emoji:a.emoji,mime:a.mime,width:a.width,height:a.height,animated:!!a.animated,url:'/api/stickers221/asset/'+a.id});
   const items=id=>sql('SELECT '+itemSelect+' FROM sticker_assets221 WHERE pack=? AND active=1 ORDER BY created,id').all(id).map(dto);
@@ -131,7 +140,18 @@ function installStickers221({app,db,post,authorized,current,check,staffGate,role
   });
   post('stickers221/remove-item',(req,res,b)=>{
     const s=authorized(req),a=sql('SELECT '+itemSelect+' FROM sticker_assets221 WHERE id=? AND active=1').get(text(b.id));check(a?.owner===s.account,'NOT_FOUND',404);
-    db.transaction(()=>{sql('UPDATE sticker_assets221 SET active=0 WHERE id=?').run(a.id);if(a.pack){sql('UPDATE sticker_packs221 SET cover=NULL WHERE id=? AND cover=?').run(a.pack,a.id);bump(a.pack);}})();return {};
+    db.transaction(()=>{
+      if(a.kind==='gif'&&!a.pack){
+        // No published snapshot can reference a standalone personal GIF.
+        // Free collection quota and remove favorite/recent references atomically.
+        sql('DELETE FROM sticker_marks221 WHERE asset=?').run(a.id);
+        sql('DELETE FROM sticker_assets221 WHERE id=? AND owner=?').run(a.id,s.account);
+      }else{
+        // Stickers can be retained by an immutable approved pack snapshot.
+        sql('UPDATE sticker_assets221 SET active=0 WHERE id=?').run(a.id);
+        if(a.pack){sql('UPDATE sticker_packs221 SET cover=NULL WHERE id=? AND cover=?').run(a.pack,a.id);bump(a.pack);}
+      }
+    })();return {};
   });
   post('stickers221/visibility',(req,res,b)=>{
     const [,p]=owner(req,b.id);check(['private','link','public'].includes(b.visibility),'INVALID');

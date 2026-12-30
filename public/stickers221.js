@@ -21,7 +21,7 @@ function setAutoloadGIF(value){
 }
 window.addEventListener('fpchat:storage-settings-changed',()=>{for(const update of mountedAnimations)void update();});
 const api=async(name,payload={})=>{const r=await fetch('/api/accounts200/stickers221/'+name,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});const j=await r.json().catch(()=>null);if(!r.ok||!j?.ok)throw Error(j?.code||'NETWORK');return j;};
-const error=e=>({SESSION_REQUIRED:'Войдите в аккаунт.',QUOTA:'Лимит личного хранилища исчерпан.',INVALID_IMAGE:'Неподдерживаемое изображение или превышен размер.',ANIMATION_REQUIRED:'Выберите анимированный GIF, WebP или MP4.',INVALID_MP4:'Нужен MP4 (H.264, до 30 секунд, до 8 МБ и до 1080p).',VIDEO_DECODE:'Не удалось открыть видео на этом устройстве.',IMAGE_TOO_LARGE:'Файл больше 8 МБ.',REVISION_CONFLICT:'Набор изменился. Обновите список.',FORBIDDEN:'Недостаточно прав.',EMPTY_PACK:'Добавьте хотя бы один стикер.',SELF_REVIEW:'Нельзя модерировать собственный набор.'}[e?.message]||'Не удалось выполнить действие. Попробуйте снова.');
+const error=e=>({SESSION_REQUIRED:'Войдите в аккаунт.',QUOTA:'Лимит личного хранилища исчерпан.',INVALID_IMAGE:'Неподдерживаемое изображение или превышен размер.',ANIMATION_REQUIRED:'Выберите анимированный GIF, WebP или MP4.',INVALID_MP4:'Нужен MP4 (H.264, до 30 секунд, до 8 МБ и до 1080p).',VIDEO_DECODE:'Не удалось открыть видео на этом устройстве.',IMAGE_TOO_LARGE:'Файл больше 8 МБ.',GIF_UNAVAILABLE:'GIF удалён или недоступен.',REVISION_CONFLICT:'Набор изменился. Обновите список.',FORBIDDEN:'Недостаточно прав.',EMPTY_PACK:'Добавьте хотя бы один стикер.',SELF_REVIEW:'Нельзя модерировать собственный набор.'}[e?.message]||'Не удалось выполнить действие. Попробуйте снова.');
 const match=(i,q)=>!q||[i.name,i.emoji,i.title].join(' ').toLocaleLowerCase().includes(q.toLocaleLowerCase());
 const code=(kind,id='',pack='')=>PREFIX+JSON.stringify({kind,id,pack})+']';
 let active=null,modal=null,configPromise=null,accountGeneration=0,lastIdentity=localKey();
@@ -242,8 +242,52 @@ async function renderExternalCatalog(a,ok,old){
   }else sentinel.remove();
   a.body.scrollTop=old;
 }
-function tile(a,g,item){const b=btn(item.name||'Стикер',()=>void sendLocal(a,item));b.classList.add('fp-expression221-tile');b.append(assetMedia226(item,a));b.oncontextmenu=e=>{e.preventDefault();itemMenu(item,a);};let timer=null,fired=false;b.addEventListener('pointerdown',()=>{fired=false;timer=setTimeout(()=>{fired=true;itemMenu(item,a);},500);});for(const event of ['pointerup','pointercancel','pointerleave'])b.addEventListener(event,()=>clearTimeout(timer));b.addEventListener('click',e=>{if(fired){e.preventDefault();e.stopImmediatePropagation();fired=false;}},true);g.append(b);}
-function itemMenu(item,a){const m=showModal(item.name);const img=assetMedia226(item,m);img.classList.add('fp221-preview');m.body.append(img,btn('Отправить',()=>{closeModal();if(a)void sendLocal(a,item);}),btn('В избранное',async()=>{try{await mark(item,'favorite');closeModal();if(a)refresh(a);}catch(e){m.status.textContent=error(e);}}),btn('Убрать из избранного',async()=>{await mark(item,'favorite',true);closeModal();if(a)refresh(a);}),btn('Сохранить на устройство',()=>{const link=el('a');link.href=item.url;link.download=(item.name||'sticker')+(item.mime==='video/mp4'&&!/\.mp4$/i.test(item.name||'')?'.mp4':'');link.click();}));if(item.pack)m.body.append(btn('Открыть набор',()=>openPack(item.pack)));}
+function tile(a,g,item){
+  const b=btn(item.name||'Стикер',()=>void sendLocal(a,item));b.classList.add('fp-expression221-tile');
+  b.append(assetMedia226(item,a));let timer=null,fired=false,start=null;
+  const clear=()=>{clearTimeout(timer);timer=null;start=null;};
+  b.oncontextmenu=e=>{e.preventDefault();clear();if(!fired&&live(a)){fired=true;itemMenu(item,a);}};
+  b.addEventListener('pointerdown',e=>{
+    clear();fired=false;if(!e.isPrimary||e.button!==0)return;
+    start=[e.clientX,e.clientY];timer=setTimeout(()=>{if(live(a)&&b.isConnected){fired=true;itemMenu(item,a);}},500);
+  });
+  b.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>12)clear();});
+  for(const event of ['pointerup','pointercancel','pointerleave'])b.addEventListener(event,clear);
+  b.addEventListener('click',e=>{if(fired){e.preventDefault();e.stopImmediatePropagation();fired=false;}},true);
+  g.append(b);
+}
+function dangerButton2261(label,action){const b=btn(label,action);b.classList.add('fp2261-danger');return b;}
+function refreshPersonalGIF2261(){if(active&&live(active)&&active.tab==='gif'&&active.sub!=='all')void refresh(active);}
+function confirmDeleteGIF2261(item,{back,done}={}){
+  const owner=accountGeneration,m=showModal('Удалить GIF?');let busy=false;
+  m.body.append(el('strong','',item.name||'GIF'),el('p','fp221-status','GIF будет удалён из вашей коллекции на всех устройствах. Уже отправленные сообщения сохранятся.'));
+  const cancel=btn('Отмена',()=>{if(busy)return;closeModal();back?.();});
+  const remove=dangerButton2261('Удалить',async()=>{
+    if(busy||modal!==m||owner!==accountGeneration)return;
+    busy=true;remove.disabled=cancel.disabled=true;
+    try{
+      try{await api('remove-item',{id:item.id});}catch(e){
+        // A second device may already have removed this item. Do not expose
+        // ownership/existence details; refresh the account collection.
+        if(e.message!=='NOT_FOUND')throw e;
+      }
+      if(owner!==accountGeneration)return;
+      refreshPersonalGIF2261();
+      if(modal===m){closeModal();done?.();}
+    }catch(e){if(modal===m)m.status.textContent=error(e);}
+    finally{busy=false;remove.disabled=cancel.disabled=false;}
+  });
+  m.body.append(cancel,remove);
+}
+function itemMenu(item,a){
+  const m=showModal(item.name);const img=assetMedia226(item,m);img.classList.add('fp221-preview');
+  m.body.append(img,btn('Отправить',()=>{closeModal();if(a)void sendLocal(a,item);}),btn('В избранное',async()=>{try{await mark(item,'favorite');closeModal();if(a)refresh(a);}catch(e){m.status.textContent=error(e);}}),btn('Убрать из избранного',async()=>{await mark(item,'favorite',true);closeModal();if(a)refresh(a);}),btn('Сохранить на устройство',()=>{const link=el('a');link.href=item.url;link.download=(item.name||'sticker')+(item.mime==='video/mp4'&&!/\.mp4$/i.test(item.name||'')?'.mp4':'');link.click();}));
+  if(item.pack)m.body.append(btn('Открыть набор',()=>openPack(item.pack)));
+  // Use the server-returned personal collection, not a guessed asset owner.
+  if(account()&&item.kind==='gif'&&!item.pack&&a?.data?.gifs?.some(i=>i.id===item.id)){
+    m.body.append(dangerButton2261('Удалить',()=>confirmDeleteGIF2261(item,{back:()=>{if(live(a))itemMenu(item,a);}})));
+  }
+}
 async function refresh(a){
   if(!live(a))return;clearTimeout(a.timer);clearPanel(a);a.body.onscroll=null;a.controller=new AbortController();const gen=++a.gen;const ok=()=>live(a)&&gen===a.gen;const old=a.scroll[a.tab]||0;
   if(a.tab==='emoji'){renderEmoji(a);a.body.scrollTop=old;return;}
@@ -268,7 +312,7 @@ async function refresh(a){
   }catch(e){if(ok()){a.body.replaceChildren(el('p','fp221-status',e.message==='KLIPY_NOT_CONFIGURED'?'Внешний каталог не подключён. Мои GIF доступны отдельно.':e.message==='KLIPY_429'?'Лимит запросов KLIPY. Повторите позже.':error(e)),btn('Повторить',()=>refresh(a)));}}
 }
 async function sendLocal(a,item){
-  if(!live(a)||a.sending)return;a.sending=true;try{const r=await fetch(item.url,{cache:'no-store',credentials:'same-origin',signal:a.view.context?.signal});if(!r.ok)throw Error('ASSET');const blob=await r.blob();if(!live(a))return;
+  if(!live(a)||a.sending)return;a.sending=true;try{const r=await fetch(item.url,{cache:'no-store',credentials:'same-origin',signal:a.view.context?.signal});if(!r.ok){if(r.status===404&&item.kind==='gif'){refreshPersonalGIF2261();throw Error('GIF_UNAVAILABLE');}throw Error('ASSET');}const blob=await r.blob();if(!live(a))return;
     const file=new File([blob],item.name||'sticker',{type:item.mime||blob.type});await openMediaPreviewFromFiles([file]);if(!live(a)||mediaPreviewState?.items[0]?.file!==file)throw Error('ROOM_CHANGED');
     mediaPreviewState.caption=code(item.kind,item.id,item.pack||'');const input=document.querySelector('#mediaPreviewRoot .media-caption');if(input)input.value='';
     if(a.full)mode(a,false);await sendMediaFromPreview(document.getElementById('mediaPreviewRoot'));void mark(item,'recent').catch(()=>{});
@@ -298,7 +342,7 @@ async function openManager(tab='mine'){
   const list=el('div','fp221-list');m.body.append(list);
   const load=async(q='',page=0,append=false)=>{try{const d=await api('list',{q,page,sort:sort.value});if(tab==='added'&&!d.registered)d.added=(await Promise.all(arr('guest-packs').slice(0,30).map(id=>api('pack',{id}).then(r=>r.pack).catch(()=>null)))).filter(Boolean);if(modal!==m)return;if(!append){list.querySelectorAll('video[data-src]').forEach(v=>{m.observer?.unobserve(v);releaseVideo226(v);});list.replaceChildren();}if(tab==='mine'){if(d.registered)list.append(btn('Создать набор',async()=>{const title=prompt('Название набора');if(!title?.trim())return;try{await api('create',{title});openManager(tab);}catch(e){m.status.textContent=error(e);}}));else list.append(el('p','','Создание наборов доступно после входа.'));
       for(const p of d.own){const row=el('div','fp221-pack-row');row.append(el('strong','',p.title),el('small','',p.items.length+' стикеров · '+({pending:'На проверке',rejected:'Отклонён: '+p.reason,approved:'Одобрен',changes:'Есть неопубликованные изменения',draft:'Личный'}[p.status]||p.status)),btn('Открыть и редактировать',()=>managePack(p.id)));list.append(row);}}
-      else if(tab==='gifs'){if(d.registered)list.append(btn('Добавить GIF',()=>chooseEditor('gif')));for(const i of d.gifs){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),btn('Удалить',async()=>{if(confirm('Удалить GIF из коллекции?')){await api('remove-item',{id:i.id});load();}}));list.append(row);}}
+      else if(tab==='gifs'){if(d.registered)list.append(btn('Добавить GIF',()=>chooseEditor('gif')));for(const i of d.gifs){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),dangerButton2261('Удалить',()=>confirmDeleteGIF2261(i,{back:()=>openManager('gifs'),done:()=>openManager('gifs')})));list.append(row);}}
       else if(tab==='favorite'){const known=[...d.own,...d.added,...d.public].flatMap(p=>p.items).concat(d.gifs),fav=d.registered?d.marks.filter(x=>x.kind==='favorite').map(x=>x.item):arr('favorite-ids').map(id=>known.find(x=>x.id===id)).filter(Boolean);for(const i of fav){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),btn('Убрать',async()=>{await mark(i,'favorite',true);load();}));list.append(row);}for(const slug of arr('klipy-favorite')){const row=el('div','fp221-pack-row');row.append(el('span','','GIF · KLIPY'),btn('Убрать',()=>{write(scoped('klipy-favorite'),arr('klipy-favorite').filter(x=>x!==slug));load();}));list.append(row);}}
       else{const packs=tab==='added'?d.added:d.public;for(const [index,p] of packs.entries()){const row=el('div','fp221-pack-row');row.append(el('strong','',p.title),el('small','',p.items.length+' стикеров · @'+p.author),btn('Открыть',()=>openPack(p.id)));if(tab==='added'){const reorder=async(ids)=>{if(account())await api('order',{ids});else write(scoped('guest-packs'),ids);load();};
         const move=delta=>{if(index+delta<0||index+delta>=packs.length)return;const ids=packs.map(x=>x.id);[ids[index],ids[index+delta]]=[ids[index+delta],ids[index]];void reorder(ids);};const up=btn('Выше',()=>move(-1),'up'),down=btn('Ниже',()=>move(1),'down');up.disabled=index===0;down.disabled=index===packs.length-1;row.append(up,down);
@@ -589,5 +633,5 @@ window.addEventListener('fpchat:account-change',()=>{const identity=localKey();i
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&(active||modal)&&back()){e.preventDefault();e.stopImmediatePropagation();}},true);
 let domWired=false;function wireDOM(){if(domWired||!window.FPDOM173)return;domWired=true;FPDOM173.on('message','unmounted',({node})=>{if(!node.isConnected)animationRows.get(node)?.();});}
 wireDOM();window.addEventListener('fpchat:boot-ready',wireDOM,{once:true});
-document.addEventListener('visibilitychange',()=>{for(const update of mountedAnimations)void update();if(active){active.panel.querySelectorAll('img[data-src],video[data-src]').forEach(syncPickerAnimation);if(!document.hidden)active.body.onscroll?.();}if(modal)modal.root.querySelectorAll('video[data-src]').forEach(syncPickerAnimation);});
+document.addEventListener('visibilitychange',()=>{for(const update of mountedAnimations)void update();if(active){active.panel.querySelectorAll('img[data-src],video[data-src]').forEach(syncPickerAnimation);if(!document.hidden){active.body.onscroll?.();if(!modal&&!active.sending&&active.sub==='mine')refreshPersonalGIF2261();}}if(modal)modal.root.querySelectorAll('video[data-src]').forEach(syncPickerAnimation);});
 })();
