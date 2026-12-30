@@ -292,13 +292,13 @@
         const actor = message.event_actor_name || message.sender_name || 'Участник';
         text = message.event_type === 'participant_joined' ? `${actor} присоединился к комнате` : message.event_type === 'participant_left' ? `${actor} покинул комнату` : 'Системное событие';
       } else {
-        let plain = '';
+        let plain = '[cannot decrypt]';
         try { plain = await decryptRoomText(roomId, message); } catch {}
         if (message.type === 'media') {
           const media = Array.isArray(message.media) ? message.media : [];
-          text = plain.trim() || buildMediaFallbackText(media,'');
+          text = buildMediaFallbackText(media,plain);
         } else {
-          text = plain;
+          text = window.FPMessagePreview225.summary(plain);
         }
       }
       upsertChat(roomId, {

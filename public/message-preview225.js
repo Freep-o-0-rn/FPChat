@@ -27,7 +27,7 @@
   }
   function summary(value){
     const type=kind(value);
-    return type==='sticker'?'Стикер':type==='gif'?'GIF':type==='invalid'?fallback:value;
+    return type==='sticker'?'Стикер':type==='gif'?'GIF':type==='invalid'?fallback:value==='[cannot decrypt]'?'Сообщение недоступно':value;
   }
   function notification(value){
     const type=kind(value);
@@ -36,8 +36,18 @@
     if(type==='invalid'||typeof value!=='string'||!value.trim()||value==='[cannot decrypt]')return fallback;
     return value;
   }
+  function isNativeGIF(item){
+    return item?.media_kind==='image'&&/^image\/gif(?:;|$)/i.test(item.mime_type||'');
+  }
+  function isGIFMedia(item,value){
+    return Boolean(item&&(item.__fpGif226||isNativeGIF(item)||(
+      parse(typeof value==='string'?value.trim():value)?.kind==='gif'&&
+      ((item.media_kind==='image'&&/^image\/(gif|webp)(?:;|$)/i.test(item.mime_type||''))||
+       (item.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(item.mime_type||'')))
+    )));
+  }
   function isImageGIF(media){
-    return Array.isArray(media)&&media.length===1&&media[0]?.media_kind==='image'&&/^image\/gif(?:;|$)/i.test(media[0].mime_type||'');
+    return Array.isArray(media)&&media.length===1&&isNativeGIF(media[0]);
   }
   function messageSummary(value,message){
     return message?.type==='media'&&isImageGIF(message.media)&&!String(value||'').trim()?'GIF':summary(value);
@@ -49,5 +59,5 @@
     if(typeof value!=='string'||!value.trim())return '';
     return notification(value).slice(0,80);
   }
-  return Object.freeze({prefix,parse,kind,summary,notification,isImageGIF,messageSummary,messageNotification,pushPreview});
+  return Object.freeze({prefix,parse,kind,summary,notification,isNativeGIF,isGIFMedia,isImageGIF,messageSummary,messageNotification,pushPreview});
 });

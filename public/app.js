@@ -244,11 +244,38 @@ class FPMediaManager177Class {
   async libraryPage(roomId,options={},signal){
     const deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
     if(!deviceId)throw Error('Room access unavailable');
-    const query=new URLSearchParams({deviceId,...options});
-    const r=await fetch('/api/rooms/'+encodeURIComponent(roomId)+'/media-library?'+query,{cache:'no-store',signal});
-    const data=await r.json().catch(()=>null);
-    if(!r.ok||!data?.ok||!Array.isArray(data.items))throw Error('Media library '+r.status);
-    return data;
+    const filter=['media','image','video'].includes(options.kind||'media'),preview=window.FPMessagePreview225;
+    // The original caption is encrypted. Classify locally with the room key,
+    // never publish a new plaintext expression flag to the server.
+    const key=filter?await getRoomKey(roomId):null;
+    const captions=new Map();
+    const keep=async item=>{
+      if(!filter)return true;
+      if(preview.isGIFMedia(item))return false;
+      const candidate= (item.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(item.mime_type||''))||
+        (item.media_kind==='image'&&/^image\/webp(?:;|$)/i.test(item.mime_type||''));
+      if(!candidate||!key||!item.iv||!item.ciphertext)return true;
+      const id=item.message_id||item.__fpMessageId;
+      if(!captions.has(id))captions.set(id,decryptMessage2011(roomId,{id,iv:item.iv,ciphertext:item.ciphertext},key).catch(()=>null));
+      return !preview.isGIFMedia(item,await captions.get(id));
+    };
+    let cursor=options.cursor;
+    for(;;){
+      if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+      const query=new URLSearchParams({deviceId,...options,...(cursor?{cursor}:{})});
+      const r=await fetch('/api/rooms/'+encodeURIComponent(roomId)+'/media-library?'+query,{cache:'no-store',signal});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok||!data?.ok||!Array.isArray(data.items))throw Error('Media library '+r.status);
+      if(!filter)return data;
+      const visible=await Promise.all(data.items.map(keep));
+      captions.clear();
+      if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+      data.items=data.items.filter((_,i)=>visible[i]);
+      // Use raw server cursors even if the entire window consists of GIFs.
+      // Around requests preserve both directions for the viewer.
+      if(options.around||data.items.length||!data.hasMore||!data.nextCursor||data.nextCursor===cursor)return data;
+      cursor=data.nextCursor;
+    }
   }
 
   current() {
@@ -319,7 +346,17 @@ async function getRoomKey(roomId,secretHint=null){
 async function decryptMessage2011(roomId,message,key){
   const cached=window.FPMessageStore172?.cachedPlaintext(roomId,message,key);
   if(cached!==null&&cached!==undefined)return cached;
-  return decryptText(message.iv,message.ciphertext,key);
+  const text=await decryptText(message.iv,message.ciphertext,key);
+  // A failed initial decrypt must not win a higher-priority WS/render merge
+  // once the exact same encrypted revision has been successfully decoded.
+  const store=window.FPMessageStore172,record=store?.get(roomId,message.id);
+  if(record&&!record.deleted&&record.raw?.iv===message.iv&&record.raw?.ciphertext===message.ciphertext&&
+     (record.text==='[cannot decrypt]'||(record.kind==='media'&&!record.text&&text))){
+    const preview=record.kind==='media'?buildMediaFallbackText(record.raw.media||[],text):makeReplyPreview(text);
+    store.upsert(roomId,record.raw,{text,preview,kind:record.kind,source:record.lastSource});
+    store.rememberPlaintext(roomId,message,key,text);
+  }
+  return text;
 }
 async function decryptRoomText(roomId,message){const key=await getRoomKey(roomId);if(!key)throw new Error('room key unavailable');const text=await decryptMessage2011(roomId,message,key);window.FPMessageStore172?.rememberPlaintext(roomId,message,key,text);return text;}
 function generateRecoveryCode(){return `R-${Array.from({length:5}).map(()=>Array.from({length:4}).map(()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[crypto.getRandomValues(new Uint8Array(1))[0]%32]).join('')).join('-')}`;}
@@ -929,7 +966,7 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   };
   const last=data.latestMessage174||initialMessages[initialMessages.length-1];
   const historyPatch={unread:unreadCount};
-  if(last){const existing=state.chats.find(c=>c.roomId===roomId);if(!existing?.lastMessage||!existing?.lastActivity||(parseServerTime(last.created_at)?.getTime()||0)>(parseServerTime(existing.lastActivity)?.getTime()||0))historyPatch.lastActivity=last.created_at;if(!existing?.lastSender)historyPatch.lastSender=last.sender_name||'';}
+  if(last?.type==='system'){const existing=state.chats.find(c=>c.roomId===roomId);if(!existing?.lastMessage||!existing?.lastActivity||(parseServerTime(last.created_at)?.getTime()||0)>(parseServerTime(existing.lastActivity)?.getTime()||0))historyPatch.lastActivity=last.created_at;if(!existing?.lastSender)historyPatch.lastSender=last.sender_name||'';}
   upsertChat(roomId,historyPatch);
   const latestMessageId=Number(last?.id);
   rememberLastKnownMessageId(roomId,latestMessageId);
@@ -940,6 +977,7 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   diagnostic186?.step(roomTrace186,'render-start');
   await renderChatView(initialMessages,deviceId,data.viewState||null);
   if(!isRoomViewCurrent170(view))return;
+  if(last)void refreshChatPreviewFromSync(roomId,{messages:[last]}).catch(()=>false);
   // Drain the existing opening buffer while new arrivals still enter it.
   // The renderer, history window and scroll owner remain the only mount path.
   const replayed=await flushBufferedRoomMessages(roomId,deviceId,view,joinedTail2022);
@@ -1394,6 +1432,7 @@ function openMediaViewer(messageMedia,startIndex=0){
   // while the shared gesture/gallery assets are still loading.
   const source=Array.isArray(messageMedia)?messageMedia:[];
   const item=source[Number(startIndex)||0]||source[0];
+  if(!item||window.FPMessagePreview225.isGIFMedia(item))return;
   if(item?.public_id&&['image','video'].includes(String(item.media_kind))){
     const view=captureRoomView170();
     const request={};
@@ -1452,13 +1491,13 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
   const replyMeta=m.reply_to_message_id?getMessageReplyMeta(m.reply_to_message_id):null;
   const replyHtml=replyMeta?`<button type="button" class="reply-block" data-reply-message-id="${replyMeta.messageId}"><div class="reply-block-author">${safeText(replyMeta.author)}</div><div class="reply-block-preview">${safeText(replyMeta.preview)}</div></button>`:'';
   const caption=(renderText||'').trim();
-  const captionHtml=caption?`<div class="message-text">${safeText(caption)}</div>`:'';
+  const captionHtml=caption?`<div class="message-text">${safeText(caption==='[cannot decrypt]'?'Сообщение недоступно':caption)}</div>`:'';
   const visualMedia=mediaList.map((item,idx)=>({item,idx})).filter(x=>x.item.media_kind!=='file');
   const documentMedia=mediaList.map((item,idx)=>({item,idx})).filter(x=>x.item.media_kind==='file');
   const mediaGridClass=visualMedia.length===1?'one':(visualMedia.length<=4?'few':'many');
   const contentHtml=isMedia
     ?`${visualMedia.length?`<div class="media-grid ${mediaGridClass}">${visualMedia.map(({item,idx})=>`<button type="button" class="media-tile" data-media-index="${idx}"><img class="media-thumb" alt="media"><span class="media-video-badge ${item.media_kind==='video'?'':'hidden'}">▶</span></button>`).join('')}</div>`:''}${documentMedia.length?`<div class="fp-file211-list">${documentMedia.map(({item,idx})=>window.FPFiles211?.cardMarkup(item,idx)||'').join('')}</div>`:''}${captionHtml}`
-    :`<div class="message-text">${safeText(renderText)}</div>`;
+    :`<div class="message-text">${safeText(renderText==='[cannot decrypt]'?'Сообщение недоступно':renderText)}</div>`;
   w.innerHTML=`<div class='bubble'><div class='message-author2021'><b>${safeText(m.sender_name)}</b></div>${replyHtml}${contentHtml}<div class='meta'>${formatMessageTime(m.created_at)} ${mine?deliveryIcon(m.status):''}</div></div>`;
 
   w.querySelector('.reply-block')?.addEventListener('click',(e)=>{
@@ -1572,7 +1611,9 @@ function appendMessage(box,m,txt,mine,autoScroll=true){
       el.addEventListener('click',(e)=>{
         e.preventDefault();e.stopPropagation();
         if(w.dataset.incoming==='1'&&w.dataset.read!=='1')markMessageRead(m.id);
-        openMediaViewer(visualMedia.map(x=>({...x.item,__fpMessageId:m.id,__fpGif226:w.dataset.expression221==='gif'&&x.item.mime_type==='video/mp4',canDeleteForAll:w.classList.contains('mine')})),visualMedia.findIndex(x=>x.idx===idx));
+        if(window.FPMessagePreview225.isGIFMedia(item,renderText))return;
+        const gallery=visualMedia.filter(x=>!window.FPMessagePreview225.isGIFMedia(x.item,renderText));
+        openMediaViewer(gallery.map(x=>({...x.item,__fpMessageId:m.id,canDeleteForAll:w.classList.contains('mine')})),gallery.findIndex(x=>x.idx===idx));
       });
     });
   }
@@ -1654,7 +1695,7 @@ function clearPendingText(clientMessageId){const key=String(clientMessageId||'')
 function transmitPendingText(pending){if(!pending||pendingTextSends.get(pending.clientMessageId)!==pending)return false;if(!state.ws||state.ws.readyState!==WebSocket.OPEN||!state.ws.deviceId||pending.deviceId&&state.ws.deviceId!==pending.deviceId)return false;try{state.ws.send(JSON.stringify(pending.payload));pending.attempts+=1;pending.sentAt=Date.now();clearTimeout(pending.timer);const sentAt=pending.sentAt;if(pending.attempts<4||pending.onTimeout){pending.timer=setTimeout(()=>{if(pendingTextSends.get(pending.clientMessageId)!==pending||pending.sentAt!==sentAt)return;if(pending.attempts<4)transmitPendingText(pending);else pending.onTimeout?.();},1800);}pending.onAttempt?.();return true;}catch{return false;}}
 function queuePendingTextSend(payload,options={}){const clientMessageId=String(payload?.clientMessageId||'');if(!clientMessageId)return false;clearPendingText(clientMessageId);const pending={clientMessageId,payload,attempts:0,sentAt:0,timer:null,deviceId:options.deviceId||null,onAttempt:options.onAttempt,onTimeout:options.onTimeout};pendingTextSends.set(clientMessageId,pending);transmitPendingText(pending);return true;}
 function resendPendingTextMessages(){[...pendingTextSends.values()].forEach((pending)=>{clearTimeout(pending.timer);pending.attempts=0;pending.sentAt=0;transmitPendingText(pending);});}
-function upsertRoomMessage(roomId,message,patch={}){const ids=[message?.id,message?.client_message_id].filter((value)=>value!==null&&value!==undefined&&String(value)!=='').map(String);const keys=ids.map((id)=>String(roomId)+':'+id);const isDuplicate=keys.some((key)=>liveMessageKeys.has(key));keys.forEach((key)=>liveMessageKeys.add(key));while(liveMessageKeys.size>600)liveMessageKeys.delete(liveMessageKeys.values().next().value);if(message?.id!==null||message?.client_message_id){rememberMessageStatus(roomId,message?.id,message?.status||'sent',message?.client_message_id||null);}let canonicalText=patch.text??'';try{const media=Array.isArray(message?.media)?message.media:[];const kind=message?.type==='media'?(media.length===1&&media[0]?.media_kind==='audio'?'voice':'media'):(message?.type||'text');const preview=kind==='media'||kind==='voice'?buildMediaFallbackText(media,canonicalText):makeReplyPreview(canonicalText);const merged=window.FPMessageStore172?.upsert?.(roomId,message,{text:canonicalText,preview,kind,source:'ws'});if(merged?.record&&typeof merged.record.text==='string')canonicalText=merged.record.text;}catch{}const currentChat=state.chats.find((chat)=>chat.roomId===roomId);const incomingActivity=message?.created_at||new Date().toISOString();const incomingTime=parseServerTime(incomingActivity)?.getTime()||0;const currentTime=parseServerTime(currentChat?.lastActivity)?.getTime()||0;const stalePreview=Boolean(currentChat?.lastActivity&&incomingTime&&currentTime>incomingTime);const displayCanonical=window.FPMessagePreview225.messageSummary(canonicalText,message);const chatPatch=stalePreview?{...patch}:{lastMessage:displayCanonical,lastSender:message?.sender_name||'',lastActivity:incomingActivity,...patch,text:canonicalText};if(!Object.prototype.hasOwnProperty.call(patch,'unread'))chatPatch.unread=currentChat?.unread||0;upsertChat(roomId,chatPatch);return{isDuplicate};}
+function upsertRoomMessage(roomId,message,patch={}){const ids=[message?.id,message?.client_message_id].filter((value)=>value!==null&&value!==undefined&&String(value)!=='').map(String);const keys=ids.map((id)=>String(roomId)+':'+id);const isDuplicate=keys.some((key)=>liveMessageKeys.has(key));keys.forEach((key)=>liveMessageKeys.add(key));while(liveMessageKeys.size>600)liveMessageKeys.delete(liveMessageKeys.values().next().value);if(message?.id!==null||message?.client_message_id){rememberMessageStatus(roomId,message?.id,message?.status||'sent',message?.client_message_id||null);}let canonicalText=patch.text??'';try{const media=Array.isArray(message?.media)?message.media:[];const kind=message?.type==='media'?(media.length===1&&media[0]?.media_kind==='audio'?'voice':'media'):(message?.type||'text');const preview=kind==='media'||kind==='voice'?buildMediaFallbackText(media,canonicalText):makeReplyPreview(canonicalText);const merged=window.FPMessageStore172?.upsert?.(roomId,message,{text:canonicalText,preview,kind,source:'ws'});if(merged?.record&&typeof merged.record.text==='string')canonicalText=merged.record.text;}catch{}const currentChat=state.chats.find((chat)=>chat.roomId===roomId);const incomingActivity=message?.created_at||new Date().toISOString();const incomingTime=parseServerTime(incomingActivity)?.getTime()||0;const currentTime=parseServerTime(currentChat?.lastActivity)?.getTime()||0;const stalePreview=Boolean(currentChat?.lastActivity&&incomingTime&&currentTime>incomingTime);const displayCanonical=message?.type==='media'?buildMediaFallbackText(message.media||[],canonicalText):window.FPMessagePreview225.messageSummary(canonicalText,message);const chatPatch=stalePreview?{...patch}:{lastMessage:displayCanonical,lastSender:message?.sender_name||'',lastActivity:incomingActivity,...patch,text:canonicalText};if(!Object.prototype.hasOwnProperty.call(patch,'unread'))chatPatch.unread=currentChat?.unread||0;upsertChat(roomId,chatPatch);return{isDuplicate};}
 function handleWsPresenceUpdate(payload){if(payload?.type!=='presence:update'||!payload.deviceId)return false;const roomId=String(payload.roomId||'');if(roomId&&payload.displayName&&payload.deviceId!==STORAGE.get(STORAGE.roomState(roomId))?.deviceId&&state.chats.some(c=>c.roomId===roomId&&c.mode206==='direct'))window.FPChatAvatars206?.notePeer(roomId,payload);if(!roomId||roomId!==String(state.roomId||''))return true;const previousPresence=state.presence[payload.deviceId]||{};state.presence[payload.deviceId]={participantId:Number(payload.participantId)||Number(previousPresence.participantId)||null,roomId,deviceId:payload.deviceId,displayName:payload.displayName,online:Boolean(payload.online),lastSeenAt:payload.lastSeenAt||null,presenceState:payload.presenceState||null,statusUnavailable:payload.statusUnavailable===true};renderPresenceStatus();return true;}
 // Build 200.6: метаданные об изменении публичной карточки (без фотографии).
 // Единый кэш аватарок инвалидирует запись и обновляет открытые экраны.
@@ -1739,7 +1780,7 @@ async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{not
   if(state.roomId===roomId&&chatViewReadyRoomId!==roomId&&!isRoomViewCurrent170(openingView)){
     bufferRoomMessage(roomId,message,notify);return;
   }
-  const text=await decryptRoomText(roomId,message).catch(()=>message.type==='media'?'':'[cannot decrypt]');
+  const text=await decryptRoomText(roomId,message).catch(()=>'[cannot decrypt]');
   if(!hasLocalRoomState(roomId))return;
   // Decryption yields. Re-evaluate the destination rather than retaining an
   // obsolete box or treating an opening/just-opened room as background.
@@ -1844,7 +1885,26 @@ async function syncLoadedReactions188(roomId,deviceId){
   }
 }
 function getUnreadSyncMeta(data){const meta=data?.__unreadSyncMeta;if(!meta)return null;return {...meta,source:'api'};}
-async function refreshChatPreviewFromSync(roomId,data){const latest=Array.isArray(data?.messages)?data.messages[data.messages.length-1]:null;if(!latest?.created_at)return false;const chat=state.chats.find((item)=>item.roomId===roomId);const latestTime=parseServerTime(latest.created_at)?.getTime()||0;const currentTime=parseServerTime(chat?.lastActivity)?.getTime()||0;if(chat?.lastActivity&&currentTime>=latestTime)return false;const text=await decryptRoomText(roomId,latest).catch(()=>latest.type==='media'?'':'[cannot decrypt]');const currentAfterDecrypt=state.chats.find((item)=>item.roomId===roomId);const currentAfterTime=parseServerTime(currentAfterDecrypt?.lastActivity)?.getTime()||0;if(currentAfterDecrypt?.lastActivity&&currentAfterTime>=latestTime)return false;upsertChat(roomId,{lastMessage:window.FPMessagePreview225.messageSummary(text,latest),lastSender:latest.sender_name||'',lastActivity:latest.created_at});rememberLastKnownMessageId(roomId,latest.id);return true;}
+function chatPreviewNeedsRepair2262(chat){
+  return !chat?.lastMessage||['[cannot decrypt]','Сообщение недоступно'].includes(chat.lastMessage);
+}
+async function refreshChatPreviewFromSync(roomId,data){
+  const latest=Array.isArray(data?.messages)?data.messages[data.messages.length-1]:null;
+  if(!latest?.created_at||latest.type==='system')return false;
+  const latestTime=parseServerTime(latest.created_at)?.getTime()||0;
+  const eligible=chat=>{
+    const currentTime=parseServerTime(chat?.lastActivity)?.getTime()||0;
+    return !chat?.lastActivity||currentTime<latestTime||
+      (currentTime===latestTime&&chatPreviewNeedsRepair2262(chat))||!chat?.lastMessage;
+  };
+  if(!eligible(state.chats.find(item=>item.roomId===roomId)))return false;
+  let plain;
+  try{plain=await decryptRoomText(roomId,latest);}catch{plain='[cannot decrypt]';}
+  if(!hasLocalRoomState(roomId)||!eligible(state.chats.find(item=>item.roomId===roomId)))return false;
+  const display=plain==='[cannot decrypt]'?plain:latest.type==='media'?buildMediaFallbackText(latest.media||[],plain):window.FPMessagePreview225.messageSummary(plain,latest);
+  upsertChat(roomId,{lastMessage:display,lastSender:latest.sender_name||'',lastActivity:latest.created_at});
+  rememberLastKnownMessageId(roomId,latest.id);return true;
+}
 async function refreshRoomUnreadAfterSync(roomId,deviceId){try{const data=await fetchRoomMessagesPage(roomId,deviceId,{limit:'1'},{trackUnread:true});return applyRemoteUnreadState(roomId,data.unreadCount,data.firstUnreadMessageId,getUnreadSyncMeta(data));}catch(error){if(error?.code==='ROOM_NOT_FOUND'){removeStaleRoomFromSync(roomId);return true;}return false;}}
 const UNREAD_REFRESH_RETRY_DELAYS_MS=[750,2000];
 async function syncRoomsLimited2011(items,worker){
@@ -1948,13 +2008,7 @@ async function syncRoomAfterReconnectWorker206(roomId,deviceId){
     applyRemoteUnreadState(roomId,serverUnreadCount,snapshot.firstUnreadMessageId,getUnreadSyncMeta(snapshot));
   }
   const latest=snapshotMessages[snapshotMessages.length-1];
-  if(latest&&(!state.chats.find((item)=>item.roomId===roomId)?.lastActivity||new Date(latest.created_at)>new Date(state.chats.find((item)=>item.roomId===roomId)?.lastActivity||0))){
-    const text=await decryptRoomText(roomId,latest).catch(()=>latest.type==='media'?'':'[cannot decrypt]');
-    const currentAfterDecrypt=state.chats.find((item)=>item.roomId===roomId);
-    if(!currentAfterDecrypt?.lastActivity||new Date(latest.created_at)>new Date(currentAfterDecrypt.lastActivity||0)){
-      upsertChat(roomId,{lastMessage:window.FPMessagePreview225.messageSummary(text,latest),lastSender:latest.sender_name||'',lastActivity:latest.created_at});
-    }
-  }
+  if(latest)await refreshChatPreviewFromSync(roomId,{messages:[latest]}).catch(()=>false);
   if(!Number.isSafeInteger(known)||known<=0){
     if(roomId===String(state.roomId||'')&&activeChatHistory?.roomId===roomId)for(const message of snapshotMessages)await processStableIncomingMessage(roomId,message,deviceId,{notify:false});
     rememberLastKnownMessageId(roomId,latest?.id);

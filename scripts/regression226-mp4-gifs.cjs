@@ -54,7 +54,8 @@ run(async({newClient,origin,errors})=>{
  await b.evaluate(()=>FPExpressions221.setAutoloadGIF(true));await b.reload();await b.waitForFunction(()=>window.FPExpressions221&&window.FPVoice&&!document.getElementById('bootHold152'));
  await b.evaluate(id=>openChat(id),fixture.room);await b.waitForFunction(()=>{const v=document.querySelector('.fp226-chat-gif');return v&&v.readyState>=2&&!v.paused;},null,{timeout:20000});
  await b.locator('.msg[data-expression221=gif] .media-tile').click();
- await b.waitForFunction(()=>{const v=document.querySelector('#mediaViewerRoot [data-slot=current] video');return v&&v.loop&&v.muted;},null,{timeout:20000});
+ assert.equal(await b.locator('#mediaViewerRoot .media-viewer-overlay').count(),0);
+ assert.equal(await b.evaluate(()=>document.querySelector('.fp226-chat-gif').paused),false);
  assert.deepEqual(errors,[]);
- console.log('PASS 226: restart and silent full-screen GIF playback');
+ console.log('PASS 226.2: restart and silent inline GIF playback without viewer');
 }).catch(e=>{console.error(e);process.exitCode=1;});

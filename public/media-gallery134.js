@@ -34,11 +34,7 @@
       const source = Array.isArray(messageMedia) ? messageMedia : [];
       const sourceItem = source[Number(startIndex) || 0] || source[0] || null;
       const initialItems = source.filter(isGalleryMedia);
-      if (!initialItems.length || !sourceItem || !isGalleryMedia(sourceItem)) {
-        mediaViewerState = { messageMedia: source, index: Number(startIndex) || 0, loaded: new Map() };
-        renderMediaViewer();
-        return;
-      }
+      if (!initialItems.length || !sourceItem || !isGalleryMedia(sourceItem)) return;
 
       const sourcePublicId = String(sourceItem.public_id || '');
       const initialIndex = Math.max(0, initialItems.findIndex((item) => String(item.public_id || '') === sourcePublicId));
@@ -93,7 +89,9 @@
 
   function isGalleryMedia(item) {
     const kind = String(item?.media_kind || '');
-    return Boolean(item?.public_id) && (kind === 'image' || kind === 'video');
+    const record=window.FPMessageStore172?.get(state?.roomId,Number(item?.message_id||item?.__fpMessageId));
+    return Boolean(item?.public_id) && (kind === 'image' || kind === 'video') &&
+      !window.FPMessagePreview225.isGIFMedia(item,record?.text);
   }
 
   function mediaKey(roomId, item) {
@@ -120,8 +118,8 @@
       const key=String(v.messageMedia[v.index]?.public_id||'');
       const index=data.items.findIndex(i=>String(i.public_id)===key);
       if(index<0){window.FPRuntime169?.loading?.finish(trace,'cancelled');return;}
-      const gifIds=new Set(v.messageMedia.filter(i=>i.__fpGif226).map(i=>i.public_id));
-      v.messageMedia=data.items.map(i=>gifIds.has(i.public_id)?{...i,__fpGif226:true}:i);v.index=index;v.fpOlder=data.hasOlder;v.fpNewer=data.hasNewer;
+      v.messageMedia=data.items;v.index=index;v.fpOlder=data.hasOlder;v.fpNewer=data.hasNewer;
+      v.fpOlderCursor=data.olderCursor;v.fpNewerCursor=data.newerCursor;
       renderMediaViewer134();
       window.FPRuntime169?.loading?.finish(trace);
     }catch(e){window.FPRuntime169?.loading?.fail(trace,'history',e);if(e.name!=='AbortError')console.warn('Media catalog unavailable',e);}
@@ -134,17 +132,17 @@
     const edge=older?v.messageMedia[0]:v.messageMedia.at(-1);
     const task=(async()=>{
       try{
-        const data=await FPMediaManager177.libraryPage(v.fpRoomId,{direction:older?'older':'newer',cursor:cursor191(edge),limit:60},v.fpController.signal);
+        const data=await FPMediaManager177.libraryPage(v.fpRoomId,{direction:older?'older':'newer',cursor:(older?v.fpOlderCursor:v.fpNewerCursor)||cursor191(edge),limit:60},v.fpController.signal);
         if(!live191(v))return false;
         const key=String(v.messageMedia[v.index]?.public_id||'');
         const known=new Set(v.messageMedia.map(i=>String(i.public_id)));
         const fresh=data.items.filter(i=>!known.has(String(i.public_id)));
-        if(older){v.messageMedia=[...fresh.reverse(),...v.messageMedia];v.fpOlder=data.hasMore;}
-        else{v.messageMedia=[...v.messageMedia,...fresh];v.fpNewer=data.hasMore;}
+        if(older){v.messageMedia=[...fresh.reverse(),...v.messageMedia];v.fpOlder=data.hasMore;v.fpOlderCursor=data.nextCursor;}
+        else{v.messageMedia=[...v.messageMedia,...fresh];v.fpNewer=data.hasMore;v.fpNewerCursor=data.nextCursor;}
         if(v.messageMedia.length>WINDOW_LIMIT){
           const excess=v.messageMedia.length-WINDOW_LIMIT;
-          if(older){v.messageMedia.splice(-excess);v.fpNewer=true;}
-          else{v.messageMedia.splice(0,excess);v.fpOlder=true;}
+          if(older){v.messageMedia.splice(-excess);v.fpNewer=true;v.fpNewerCursor=cursor191(v.messageMedia.at(-1));}
+          else{v.messageMedia.splice(0,excess);v.fpOlder=true;v.fpOlderCursor=cursor191(v.messageMedia[0]);}
         }
         const index=v.messageMedia.findIndex(i=>String(i.public_id)===key);
         if(index<0){closeGallery(v);return false;}
@@ -449,7 +447,7 @@
     const info=overlay.querySelector('.fp-gallery191-info');
     const infoKey=String(currentItem.public_id);
     info.textContent=[currentItem.sender_name,currentItem.created_at?new Date(currentItem.created_at.includes('T')?currentItem.created_at:currentItem.created_at.replace(' ','T')+'Z').toLocaleString('ru-RU'):''].filter(Boolean).join(' · ');
-    if(currentItem.iv&&currentItem.ciphertext)void decryptText(currentItem.iv,currentItem.ciphertext,state.key).then(caption=>{if(live191(stateNow)&&info.isConnected&&String(stateNow.messageMedia[stateNow.index]?.public_id)===infoKey&&caption){const line=document.createElement('div');line.className='fp-gallery191-caption';line.textContent=caption;info.append(line);}}).catch(()=>{});
+    if(currentItem.iv&&currentItem.ciphertext)void decryptText(currentItem.iv,currentItem.ciphertext,state.key).then(caption=>{if(live191(stateNow)&&info.isConnected&&String(stateNow.messageMedia[stateNow.index]?.public_id)===infoKey&&caption){const line=document.createElement('div');line.className='fp-gallery191-caption';line.textContent=window.FPMessagePreview225.summary(caption);info.append(line);}}).catch(()=>{});
     overlay.querySelector('[data-action="jump"]').disabled=!Number(currentItem.message_id||currentItem.__fpMessageId);
     overlay.querySelector('[data-action="jump"]').onclick=()=>jump217(stateNow,currentItem);
     overlay.querySelector('[data-action="download"]').onclick=()=>download191(stateNow);
@@ -529,10 +527,7 @@
         video.preload = 'metadata';
         video.playsInline = true;
         if (active) {
-          const record=window.FPMessageStore172?.get(viewerState.fpRoomId,Number(item.message_id||item.__fpMessageId));
-          const gif=item.mime_type==='video/mp4'&&(item.__fpGif226||window.FPMessagePreview225?.kind(record?.text)==='gif');
-          if(gif){video.muted=true;video.defaultMuted=true;video.loop=true;}
-          video.controls = !gif;
+          video.controls = true;
           video.autoplay = true;
           video.addEventListener('loadedmetadata',()=>readyFilm216(viewerState,item,video),{once:true});
           video.addEventListener('loadeddata', () => video.play().catch(() => {}), { once: true });
