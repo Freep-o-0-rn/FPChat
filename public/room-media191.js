@@ -9,7 +9,7 @@ function clearPage(a){a.pageController?.abort();a.observer?.disconnect();a.conte
 function close(){const a=active;if(!a)return;active=null;clearTimeout(a.refreshTimer);a.controller.abort();clearPage(a);a.release?.();a.root.remove();a.trigger?.focus({preventScroll:true});}
 async function thumb(a,item,img,signal){
  try{const deviceId=STORAGE.get(STORAGE.roomState(a.room))?.deviceId,key=await getRoomKey(a.room);
- const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/thumb?deviceId='+encodeURIComponent(deviceId),'image/webp',key,{signal,fpConsumer186:'library-thumb'});
+ const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/thumb?deviceId='+encodeURIComponent(deviceId),'image/webp',key,{signal,fpConsumer186:'library-thumb',fpParent186:window.FPRuntime169?.loading?.roomToken(a.view.context)?.id});
  if(!live(a)||signal.aborted||!img.isConnected)return;
  const url=URL.createObjectURL(blob);a.urls.add(url);img.src=url;
  }catch{if(live(a)&&!signal.aborted&&img.isConnected)img.alt='Нет превью';}

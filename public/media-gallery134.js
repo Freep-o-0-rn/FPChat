@@ -284,7 +284,7 @@
         try{
           const info=STORAGE.get(STORAGE.roomState(v.fpRoomId));if(!info?.deviceId)throw Error('gallery device unavailable');
           const key=await getRoomKey(v.fpRoomId);if(controller.signal.aborted)return;
-          const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(entry.item.public_id)+'/thumb?deviceId='+encodeURIComponent(info.deviceId),'image/webp',key,{signal:controller.signal,fpConsumer186:'gallery-thumb216'});
+          const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(entry.item.public_id)+'/thumb?deviceId='+encodeURIComponent(info.deviceId),'image/webp',key,{signal:controller.signal,fpConsumer186:'gallery-thumb216',fpParent186:v.fpCurrentTrace229?.id});
           if(controller.signal.aborted||v.fpFilm216!==film||!live191(v)||!entry.visible||!entry.button.isConnected)return;
           entry.url=URL.createObjectURL(blob);entry.image.src=entry.url;entry.button.classList.add('has-thumb216');
         }catch{if(!controller.signal.aborted)entry.failed=true;}
@@ -489,7 +489,7 @@
     [stateNow.index - 2,stateNow.index - 1,stateNow.index,stateNow.index + 1,stateNow.index + 2].forEach((index) => {
       const item = stateNow.messageMedia[index];
       if(item?.public_id&&(index===stateNow.index||item.media_kind==='image'))keep.add(mediaKey(stateNow.fpRoomId,item));
-      if(item?.media_kind==='image'&&Math.abs(index-stateNow.index)===2)void loadAsset(stateNow.fpRoomId,item,null,'gallery-neighbor').catch(()=>{});
+      if(item?.media_kind==='image'&&Math.abs(index-stateNow.index)===2)void loadAsset(stateNow.fpRoomId,item,null,'gallery-neighbor',stateNow.fpCurrentTrace229?.id).catch(()=>{});
     });
     pruneAssetCache(keep);
   }
@@ -511,6 +511,7 @@
     const diagnostic186=window.FPRuntime169?.loading;
     const consumer186=active?'gallery-current':'gallery-neighbor';
     const trace186=diagnostic186?.begin('viewer',{consumer:consumer186,endpoint:'blob'});
+    if(active)viewerState.fpCurrentTrace229=trace186;
     diagnostic186?.step(trace186,'asset-start');
     void loadAsset(viewerState.fpRoomId, item, trace186, consumer186).then((asset) => {
       diagnostic186?.step(trace186,'asset-ready');
@@ -558,7 +559,7 @@
     });
   }
 
-  async function loadAsset(roomId, item, trace186=null, consumer186='other') {
+  async function loadAsset(roomId, item, trace186=null, consumer186='other',parent186=trace186?.id) {
     const key = mediaKey(roomId, item);
     const cached = assetCache.get(key);
     const diagnostic186=window.FPRuntime169?.loading;
@@ -579,7 +580,7 @@
       try { key=await getRoomKey(roomId); }
       catch (error) { diagnostic186?.fail(trace186,'key',error); throw error; }
       diagnostic186?.step(trace186,'key-ready');
-      const plain=await readEncryptedMedia174(`/api/media/${encodeURIComponent(item.public_id)}/blob?deviceId=${encodeURIComponent(persisted.deviceId)}`,item.mime_type || 'application/octet-stream',key,{signal:entry.controller.signal,fpConsumer186:consumer186,fpParent186:trace186?.id});
+      const plain=await readEncryptedMedia174(`/api/media/${encodeURIComponent(item.public_id)}/blob?deviceId=${encodeURIComponent(persisted.deviceId)}`,item.mime_type || 'application/octet-stream',key,{signal:entry.controller.signal,fpConsumer186:consumer186,fpParent186:parent186});
       if(entry.controller.signal.aborted||assetCache.get(mediaKey(roomId,item))!==entry)throw new DOMException('Stale gallery asset','AbortError');
       entry.url = URL.createObjectURL(plain);entry.blob=plain;
       return { url: entry.url,blob:plain };

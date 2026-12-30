@@ -465,7 +465,8 @@ async function saveDraftNow(roomId,{keepalive=false}={}){
   clearTimeout(draft.saveTimer);draft.saveTimer=null;
   const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId||!persisted.secret)return false;
   renderChats();
-  return writeDraft2202(roomId,draft,persisted,revision,{text:draft.text||'',replyToMessageId:draft.replyTo?.messageId||null,keepalive});
+  const recovery=window.FPMediaSend170?.recoveryDraft229(roomId,draft);
+  return writeDraft2202(roomId,draft,persisted,revision,{...(recovery||{text:draft.text||'',replyToMessageId:draft.replyTo?.messageId||null}),keepalive});
 }
 async function clearDraftOnServer(roomId){
   if(!roomId)return false;
@@ -473,7 +474,7 @@ async function clearDraftOnServer(roomId){
   clearTimeout(draft.saveTimer);draft.saveTimer=null;draft.text='';draft.replyTo=null;
   renderChats();
   const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId||!persisted.secret)return false;
-  return writeDraft2202(roomId,draft,persisted,revision,{text:'',replyToMessageId:null});
+  return writeDraft2202(roomId,draft,persisted,revision,window.FPMediaSend170?.recoveryDraft229(roomId,draft)||{text:'',replyToMessageId:null});
 }
 function flushDraft2202(roomId,{keepalive=false}={}){
   const draft=state.drafts[roomId];
@@ -543,7 +544,7 @@ async function loadDraftForCurrentRoom(){
   const draft=ensureDraftState(roomId);
   // A local edit/clear may not have reached the server yet. Its already mounted
   // value wins over GET; the existing writer completes it in the background.
-  if(draftDirty2202(draft)){if(!draft.saveTimer&&!draft.writeTail)flushDraft2202(roomId);return;}
+  if(draftDirty2202(draft)||window.FPMediaSend170?.recoveryDraft229(roomId,draft)){if(!draft.saveTimer&&!draft.writeTail)flushDraft2202(roomId);return;}
   const replyId=()=>draft.replyTo?.messageId||null;
   const initialText=draft.text,initialReplyId=replyId(),initialInput=input.value,initialRevision=draft.editRevision;
   const canApply=()=>{
@@ -736,13 +737,13 @@ function showBackExitToast(){
   toast._timer=setTimeout(()=>{toast.classList.remove('show');},1800);
 }
 function handleAndroidBackNavigation(){
-  if(window.FPExpressions221?.back())return true;
   if(window.FPMediaGallery217?.back())return true;
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
   if(window.FPLocation194?.back())return true;
   if(window.FPBack192?.back())return true;
   if(window.FPPinsScreen115?.back())return true;
   if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
+  if(window.FPExpressions221?.back())return true;
   const sidebarOpen=els.sidebar?.classList.contains('open');
   if(sidebarOpen){closeMobileMenu();return true;}
   const settingsBack=document.querySelector('.fp-settings131 .fp-settings131-back');
@@ -2845,7 +2846,7 @@ function renderMediaPreviewModal(){
    if(item){FPMediaManager177.releasePreviewThumbnailObjectUrl(item);void deleteUploadedPendingMedia([item],preview.roomId);}
  };});
  const saveGIF=root.querySelector('.fp-media228-save input');if(saveGIF)saveGIF.onchange=()=>{if(!preview.started)preview.saveGIF228=saveGIF.checked;};
- const captionInput=root.querySelector('.media-caption-input');captionInput.readOnly=locked;root.querySelector('.media-caption-input').oninput=e=>{if(!preview.started)preview.caption=e.target.value;};
+ const captionInput=root.querySelector('.media-caption-input');captionInput.readOnly=locked;root.querySelector('.media-caption-input').oninput=e=>{if(!preview.started){if(window.FPMediaSend170?.isTracked(preview))window.FPMediaSend170.editCaption229(preview,e.target.value);else preview.caption=e.target.value;}};
  root.querySelector('.media-send-btn').onclick=()=>sendMediaFromPreview(root);
  if(!locked)window.FPScheduled193?.bindMedia(root,preview);
  window.FPMediaSend170?.updatePreview(preview);

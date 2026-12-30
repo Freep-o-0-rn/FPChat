@@ -20,14 +20,27 @@ function setAutoloadGIF(value){
   window.FPStorage167?.setAutoload('gif',Boolean(value));return autoloadGIF();
 }
 window.addEventListener('fpchat:storage-settings-changed',()=>{for(const update of mountedAnimations)void update();});
-const api=async(name,payload={})=>{const r=await fetch('/api/accounts200/stickers221/'+name,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});const j=await r.json().catch(()=>null);if(!r.ok||!j?.ok)throw Error(j?.code||'NETWORK');return j;};
+const api=async(name,payload={},signal=null)=>{const r=await fetch('/api/accounts200/stickers221/'+name,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload),signal});const j=await r.json().catch(()=>null);if(!r.ok||!j?.ok)throw Error(j?.code||'NETWORK');return j;};
 const error=e=>({SESSION_REQUIRED:'Войдите в аккаунт.',QUOTA:'Лимит личного хранилища исчерпан.',INVALID_IMAGE:'Неподдерживаемое изображение или превышен размер.',ANIMATION_REQUIRED:'Выберите анимированный GIF, WebP или MP4.',INVALID_MP4:'Нужен MP4 (H.264, до 30 секунд, до 8 МБ и до 1080p).',VIDEO_DECODE:'Не удалось открыть видео на этом устройстве.',IMAGE_TOO_LARGE:'Файл больше 8 МБ.',GIF_UNAVAILABLE:'GIF удалён или недоступен.',REVISION_CONFLICT:'Набор изменился. Обновите список.',FORBIDDEN:'Недостаточно прав.',EMPTY_PACK:'Добавьте хотя бы один стикер.',SELF_REVIEW:'Нельзя модерировать собственный набор.'}[e?.message]||'Не удалось выполнить действие. Попробуйте снова.');
 const match=(i,q)=>!q||[i.name,i.emoji,i.title].join(' ').toLocaleLowerCase().includes(q.toLocaleLowerCase());
 const dimensions227=(w,h)=>{w=Number(w);h=Number(h);return Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=4096&&h<=4096?{w,h}:{};};
 const code=(kind,id='',pack='',dimensions={})=>PREFIX+JSON.stringify({kind,id,pack,...dimensions})+']';
 let active=null,modal=null,configPromise=null,accountGeneration=0,lastIdentity=localKey();
 const animationRows=new WeakMap(),mountedAnimations=new Set();
-const provider=async()=>{if(!configPromise)configPromise=fetch('/api/stickers221/klipy-config',{cache:'no-store'}).then(r=>r.json()).catch(()=>({enabled:false}));return configPromise;};
+const provider=async()=>{
+  // Share only a successful configuration or its in-flight request. A
+  // transport failure is not the same thing as a disabled integration.
+  if(!configPromise){
+    const job=fetch('/api/stickers221/klipy-config',{cache:'no-store'}).then(async r=>{
+      if(!r.ok)throw Error('NETWORK');
+      const c=await r.json();
+      if(typeof c?.enabled!=='boolean'||c.enabled&&!c.key)throw Error('NETWORK');
+      return c;
+    }).catch(e=>{if(configPromise===job)configPromise=null;throw e;});
+    configPromise=job;
+  }
+  return configPromise;
+};
 const customer=()=>{let id=read(scoped('provider-id'),'');if(!id){id=crypto.randomUUID();write(scoped('provider-id'),id);}return id;};
 function providerURL(url){try{const u=new URL(url);return u.protocol==='https:'&&['static.klipy.com','static1.klipy.com','static2.klipy.com'].includes(u.hostname)&&!u.username&&!u.password?url:null;}catch{return null;}}
 const requestGIF=async(endpoint,params={},signal)=>{
@@ -57,7 +70,7 @@ function erase(a){if(!live(a))return;const input=a.form.querySelector('#msgInput
 const mark=async(item,kind,remove=false)=>{if(account())try{await api('mark',{id:item.id,kind,remove});}catch(e){throw e;}else{const list=arr(kind+'-ids').filter(id=>id!==item.id);if(!remove)list.unshift(item.id);write(scoped(kind+'-ids'),list.slice(0,100));}};
 function clearPanel(a){
   clearTimeout(a?.timer);a?.controller?.abort();a?.observer?.disconnect();a?.pagination?.disconnect();
-  if(a){a.pagination=null;a.observer=null;}
+  if(a){a.pagination=null;a.observer=null;a.mineGrid=null;a.mineLoading=false;}
   if(a?.body){a.body.querySelectorAll('img').forEach(img=>img.removeAttribute('src'));a.body.querySelectorAll('video[data-src]').forEach(releaseVideo226);a.body.replaceChildren();}
 }
 function pinIfAtBottom(){
@@ -81,7 +94,11 @@ function mode(a,full){
   a.form.parentElement.classList.toggle('fp-expression221-full',full);
   a.expand.innerHTML=svg(full?'down':'up');a.expand.setAttribute('aria-label',full?'Свернуть панель':'Развернуть на весь экран');pin?.();
 }
-function back(){if(modal){closeModal();return true;}if(!active)return false;if(active.handoff){return close();}if(active.full){mode(active,false);return true;}return close();}
+function back(){
+  // The expression panel is below viewer/context/modal layers.
+  if(modal){if(window.FPBack192?.current()==='expressions-modal'){closeModal();return true;}return false;}
+  if(!active)return false;
+  if(['viewer','modal','context','selection','voice'].includes(window.FPLayer173?.topLayer?.()))return false;if(active.handoff){return close();}if(active.full){mode(active,false);return true;}return close();}
 function keyboard(a){
   if(!live(a)||a.handoff)return;
   const input=a.form.querySelector('#msgInput'),pin=pinIfAtBottom();
@@ -151,13 +168,20 @@ function open(form,view){
 }
 function heading(a,title){a.body.append(el('h4','fp-expression221-heading',title));}
 function grid(a,cls=''){const g=el('div','fp-expression221-grid '+cls);a.body.append(g);return g;}
-function setQuery(a,q){a.q=q;a.search.value=q;a.scroll[a.tab]=0;refresh(a);}
+function filterMine229(a){
+  if(a.tab!=='gif'||a.sub!=='mine')return false;
+  if(a.mineLoading)return true; // the pending list will use the latest query
+  if(!a.mineGrid?.grid.isConnected)return false;
+  for(const {item,button} of a.mineGrid.entries)button.style.display=match(item,a.q)?'':'none';
+  a.body.scrollTop=0;return true;
+}
+function setQuery(a,q){a.q=q;a.search.value=q;a.scroll[a.tab]=0;if(!filterMine229(a))refresh(a);}
 function render(a){
   if(!live(a))return;a.top.replaceChildren();a.foot.replaceChildren();const bar=el('div','fp-expression221-toolbar');
   if(a.tab==='sticker'){bar.append(btn('Каталог наборов',()=>openManager('catalog'),'plus'),btn('Избранное',()=>{a.sub='favorite';refresh(a);},'bookmark'),btn('Недавние',()=>{a.sub='recent';refresh(a);},'clock'),btn('Все наборы',()=>{a.sub='all';refresh(a);}));a.packbar=bar;a.top.append(bar);}
   if(a.tab==='gif'){bar.append(btn('KLIPY',()=>{a.sub='all';a.scroll[a.tab]=0;a.search.placeholder='Search KLIPY';refresh(a);}),btn('Мои GIF',()=>{a.sub='mine';a.scroll[a.tab]=0;a.search.placeholder='Поиск своих GIF';refresh(a);}),btn('Избранное',()=>{a.sub='favorite';refresh(a);},'bookmark'),btn('Недавние',()=>{a.sub='recent';refresh(a);},'clock'));a.top.append(bar);}
   const searchbar=el('div','fp-expression221-search'),input=el('input');input.type='search';input.placeholder=a.tab==='gif'&&a.sub==='all'?'Search KLIPY':'Поиск';input.value=a.q;input.setAttribute('aria-label',input.placeholder);a.search=input;searchbar.append(input);
-  input.oninput=()=>{a.q=input.value;a.scroll[a.tab]=0;clearTimeout(a.timer);a.controller?.abort();a.pagination?.disconnect();a.gen++;a.timer=setTimeout(()=>{if(live(a))refresh(a);},400);};
+  input.oninput=()=>{a.q=input.value;a.scroll[a.tab]=0;if(filterMine229(a))return;clearTimeout(a.timer);a.controller?.abort();a.pagination?.disconnect();a.gen++;a.timer=setTimeout(()=>{if(live(a))refresh(a);},400);};
   const cats=el('div','fp-expression221-categories');for(const [emoji,q] of emotions)cats.append(btn(emoji,()=>setQuery(a,a.tab==='emoji'?emoji:q)));searchbar.append(cats);a.top.append(searchbar);
   if(a.tab==='emoji'){const cats=el('div','fp-expression221-toolbar');for(const [name] of emojis)cats.append(btn(name,()=>{const h=a.body.querySelector('[data-category="'+emojis.findIndex(x=>x[0]===name)+'"]');h?.scrollIntoView({block:'start'});}));a.top.append(cats);}
   if(a.tab==='emoji')a.foot.append(btn('Удалить символ',()=>erase(a),'erase'));
@@ -255,7 +279,7 @@ function tile(a,g,item){
   b.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>12)clear();});
   for(const event of ['pointerup','pointercancel','pointerleave'])b.addEventListener(event,clear);
   b.addEventListener('click',e=>{if(fired){e.preventDefault();e.stopImmediatePropagation();fired=false;}},true);
-  g.append(b);
+  g.append(b);return b;
 }
 function dangerButton2261(label,action){const b=btn(label,action);b.classList.add('fp2261-danger');return b;}
 function refreshPersonalGIF2261(){if(active&&live(active)&&active.tab==='gif'&&active.sub!=='all')void refresh(active);}
@@ -282,7 +306,7 @@ function confirmDeleteGIF2261(item,{back,done}={}){
 }
 function itemMenu(item,a){
   const m=showModal(item.name);const img=assetMedia226(item,m);img.classList.add('fp221-preview');
-  m.body.append(img,btn('Отправить',()=>{closeModal();if(a)void sendLocal(a,item);}),btn('В избранное',async()=>{try{await mark(item,'favorite');closeModal();if(a)refresh(a);}catch(e){m.status.textContent=error(e);}}),btn('Убрать из избранного',async()=>{await mark(item,'favorite',true);closeModal();if(a)refresh(a);}),btn('Сохранить на устройство',()=>{const link=el('a');link.href=item.url;link.download=(item.name||'sticker')+(item.mime==='video/mp4'&&!/\.mp4$/i.test(item.name||'')?'.mp4':'');link.click();}));
+  m.body.append(img,btn('Отправить',()=>{closeModal();if(a)void sendLocal(a,item);}),btn('В избранное',modalAction229(m,()=>mark(item,'favorite'),()=>{closeModal();if(a)refresh(a);})),btn('Убрать из избранного',modalAction229(m,()=>mark(item,'favorite',true),()=>{closeModal();if(a)refresh(a);})),btn('Сохранить на устройство',()=>{const link=el('a');link.href=item.url;link.download=(item.name||'sticker')+(item.mime==='video/mp4'&&!/\.mp4$/i.test(item.name||'')?'.mp4':'');link.click();}));
   if(item.pack)m.body.append(btn('Открыть набор',()=>openPack(item.pack)));
   // Use the server-returned personal collection, not a guessed asset owner.
   if(account()&&item.kind==='gif'&&!item.pack&&a?.data?.gifs?.some(i=>i.id===item.id)){
@@ -290,14 +314,15 @@ function itemMenu(item,a){
   }
 }
 async function refresh(a){
-  if(!live(a))return;clearTimeout(a.timer);clearPanel(a);a.body.onscroll=null;a.controller=new AbortController();const gen=++a.gen;const ok=()=>live(a)&&gen===a.gen;const old=a.scroll[a.tab]||0;
+  if(!live(a))return;clearTimeout(a.timer);clearPanel(a);a.body.onscroll=null;a.controller=new AbortController();const controller=a.controller,gen=++a.gen;const ok=()=>live(a)&&gen===a.gen;const old=a.scroll[a.tab]||0;
   if(a.tab==='emoji'){renderEmoji(a);a.body.scrollTop=old;return;}
   a.body.append(el('p','fp221-status','Загрузка…'));
   try{
     if(a.tab==='gif'&&a.sub==='all'){await renderExternalCatalog(a,ok,old);return;}
-    const d=await api('list',{sort:'popular'});if(!d.registered){const ids=arr('guest-packs');const subs=await Promise.all(ids.slice(0,30).map(id=>api('pack',{id}).then(r=>r.pack).catch(()=>null)));d.added=subs.filter(Boolean);}if(!ok())return;a.data=d;a.body.replaceChildren();
+    a.mineLoading=a.tab==='gif'&&a.sub==='mine';
+    const d=await api('list',{sort:'popular'},controller.signal);if(!ok())return;if(!d.registered){const ids=arr('guest-packs');const subs=await Promise.all(ids.slice(0,30).map(id=>api('pack',{id},controller.signal).then(r=>r.pack).catch(()=>null)));d.added=subs.filter(Boolean);}if(!ok())return;a.mineLoading=false;a.data=d;a.body.replaceChildren();
     if(a.tab==='gif'){
-      if(a.sub==='mine'){heading(a,'Мои GIF');const g=grid(a,'gif');if(d.registered)g.append(btn('Добавить GIF',()=>chooseGIFFile2271(),'plus'));d.gifs.filter(i=>match(i,a.q)).forEach(i=>tile(a,g,i));}
+      if(a.sub==='mine'){heading(a,'Мои GIF');const g=grid(a,'gif');if(d.registered)g.append(btn('Добавить GIF',()=>chooseGIFFile2271(),'plus'));a.mineGrid={grid:g,entries:d.gifs.map(item=>({item,button:tile(a,g,item)}))};filterMine229(a);}
       else{const k=a.sub==='favorite'?'favorite':'recent';const local=d.marks.filter(m=>m.kind===k&&m.item.kind==='gif').map(m=>m.item);heading(a,k==='favorite'?'Избранное':'Недавние');const g=grid(a,'gif');local.filter(i=>match(i,a.q)).forEach(i=>tile(a,g,i));const ids=arr('klipy-'+k);if(ids.length){try{const remote=await requestGIF('items',{slugs:ids.slice(0,24).join(',')},a.controller.signal);if(!ok())return;heading(a,'KLIPY');const rg=grid(a,'gif');for(const i of resultItems(remote)){if(!match(i,a.q))continue;externalTile(a,rg,i);}}catch{}}}
     }else{
       const packs=[...d.own,...d.added],known=[...packs,...d.public],allItems=known.flatMap(p=>p.items);
@@ -310,7 +335,7 @@ async function refresh(a){
       else if(!['favorite','recent'].includes(a.sub)){const p=known.find(x=>x.id===a.sub);if(p)draw(p.title,p.items);}
     }
     a.body.scrollTop=old;
-  }catch(e){if(ok()){a.body.replaceChildren(el('p','fp221-status',e.message==='KLIPY_NOT_CONFIGURED'?'Внешний каталог не подключён. Мои GIF доступны отдельно.':e.message==='KLIPY_429'?'Лимит запросов KLIPY. Повторите позже.':error(e)),btn('Повторить',()=>refresh(a)));}}
+  }catch(e){if(ok()){a.mineLoading=false;a.body.replaceChildren(el('p','fp221-status',e.message==='KLIPY_NOT_CONFIGURED'?'Внешний каталог не подключён. Мои GIF доступны отдельно.':e.message==='KLIPY_429'?'Лимит запросов KLIPY. Повторите позже.':error(e)),btn('Повторить',()=>refresh(a)));}}
 }
 async function sendLocal(a,item){
   if(!live(a)||a.sending)return;a.sending=true;try{const r=await fetch(item.url,{cache:'no-store',credentials:'same-origin',signal:a.view.context?.signal});if(!r.ok){if(r.status===404&&item.kind==='gif'){refreshPersonalGIF2261();throw Error('GIF_UNAVAILABLE');}throw Error('ASSET');}const blob=await r.blob();if(!live(a))return;
@@ -327,37 +352,66 @@ async function sendExternal(a,slug,item){
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
 }
 function showModal(title){
-  closeModal();const root=el('div','fp221-modal'),panel=el('section','fp221-dialog'),header=el('header'),body=el('div','fp221-dialog-body'),status=el('div','fp221-status');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');header.append(btn('Назад',closeModal,'back'),el('strong','',title));panel.append(header,status,body);root.append(panel);document.body.append(root);const m={root,panel,body,status,header,release:window.FPLayer173?.claim('modal','stickers221'),cleanup:[]};modal=m;root.onclick=e=>{if(e.target===root)closeModal();};return m;
+  closeModal();const root=el('div','fp221-modal'),panel=el('section','fp221-dialog'),header=el('header'),body=el('div','fp221-dialog-body'),status=el('div','fp221-status');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');header.append(btn('Назад',closeModal,'back'),el('strong','',title));panel.append(header,status,body);root.append(panel);document.body.append(root);const m={root,panel,body,status,header,identity:localKey(),generation:accountGeneration,release:window.FPLayer173?.claim('modal','stickers221'),cleanup:[]};modal=m;root.onclick=e=>{if(e.target===root)closeModal();};return m;
+}
+const liveModal229=m=>modal===m&&m.root.isConnected&&m.identity===localKey()&&m.generation===accountGeneration;
+function modalAction229(m,action,after){
+  return async()=>{
+    if(!liveModal229(m)||m.busy)return;
+    m.busy=true;m.status.textContent='';
+    try{const result=await action();if(liveModal229(m)&&result!==false)await after?.(result);}
+    catch(e){if(liveModal229(m))m.status.textContent=error(e);}
+    finally{m.busy=false;}
+  };
 }
 function closeModal(){if(!modal)return false;const m=modal;modal=null;m.cleanup.forEach(f=>{try{f();}catch{}});m.observer?.disconnect();m.root.querySelectorAll('video').forEach(releaseVideo226);m.release?.();m.root.remove();return true;}
 async function openPack(id){
   const m=showModal('Набор стикеров');try{const {pack:p}=await api('pack',{id});if(modal!==m)return;m.header.querySelector('strong').textContent=p.title;m.body.append(el('p','','@'+p.author+' · '+p.subscribers+' добавили'));
     const g=el('div','fp-expression221-grid');m.body.append(g);for(const i of p.items){const b=btn(i.name,()=>{closeModal();if(active)void sendLocal(active,i);});b.append(assetMedia226(i,m));g.append(b);}
-    m.body.append(btn('Добавить набор',async()=>{try{if(account())await api('subscribe',{id});else push('guest-packs',id,100);closeModal();if(active)refresh(active);}catch(e){m.status.textContent=error(e);}}),btn('Поделиться',async()=>{const u=location.origin+'/?stickerPack='+encodeURIComponent(id);try{await navigator.clipboard.writeText(u);m.status.textContent='Ссылка скопирована';}catch{const inp=el('input');inp.value=u;m.body.append(inp);inp.select();}}),btn('Пожаловаться',async()=>{const reason=prompt('Причина жалобы');if(!reason)return;try{await api('report',{id,reason});m.status.textContent='Жалоба отправлена';}catch(e){m.status.textContent=error(e);}}));
+    m.body.append(btn('Добавить набор',modalAction229(m,async()=>{if(account())await api('subscribe',{id});else push('guest-packs',id,100);},()=>{closeModal();if(active)refresh(active);})),btn('Поделиться',async()=>{const u=location.origin+'/?stickerPack='+encodeURIComponent(id);try{await navigator.clipboard.writeText(u);m.status.textContent='Ссылка скопирована';}catch{const inp=el('input');inp.value=u;m.body.append(inp);inp.select();}}),btn('Пожаловаться',async()=>{const reason=prompt('Причина жалобы');if(!reason)return;try{await api('report',{id,reason});m.status.textContent='Жалоба отправлена';}catch(e){m.status.textContent=error(e);}}));
   }catch(e){if(modal===m)m.status.textContent=error(e);}
 }
 async function openManager(tab='mine'){
-  const m=showModal('Стикеры и GIF'),navigation=el('div','fp-expression221-toolbar');m.body.append(navigation);for(const [id,name] of [['mine','Мои наборы'],['added','Добавленные'],['gifs','Мои GIF'],['favorite','Избранное'],['catalog','Каталог']])navigation.append(btn(name,()=>openManager(id)));
+  const m=showModal('Стикеры и GIF'),navigation=el('div','fp-expression221-toolbar');m.body.append(navigation);for(const [id,name] of [['mine','Мои наборы'],['added','Добавленные'],['gifs','Мои GIF'],['favorite','Избранное'],['catalog','Каталог']])navigation.append(btn(name,()=>{if(id!==tab)openManager(id);}));
   const setting=el('label','fp221-toggle','Автоматическое воспроизведение');const check=el('input');check.type='checkbox';check.checked=autoplay();check.onchange=()=>{write(scoped('autoplay'),check.checked);for(const update of mountedAnimations)void update();m.root.querySelectorAll('video[data-src]').forEach(syncPickerAnimation);if(active)refresh(active);};setting.append(check);m.body.append(setting);
   const search=el('input');search.type='search';search.placeholder='Поиск наборов';const sort=el('select');for(const [value,label] of [['popular','Популярные'],['new','Новые']]){const o=el('option','',label);o.value=value;sort.append(o);}if(tab==='catalog')m.body.append(search,sort);
   const list=el('div','fp221-list');m.body.append(list);
-  const load=async(q='',page=0,append=false)=>{try{const d=await api('list',{q,page,sort:sort.value});if(tab==='added'&&!d.registered)d.added=(await Promise.all(arr('guest-packs').slice(0,30).map(id=>api('pack',{id}).then(r=>r.pack).catch(()=>null)))).filter(Boolean);if(modal!==m)return;if(!append){list.querySelectorAll('video[data-src]').forEach(v=>{m.observer?.unobserve(v);releaseVideo226(v);});list.replaceChildren();}if(tab==='mine'){if(d.registered)list.append(btn('Создать набор',async()=>{const title=prompt('Название набора');if(!title?.trim())return;try{await api('create',{title});openManager(tab);}catch(e){m.status.textContent=error(e);}}));else list.append(el('p','','Создание наборов доступно после входа.'));
+  let seq=0,controller=null;
+  const invalidate=()=>{seq++;controller?.abort();clearTimeout(m.timer);};
+  const load=async(q='',page=0,append=false)=>{
+    if(!liveModal229(m))return;
+    invalidate();const n=seq,c=new AbortController();controller=c;
+    const current=()=>liveModal229(m)&&n===seq&&!c.signal.aborted;
+    m.status.textContent='';
+    try{const d=await api('list',{q,page,sort:sort.value},c.signal);if(tab==='added'&&!d.registered)d.added=(await Promise.all(arr('guest-packs').slice(0,30).map(id=>api('pack',{id},c.signal).then(r=>r.pack).catch(()=>null)))).filter(Boolean);if(!current())return;if(!append){list.querySelectorAll('img,video[data-src]').forEach(v=>{m.observer?.unobserve(v);if(v.tagName==='VIDEO')releaseVideo226(v);});list.replaceChildren();}if(tab==='mine'){if(d.registered)list.append(btn('Создать набор',modalAction229(m,async()=>{const title=prompt('Название набора');if(!title?.trim())return false;return api('create',{title});},()=>openManager(tab))));else list.append(el('p','','Создание наборов доступно после входа.'));
       for(const p of d.own){const row=el('div','fp221-pack-row');row.append(el('strong','',p.title),el('small','',p.items.length+' стикеров · '+({pending:'На проверке',rejected:'Отклонён: '+p.reason,approved:'Одобрен',changes:'Есть неопубликованные изменения',draft:'Личный'}[p.status]||p.status)),btn('Открыть и редактировать',()=>managePack(p.id)));list.append(row);}}
       else if(tab==='gifs'){if(d.registered)list.append(btn('Добавить GIF',()=>chooseGIFFile2271(()=>{if(modal===m)void load();})));for(const i of d.gifs){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),dangerButton2261('Удалить',()=>confirmDeleteGIF2261(i,{back:()=>openManager('gifs'),done:()=>openManager('gifs')})));list.append(row);}}
       else if(tab==='favorite'){const known=[...d.own,...d.added,...d.public].flatMap(p=>p.items).concat(d.gifs),fav=d.registered?d.marks.filter(x=>x.kind==='favorite').map(x=>x.item):arr('favorite-ids').map(id=>known.find(x=>x.id===id)).filter(Boolean);for(const i of fav){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),btn('Убрать',async()=>{await mark(i,'favorite',true);load();}));list.append(row);}for(const slug of arr('klipy-favorite')){const row=el('div','fp221-pack-row');row.append(el('span','','GIF · KLIPY'),btn('Убрать',()=>{write(scoped('klipy-favorite'),arr('klipy-favorite').filter(x=>x!==slug));load();}));list.append(row);}}
       else{const packs=tab==='added'?d.added:d.public;for(const [index,p] of packs.entries()){const row=el('div','fp221-pack-row');row.append(el('strong','',p.title),el('small','',p.items.length+' стикеров · @'+p.author),btn('Открыть',()=>openPack(p.id)));if(tab==='added'){const reorder=async(ids)=>{if(account())await api('order',{ids});else write(scoped('guest-packs'),ids);load();};
         const move=delta=>{if(index+delta<0||index+delta>=packs.length)return;const ids=packs.map(x=>x.id);[ids[index],ids[index+delta]]=[ids[index+delta],ids[index]];void reorder(ids);};const up=btn('Выше',()=>move(-1),'up'),down=btn('Ниже',()=>move(1),'down');up.disabled=index===0;down.disabled=index===packs.length-1;row.append(up,down);
-        row.draggable=true;row.ondragstart=e=>e.dataTransfer.setData('text/plain',p.id);row.ondragover=e=>e.preventDefault();row.ondrop=async e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain'),ids=packs.map(x=>x.id).filter(x=>x!==id);ids.splice(index,0,id);await reorder(ids);};row.append(btn('Убрать',async()=>{if(account())await api('subscribe',{id:p.id,remove:true});else write(scoped('guest-packs'),arr('guest-packs').filter(id=>id!==p.id));load();}));}list.append(row);}if(tab==='catalog'&&d.more)list.append(btn('Ещё',e=>{e.currentTarget.remove();load(q,page+1,true);}));}
+        row.draggable=true;row.ondragstart=e=>e.dataTransfer.setData('text/plain',p.id);row.ondragover=e=>e.preventDefault();row.ondrop=async e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain'),ids=packs.map(x=>x.id).filter(x=>x!==id);ids.splice(index,0,id);await reorder(ids);};row.append(btn('Убрать',async()=>{if(account())await api('subscribe',{id:p.id,remove:true});else write(scoped('guest-packs'),arr('guest-packs').filter(id=>id!==p.id));load();}));}list.append(row);}if(tab==='catalog'&&d.more)list.append(btn('Ещё',e=>{if(!current())return;e.currentTarget.remove();load(q,page+1,true);}));}
       if(!list.childElementCount)list.append(el('p','','Пока ничего нет'));
-    }catch(e){if(modal===m)m.status.textContent=error(e);}};
-  sort.onchange=()=>load(search.value);search.oninput=()=>{clearTimeout(m.timer);m.timer=setTimeout(()=>load(search.value),350);};m.cleanup.push(()=>clearTimeout(m.timer));await load();
+    }catch(e){if(current())m.status.textContent=error(e);}};
+  sort.onchange=()=>load(search.value);
+  search.oninput=()=>{invalidate();m.timer=setTimeout(()=>load(search.value),350);};
+  m.cleanup.push(invalidate);await load();
 }
-async function managePack(id){const m=showModal('Редактировать набор');try{const {pack:p}=await api('pack',{id});if(modal!==m)return;
-  const title=el('input');title.value=p.title;title.maxLength=80;title.placeholder='Название';m.body.append(title,btn('Сохранить название',async()=>{await api('edit',{id,title:title.value});managePack(id);}),btn('Добавить стикер',()=>chooseEditor('sticker',id)));
-  for(const i of p.items){const row=el('div','fp221-pack-row');row.append(assetMedia226(i,m),el('span','',i.name),btn('Обложка',async()=>{await api('edit',{id,cover:i.id});managePack(id);}),btn('Удалить',async()=>{if(confirm('Убрать стикер из набора?')){await api('remove-item',{id:i.id});managePack(id);}}));m.body.append(row);}
-  m.body.append(el('p','','Доступ: '+p.visibility+' · '+p.status));for(const [v,label] of [['private','Личный'],['link','По ссылке'],['public','Отправить на модерацию']])m.body.append(btn(label,async()=>{if(v!=='private'&&!confirm('Сделать изображения набора доступными другим пользователям?'))return;try{await api('visibility',{id,visibility:v});managePack(id);}catch(e){m.status.textContent=error(e);}}));
-  m.body.append(btn('Поделиться',()=>openPack(id)),btn('Удалить набор',async()=>{if(confirm('Удалить набор? Уже отправленные стикеры сохранятся в чатах.')){await api('delete',{id});openManager();}}));
-  }catch(e){m.status.textContent=error(e);}}
+async function managePack(id){
+  const m=showModal('Редактировать набор');
+  const edit=(path,payload)=>modalAction229(m,()=>api(path,payload),()=>managePack(id));
+  try{
+    const {pack:p}=await api('pack',{id});if(!liveModal229(m))return;
+    const title=el('input');title.value=p.title;title.maxLength=80;title.placeholder='Название';
+    m.body.append(title,btn('Сохранить название',modalAction229(m,()=>api('edit',{id,title:title.value}),()=>managePack(id))),btn('Добавить стикер',()=>chooseEditor('sticker',id)));
+    for(const i of p.items){
+      const row=el('div','fp221-pack-row');
+      row.append(assetMedia226(i,m),el('span','',i.name),btn('Обложка',edit('edit',{id,cover:i.id})),btn('Удалить',modalAction229(m,()=>confirm('Убрать стикер из набора?')?api('remove-item',{id:i.id}):false,()=>managePack(id))));m.body.append(row);
+    }
+    m.body.append(el('p','','Доступ: '+p.visibility+' · '+p.status));
+    for(const [v,label] of [['private','Личный'],['link','По ссылке'],['public','Отправить на модерацию']])m.body.append(btn(label,modalAction229(m,()=>v==='private'||confirm('Сделать изображения набора доступными другим пользователям?')?api('visibility',{id,visibility:v}):false,()=>managePack(id))));
+    m.body.append(btn('Поделиться',()=>openPack(id)),btn('Удалить набор',modalAction229(m,()=>confirm('Удалить набор? Уже отправленные стикеры сохранятся в чатах.')?api('delete',{id}):false,()=>openManager())));
+  }catch(e){if(liveModal229(m))m.status.textContent=error(e);}
+}
 // Ready animations are personal library imports, not editor projects.
 // Keep the original bytes and use the existing authenticated upload/validation.
 let gifImport2271=null;
@@ -423,7 +477,8 @@ function chooseGIFFile2271(onSaved){
 function chooseEditor(kind,pack='',source=null){
   if(!account()){alert('Создание доступно только зарегистрированным пользователям.');return;}
   if(source){void editor(source,kind,pack);return;}
-  const file=el('input');file.type='file';file.accept='image/png,image/jpeg,image/gif,image/webp,video/*,.mp4';file.onchange=()=>{if(file.files?.[0])void editor(file.files[0],kind,pack);};file.click();
+  const owner=accountGeneration,identity=localKey(),from=modal,fromPanel=active;
+  const file=el('input');file.type='file';file.accept='image/png,image/jpeg,image/gif,image/webp,video/*,.mp4';file.onchange=()=>{if(file.files?.[0]&&owner===accountGeneration&&identity===localKey()&&modal===from&&active===fromPanel)void editor(file.files[0],kind,pack);};file.click();
 }
 async function editor(file,kind,pack,legacyVideo=false){
   const owner=accountGeneration,m=showModal(kind==='gif'?'Добавить GIF':'Создать стикер'),E=window.FPStickerEditor221;let source=file,cv=null,original=null,undo=[],tool='erase',changed=false,busy=false;
@@ -734,9 +789,9 @@ async function moderation(){
   try{const d=await api('moderation');if(modal!==m)return;
     m.body.append(el('h3','','На проверке'));
     for(const p of d.pending){const card=el('div','fp221-pack-row'),g=el('div','fp-expression221-grid');card.append(el('strong','',p.title+' · @'+p.author));for(const i of p.items){const img=el('img');img.src=i.url+'?review=1';img.alt=i.name;g.append(img);}card.append(g);
-      const review=async(action)=>{const reason=action==='approve'?'':prompt('Причина отклонения');if(action!=='approve'&&!reason)return;try{await api('review',{id:p.id,revision:p.revision,action,reason});moderation();}catch(e){m.status.textContent=error(e);}};card.append(btn('Одобрить',()=>review('approve')),btn('Отклонить',()=>review('reject')));m.body.append(card);}
+      const review=async(action)=>{const reason=action==='approve'?'':prompt('Причина отклонения');if(action!=='approve'&&!reason)return;try{await api('review',{id:p.id,revision:p.revision,action,reason});if(liveModal229(m))moderation();}catch(e){m.status.textContent=error(e);}};card.append(btn('Одобрить',()=>review('approve')),btn('Отклонить',()=>review('reject')));m.body.append(card);}
     if(!d.pending.length)m.body.append(el('p','','Нет ожидающих наборов'));
-    m.body.append(el('h3','','Жалобы'));for(const r of d.reported){const card=el('div','fp221-pack-row');card.append(el('strong','',r.title),el('p','',r.reason),btn('Снять с публикации',async()=>{const reason=prompt('Причина');if(!reason)return;try{await api('review',{id:r.pack,action:'unpublish',reason});moderation();}catch(e){m.status.textContent=error(e);}}));m.body.append(card);}
+    m.body.append(el('h3','','Жалобы'));for(const r of d.reported){const card=el('div','fp221-pack-row');card.append(el('strong','',r.title),el('p','',r.reason),btn('Снять с публикации',async()=>{const reason=prompt('Причина');if(!reason)return;try{await api('review',{id:r.pack,action:'unpublish',reason});if(liveModal229(m))moderation();}catch(e){m.status.textContent=error(e);}}));m.body.append(card);}
     m.body.append(el('h3','','Журнал'));for(const log of d.log)m.body.append(el('p','',new Date(log.created).toLocaleString()+' · '+log.action+' · '+(log.reason||'—')));
   }catch(e){m.status.textContent=error(e);}
 }
@@ -744,7 +799,13 @@ window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,c
 window.addEventListener('fpchat:room-context-ended',()=>{close();closeModal();});
 window.addEventListener('fpchat:boot-ready',()=>{const url=new URL(location.href),id=url.searchParams.get('stickerPack');if(id&&/^[a-f0-9-]{36}$/i.test(id)){url.searchParams.delete('stickerPack');history.replaceState(history.state,'',url.href);openPack(id);}}, {once:true});
 window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;gifImport2271?.notice.remove();close();closeModal();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&(active||modal)&&back()){e.preventDefault();e.stopImmediatePropagation();}},true);
+window.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented||!(active||modal))return;
+  const viewer=document.querySelector('.fp-gallery134 .media-viewer-close');
+  if(window.FPMediaGallery217?.back()||(viewer&&(viewer.click(),true))||window.FPBack192?.back()||back()){
+    e.preventDefault();e.stopImmediatePropagation();
+  }
+},true);
 let domWired=false;function wireDOM(){if(domWired||!window.FPDOM173)return;domWired=true;FPDOM173.on('message','unmounted',({node})=>{if(!node.isConnected)for(const dispose of animationRows.get(node)||[])dispose();});}
 wireDOM();window.addEventListener('fpchat:boot-ready',wireDOM,{once:true});
 document.addEventListener('visibilitychange',()=>{for(const update of mountedAnimations)void update();if(active){active.panel.querySelectorAll('img[data-src],video[data-src]').forEach(syncPickerAnimation);if(!document.hidden){active.body.onscroll?.();if(!modal&&!active.sending&&active.sub==='mine')refreshPersonalGIF2261();}}if(modal)modal.root.querySelectorAll('video[data-src]').forEach(syncPickerAnimation);});

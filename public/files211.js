@@ -60,7 +60,7 @@ function mount(row,media,view,message){
        name=await resolved;
        const deviceId=STORAGE.get(STORAGE.roomState(view.roomId))?.deviceId;
        if(!deviceId||!active())return;
-       const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(deviceId),'application/octet-stream',view.key,{signal:view.context?.signal,cache:'no-store',fpConsumer186:'file-download'});
+       const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(deviceId),'application/octet-stream',view.key,{signal:view.context?.signal,cache:'no-store',fpConsumer186:'file-download',fpParent186:window.FPRuntime169?.loading?.roomToken(view.context)?.id});
        if(!active())return;
        if(blob.size!==Number(item.size_bytes))throw Error('file size mismatch');
        const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;

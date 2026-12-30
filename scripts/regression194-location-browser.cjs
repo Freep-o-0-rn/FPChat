@@ -224,7 +224,7 @@ run(async({newClient,origin,errors})=>{
  await receiver.locator('[data-open="appearance"]').click();
  const appearance=receiver.getByRole('radiogroup',{name:'Тема карты'});
  assert(await appearance.getByRole('radio',{name:'Светлая'}).isChecked(),'preference must survive page reload');
- await receiver.locator('#fpTheme131').selectOption('dark');
+ await receiver.locator('[data-theme-choice215=dark]').click();
  assert(await appearance.getByRole('radio',{name:'Светлая'}).isChecked());
  await appearance.getByRole('radio',{name:'Тёмная'}).check();
  assert.equal(await receiver.evaluate(()=>localStorage.getItem('fpchat:map-theme')),'dark');

@@ -124,19 +124,29 @@
     const n=btn('',fn,'contacts220-action'+(danger?' danger':''));n.append(icon(kind),make('span','',text));n.disabled=disabled;if(action)n.dataset.contactAction=action;return n;
   }
   function closeDialog(){if(activeDialog){const d=activeDialog;activeDialog=null;d._dispose220?.();if(d.open)d.close();d.remove();}}
-  function dialog(title,{menu=false,delay=0,anchor=null}={}){
+  function dialog(title,{menu=false,delay=0,anchor=null,openingTouchId=null}={}){
     actionSeq++;closeDialog();const d=make('dialog','profile-dialog206 contacts220-dialog'+(menu?' contacts220-menu':' '));
     d.setAttribute('aria-label',title);d.tabIndex=-1;const release=window.FPLayer173?.claim('modal','contacts220:'+ ++dialogSeq);let disposed=false;
     function dispose(){if(disposed)return;disposed=true;release?.();d._cancel220?.();if(activeDialog===d)activeDialog=null;}
     d._dispose220=dispose;d.addEventListener('close',()=>{dispose();d.remove();},{once:true});
-    const readyAt=performance.now()+delay;
-    for(const event of ['click','pointerup','touchend'])d.addEventListener(event,e=>{if(performance.now()<readyAt){e.preventDefault();e.stopImmediatePropagation();}},{capture:true,passive:false});
+    let readyAt=performance.now()+delay,openingTouch=openingTouchId!==null;
+    // The same finger may be held beyond the initial 400ms guard. Consume
+    // its release before the native modal retargets a compatibility click.
+    const stopOpeningTouch=e=>{
+      if(!openingTouch||!Array.from(e.changedTouches||[]).some(t=>t.identifier===openingTouchId))return;
+      openingTouch=false;readyAt=Math.max(readyAt,performance.now()+120);
+      if(e.cancelable)e.preventDefault();
+      removeOpeningTouch();
+    };
+    const removeOpeningTouch=()=>{document.removeEventListener('touchend',stopOpeningTouch,true);document.removeEventListener('touchcancel',stopOpeningTouch,true);};
+    if(openingTouch){for(const type of ['touchend','touchcancel'])document.addEventListener(type,stopOpeningTouch,{capture:true,passive:false});}
+    for(const event of ['click','pointerup','touchend'])d.addEventListener(event,e=>{if(openingTouch||performance.now()<readyAt){e.preventDefault();e.stopImmediatePropagation();}},{capture:true,passive:false});
     d.addEventListener('click',e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog();});
     if(!menu){const h=make('header');h.append(make('strong','',title),iconButton('close','Закрыть',closeDialog));d.append(h);}
     document.body.append(d);activeDialog=d;d.showModal();
     if(menu){
       const position=()=>{if(!d.open)return;const v=window.visualViewport,x=v?.offsetLeft||0,y=v?.offsetTop||0,w=v?.width||innerWidth,h=v?.height||innerHeight,pad=12;d.style.maxHeight=Math.max(80,h-2*pad)+'px';const r=d.getBoundingClientRect(),a=anchor?.getBoundingClientRect?.()||{right:x+w/2,top:y+h/2,bottom:y+h/2};const top=a.bottom+6+r.height<=y+h-pad?a.bottom+6:a.top-r.height-6;d.style.left=Math.max(x+pad,Math.min(a.right-r.width,x+w-r.width-pad))+'px';d.style.top=Math.max(y+pad,Math.min(top,y+h-r.height-pad))+'px';};
-      d._position220=position;window.visualViewport?.addEventListener('resize',position);window.addEventListener('resize',position);d._cancel220=()=>{window.visualViewport?.removeEventListener('resize',position);window.removeEventListener('resize',position);};
+      d._position220=position;window.visualViewport?.addEventListener('resize',position);window.addEventListener('resize',position);d._cancel220=()=>{removeOpeningTouch();window.visualViewport?.removeEventListener('resize',position);window.removeEventListener('resize',position);};
     }
     return d;
   }
@@ -164,8 +174,8 @@
     d.append(go,btn('Отмена',closeDialog),error);
   }
   async function changeFavorite(c){closeDialog();try{await mutate({action:'favorite',id:c.id,favorite:!c.favorite});}catch{toast('Не удалось изменить избранное');}}
-  function contactMenu(id,anchor,delay=0){
-    if(!scope())return;const c=getContact(id);if(!c)return;const enabled=!!c.username&&!c.blocked,d=dialog(nameOf(c),{menu:true,anchor,delay});
+  function contactMenu(id,anchor,delay=0,openingTouchId=null){
+    if(!scope())return;const c=getContact(id);if(!c)return;const enabled=!!c.username&&!c.blocked,d=dialog(nameOf(c),{menu:true,anchor,delay,openingTouchId});
     // Actions resolve the latest saved contact ID, not a detached row or old username.
     const invoke=fn=>()=>{const item=scope()&&getContact(id);if(item)fn(item);else closeDialog();};
     d.append(actionButton('chat','Написать',()=>void writeTo(id),{disabled:!enabled,action:'write'}),actionButton('person','Открыть профиль',invoke(openProfile),{disabled:!enabled,action:'profile'}),actionButton('star',c.favorite?'Убрать из избранного':'В избранное',invoke(changeFavorite),{action:'favorite'}),actionButton('pen','Изменить имя',invoke(editName),{action:'rename'}),actionButton('block','Заблокировать',invoke(item=>confirmAction(item,'block')),{disabled:!enabled,action:'block'}),actionButton('trash','Удалить контакт',invoke(item=>confirmAction(item,'remove')),{danger:true,action:'remove'}));
@@ -202,7 +212,7 @@
       const t=e.touches[0],edge=window.FPBrowserBoundary207?.edge||32;if(t.clientX<=edge||t.clientX>=innerWidth-edge)return;
       const h={entry,x:t.clientX,y:t.clientY,id:t.identifier};hold=h;
       h.watch=window.FPGesture135?.watchAction('contacts220-hold',e,cancelHold);if(window.FPGesture135&&!h.watch){cancelHold();return;}
-      h.timer=setTimeout(()=>{if(hold!==h||!row.isConnected||activeDialog?.open||h.watch&&!h.watch.claim()){cancelHold();return;}suppressUntil=performance.now()+1100;cancelHold();contactMenu(entry.contact.id,entry.options,400);},500);
+      h.timer=setTimeout(()=>{if(hold!==h||!row.isConnected||activeDialog?.open||h.watch&&!h.watch.claim()){cancelHold();return;}suppressUntil=performance.now()+1100;cancelHold();contactMenu(entry.contact.id,entry.options,400,h.id);},500);
     },{passive:true});
     row.addEventListener('touchmove',e=>{if(hold?.entry!==entry)return;const t=Array.from(e.touches).find(t=>t.identifier===hold.id);if(!t||e.touches.length!==1||Math.hypot(t.clientX-hold.x,t.clientY-hold.y)>10)cancelHold();},{passive:true});
     for(const type of ['touchend','touchcancel'])row.addEventListener(type,()=>{if(hold?.entry===entry)cancelHold();},{passive:true});

@@ -51,10 +51,10 @@ run(async ({newClient, temp, root, errors}) => {
     window.audit186 = {room:state.roomId,deviceId:getOrCreateDeviceId()};
     return {good:b64.encode(await good.arrayBuffer()),invalidImage:b64.encode(await invalidImage.arrayBuffer())};
   });
-  const hits = new Map();
+  const hits = new Map(), originalHits = new Map();
   await page.route('**/api/media/audit186-*/**', async route => {
     const url = new URL(route.request().url()), id = url.pathname.split('/')[3];
-    hits.set(id,(hits.get(id)||0)+1);
+    hits.set(id,(hits.get(id)||0)+1);if(url.pathname.endsWith('/blob'))originalHits.set(id,(originalHits.get(id)||0)+1);
     if(id.includes('network-error'))return route.abort('failed');
     const http = /http-(403|404|500)/.exec(id);
     if(http)return route.fulfill({status:Number(http[1]),body:'fixture'});
@@ -135,16 +135,18 @@ run(async ({newClient, temp, root, errors}) => {
     openMediaViewer(['prev','current','next'].map(id=>({public_id:'audit186-gallery-'+id,media_kind:'image',mime_type:'image/webp'})),1);
   });
   await page.waitForFunction(()=>FPRuntime169.loading.report().records.some(r=>r.kind==='viewer'&&r.consumer==='gallery-current'&&r.status==='ok'));
-  await page.waitForFunction(()=>FPRuntime169.loading.report().records.filter(r=>r.kind==='media'&&r.status==='ok').length===3);
+  await page.waitForFunction(()=>FPRuntime169.loading.report().records.filter(r=>r.kind==='media'&&r.endpoint==='blob'&&r.status==='ok').length===3);
+  await page.waitForFunction(()=>FPRuntime169.loading.report().records.some(r=>r.kind==='media'&&r.consumer==='gallery-thumb216'&&r.status==='ok'));
   list=(await report()).records;
   assert.ok(list.some(r=>r.kind==='gallery-history'&&r.counts.pages>=1));
   assert.equal(list.filter(r=>r.kind==='media'&&r.consumer==='gallery-current').length,1);
   assert.equal(list.filter(r=>r.kind==='media'&&r.consumer==='gallery-neighbor').length,2);
-  assert.ok(list.filter(r=>r.kind==='media').every(r=>Number.isSafeInteger(r.parent)));
+  assert.ok(list.filter(r=>r.kind==='media').every(r=>Number.isSafeInteger(r.parent)&&list.some(parent=>parent.id===r.parent&&parent.kind==='viewer')));
+  assert.ok(list.some(r=>r.kind==='media'&&r.consumer==='gallery-thumb216'&&r.endpoint==='thumb'));
   await page.locator('.media-viewer-close').click();
   await page.evaluate(()=>openMediaViewer(['prev','current','next'].map(id=>({public_id:'audit186-gallery-'+id,media_kind:'image',mime_type:'image/webp'})),1));
   await page.waitForFunction(()=>document.querySelector('[data-slot="current"] img')?.complete);
-  assert.equal(hits.get('audit186-gallery-current'),1,'reopening should reuse encrypted cache, not a retained decrypted URL');
+  assert.equal(originalHits.get('audit186-gallery-current'),1,'reopening should reuse encrypted cache, not a retained decrypted URL');
   await page.locator('.media-viewer-close').click();
   await page.unroute('**/api/rooms/*/media-library?*');
   pass('gallery current/neighbor, catalog query and encrypted cache reuse are separate observations');

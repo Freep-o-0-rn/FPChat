@@ -81,10 +81,13 @@ run(async({newClient,origin,errors})=>{
   await a.setViewportSize({width:390,height:844});
   // Send a real touch sequence through Chromium's input dispatcher.
   const cdp=await a.context().newCDPSession(a);const r=await row(a,'Саша').locator('.contacts201-open').boundingBox();
+  // Probe the opening guard immediately, even when the browser test is under CPU load.
+  await a.evaluate(()=>{const obs=new MutationObserver(()=>{const b=document.querySelector('dialog.contacts220-menu[open] [data-contact-action=favorite]');if(!b)return;obs.disconnect();b.click();window.__guard220Probed=true;});obs.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x+r.width/2,y:r.y+r.height/2}]});
-  await menu(a).waitFor();await action(a,'favorite').evaluate(el=>el.click());assert.equal((await list(a)).contacts.find(x=>x.id===alex.id).favorite,false);
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await a.waitForTimeout(450);await action(a,'favorite').click();await a.waitForFunction(()=>Array.from(document.querySelectorAll('.contacts220-star')).every(n=>n.style.display!=='none'));
+  await menu(a).waitFor();await a.waitForFunction(()=>window.__guard220Probed===true);assert.equal((await list(a)).contacts.find(x=>x.id===alex.id).favorite,false);
+  // The opening finger may stay down well beyond the original guard.
+  await a.waitForTimeout(600);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await a.waitForTimeout(450);assert.equal(await menu(a).count(),1,'release of a long hold must not dismiss the menu');await action(a,'favorite').click();await a.waitForFunction(()=>Array.from(document.querySelectorAll('.contacts220-star')).every(n=>n.style.display!=='none'));
   await openMenu(a,'Саша');await a.evaluate(()=>history.back());await menu(a).waitFor({state:'hidden'});assert.equal(await a.evaluate(()=>state.view),'contacts');assert.equal(await a.evaluate(()=>performance.timeOrigin),nav);
   console.log('PASS 220: light/dark bounds, shared right click/long press menu, 400ms guard and browser Back without reload');
 

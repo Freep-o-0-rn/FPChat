@@ -108,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'228.1');
+      const suffix='?v='+encodeURIComponent(release.build||'229');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -161,10 +161,11 @@
       }
     }
 
-    async function renderDevices(selected=null) {
+    async function renderDevices(selected=null,previous=null) {
       currentPage = selected?'devices218-detail':'devices200';
       const account = window.FPAccount200, identity = account.read(account.MARK), principal = account.read(account.ID);
-      const root = mount(selected?'Устройство':'Устройства', '<div class="fp-settings131-card fp-devices200" aria-busy="true"><p>Загрузка устройств…</p></div>', selected?()=>renderDevices():renderMain);
+      let snapshot=null;
+      const root = mount(selected?'Устройство':'Устройства', '<div class="fp-settings131-card fp-devices200" aria-busy="true"><p>Загрузка устройств…</p></div>', selected?()=>renderDevices(null,snapshot):renderMain);
       const host = root.querySelector('.fp-devices200');
       const current = () => root.isConnected && identity === account.read(account.MARK) && principal === account.read(account.ID);
       const element = (tag, text, parent = host) => {const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;};
@@ -192,12 +193,17 @@
         account.navigateAccount204('/account?mode='+mode+'&from=devices'+(action?'&action='+action:''));
       };
       try{
-        const info=identity?await account.sync():await account.api('guest',{principal,savedRooms:[...account.savedCodes().keys()]});
+        // Navigation within a freshly loaded device list is read-only. Do
+        // not repeat the whole encrypted vault merge for details and Back.
+        // A new entry, an expired snapshot or a mutation still goes through sync.
+        const reuse=identity&&previous?.identity===identity&&previous?.principal===principal&&Date.now()-previous.at<15000;
+        const info=reuse?previous.info:identity?await account.sync():await account.api('guest',{principal,savedRooms:[...account.savedCodes().keys()]});
+        if(identity)snapshot=reuse?previous:{identity,principal,at:Date.now(),info};
         if(!current())return;
         host.replaceChildren();
         if(identity){
           note('Завершение сеанса отключит устройство от сервера. Уже сохранённые на нём данные могут остаться.');
-          account.presentDevices(info,{heading,note,row:deviceRow,button,authorize:()=>enterAccount('devices','authorize'),reload:renderDevices,current,host,selected,openDetails:renderDevices});
+          account.presentDevices(info,{heading,note,row:deviceRow,button,authorize:()=>enterAccount('devices','authorize'),reload:next=>renderDevices(next),current,host,selected,openDetails:next=>renderDevices(next,snapshot)});
         }else{
           note('Для синхронизации чатов на нескольких устройствах нужен аккаунт.');
           if(!info.registered)button('Создать аккаунт',()=>enterAccount('register'),'primary');

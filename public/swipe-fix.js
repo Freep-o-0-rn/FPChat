@@ -260,12 +260,13 @@
     if(dialog)return route192('checklist','modal',dialog,()=>window.FPChecklist189?.backDialog(dialog),dialog.querySelector('.fp-checklist-panel189')||dialog);
     // These are the existing modal roots, including unsupported surfaces:
     // if an unrelated modal is on top, never close a lower registered one.
-    const modalSelector='.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
+    const modalSelector='.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
     const nodes=[...document.querySelectorAll(modalSelector)].filter(visible192);
     const roots=nodes.filter(n=>!nodes.some(parent=>parent!==n&&parent.contains(n)));
     const ranked=roots.map((root,index)=>({root,index,z:Number(getComputedStyle(root).zIndex)||0})).sort((x,y)=>x.z-y.z||x.index-y.index);
     const root=ranked.at(-1)?.root;
     if(root){
+      if(root.matches('.fp221-modal'))return route192('expressions-modal','modal',root,()=>window.FPExpressions221?.closeModal(),root.querySelector('.fp221-dialog')||root);
       if(root.matches('.fp-read216-overlay'))return route192('read216','modal',root,()=>window.FPRead216?.back(),root.querySelector('.fp-read216-sheet')||root);
       if(root.matches('.fp-forward214-overlay'))return route192('forward214','modal',root,()=>window.FPForward214?.back(),root.querySelector('.fp-fwd214-panel')||root);
       if(root.matches('.fp-profile144-overlay'))return route192('profile','modal',root,()=>window.FPUsernameSearch143?.closeProfile(),root.querySelector('.fp-profile144-sheet')||root);

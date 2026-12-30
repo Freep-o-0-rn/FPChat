@@ -14,7 +14,7 @@ class Storage {
 }
 const localStorage=new Storage(),window={FPDomainMigrationContract195:C};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/account-core200.js'),'utf8'),
-  {window,localStorage,crypto:webcrypto,TextEncoder,TextDecoder});
+  {window,localStorage,location:{pathname:"/"},crypto:webcrypto,TextEncoder,TextDecoder});
 const A=window.FPAccount200;
 const principal='main-device',linked='linked-device',foreign='not-linked';
 const take='AAAAAAAAAAAAAAAA',skip='BBBBBBBBBBBBBBBB',priv='CCCCCCCCCCCCCCCC',unknown='DDDDDDDDDDDDDDDD';
@@ -73,7 +73,7 @@ const lifecycle={FPDomainMigrationContract195:C,addEventListener:document.addEve
 let syncs=0;
 const navigator={locks:{request(){syncs++;return new Promise(()=>{});}}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/account-core200.js'),'utf8'),
-  {window:lifecycle,localStorage,document,navigator,TextEncoder,TextDecoder,clearTimeout,setInterval:()=>{}});
+  {window:lifecycle,localStorage,location:{pathname:"/"},sessionStorage:new Storage(),document,navigator,TextEncoder,TextDecoder,clearTimeout,setInterval:()=>{}});
 lifecycle.FPAccount200.start();
 document.hidden=true;listeners.get('visibilitychange')();listeners.get('pagehide')();
 document.hidden=false;listeners.get('online')();

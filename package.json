@@ -196,6 +196,7 @@
     "test:217": "node scripts/regression217-privacy-status.cjs && npm run test:216 && npm run test:216.1",
     "test:218": "node scripts/regression218-devices.cjs && node scripts/regression218-devices-browser.cjs && node scripts/regression1931-push-open-browser.cjs && npm run test:181:notifications && npm run test:204 && npm run test:217",
     "test:219": "node scripts/regression219-ui-polish.cjs && npm run test:207 && npm run test:218",
+    "test:229": "node scripts/regression229-stability.cjs && npm run test:228",
     "test:228": "node scripts/regression228-clipboard.cjs && npm run test:212 && npm run test:220.2 && npm run test:227.1",
     "test:227.1": "node scripts/regression2271-quick-gif-save.cjs && npm run test:214 && npm run test:215 && npm run test:227",
     "test:227": "node scripts/regression182-build-label.cjs && npm run test:226.2",

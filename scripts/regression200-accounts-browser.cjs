@@ -25,7 +25,7 @@ run(async({newClient,origin,errors,temp})=>{
     await p.evaluate(()=>setView('settings'));
     await p.locator(main).waitFor();
     assert.deepEqual(await p.locator(main+' .fp-settings131-row .fp-settings131-copy b').allTextContents(),
-      ['Профиль','Уведомления','Конфиденциальность',...(await p.evaluate(()=>!!localStorage.getItem('fpchat:account200'))?['Безопасность']:[]),'Оформление','Устройства','Данные и хранилище','Резервная копия профиля','О приложении']);
+      ['Профиль','Уведомления','Конфиденциальность',...(await p.evaluate(()=>!!localStorage.getItem('fpchat:account200'))?['Безопасность']:[]),'Оформление','Стикеры и GIF','Устройства','Данные и кэш','Резервная копия профиля','О приложении']);
     const icon=p.locator(main+' [data-open=devices200] .fp-settings131-icon');
     assert(await icon.locator('svg rect').isVisible());
     assert.notEqual(await icon.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
@@ -191,8 +191,10 @@ run(async({newClient,origin,errors,temp})=>{
   await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor();
   const revokeDocument=await sender.evaluate(()=>performance.timeOrigin);
   await b(sender,'Завершить все остальные сеансы');
+  await sender.locator('.fp-device218-dialog input[type=password]').fill(pw);
+  await sender.locator('.fp-device218-dialog').getByRole('button',{name:'Подтвердить паролем',exact:true}).click();
   await sender.getByRole('button',{name:'Завершить все остальные сеансы'}).waitFor({state:'detached'});
-  await sender.getByText('Текущее устройство',{exact:true}).waitFor();
+  await sender.getByText('Это устройство',{exact:true}).waitFor();
   assert.equal(await sender.evaluate(()=>performance.timeOrigin),revokeDocument);
   await Promise.all([linked,second].map(async p=>{
     // Let the live session check finish redirecting before testing a cold re-entry.
@@ -215,6 +217,9 @@ run(async({newClient,origin,errors,temp})=>{
   await reset.fill('#newPassword',newPw);await reset.fill('#repeat',newPw);await b(reset,'Восстановить аккаунт');
   await reset.waitForURL(origin+'/');await ready(reset);await open(reset);
   await reset.locator('#messages .msg').filter({hasText:'До регистрации'}).waitFor();
+  // The revoked client's locked account document is loaded asynchronously.
+  await sender.waitForURL(/account\?mode=locked/,{timeout:30000});
+  await sender.waitForFunction(()=>window.FPAccount200);
   assert.equal(await check(sender,'me'),'SESSION_REQUIRED');
   assert.equal(await check(linked,'login',{login:'private_test200',password:pw}),'CREDENTIALS');
   console.log('PASS recovery preserves history and revokes old password and sessions');

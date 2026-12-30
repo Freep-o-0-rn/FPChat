@@ -130,20 +130,32 @@
     // Prevent browser navigation even when the current composer cannot accept a file.
     e.preventDefault();const files=transferFiles228(e.dataTransfer);if(files.length)void ingest228(files);
   });
+  // Persist recoverable captions through the ONE existing encrypted room
+  // draft writer. The composer and minimized previews stay independent in RAM.
+  // A restarted document restores text, not unsent file bytes.
+  function recoveryDraft229(roomId,draft){
+    const owned=[...previews.values()].filter(p=>p.roomId===roomId&&tracked(p)&&p.captionMoved228&&access(p));
+    if(!owned.length)return null;
+    const texts=owned.map(p=>String(p.caption??'')).filter(Boolean);
+    if(draft.text)texts.push(draft.text);
+    return {text:texts.join('\n'),replyToMessageId:draft.replyTo?.messageId||owned.find(p=>p.started&&p.replyAtOpen?.messageId)?.replyAtOpen.messageId||null};
+  }
   function moveDraft228(p){
     const input=document.getElementById('msgInput'),draft=ensureDraftState(p.roomId);
-    if(!p.ingress228||!liveView(p)||!input?.isConnected||window.FPForward214?.hasDraft(p.roomId))return;
-    const text=input.value;
-    p.caption=text;p.captionMoved228=true;p.originalCaption228=text;
-    // All local and server draft revisions remain under the current writer.
+    if(!p.ingress228||!tracked(p)||!liveView(p)||!input?.isConnected||window.FPForward214?.hasDraft(p.roomId))return;
+    p.caption=input.value;p.captionMoved228=true;
     input.value='';draft.text='';input.dispatchEvent(new Event('input',{bubbles:true}));
-    // Preserve the transfer on room re-entry, without touching another draft.
     void saveDraftNow(p.roomId);
+  }
+  function editCaption229(p,text){
+    if(!tracked(p)||p.started)return;
+    p.caption=text;
+    if(p.captionMoved228&&access(p))scheduleDraftSave(p.roomId);
   }
   function restoreDraft228(p){
     if(!p?.captionMoved228||!access(p)||p.committed)return;
     p.captionMoved228=false;
-    const text=String(p.caption||p.originalCaption228||''),draft=ensureDraftState(p.roomId);
+    const text=String(p.caption??''),draft=ensureDraftState(p.roomId);
     if(text){const current=String(draft.text||'');draft.text=current===text?current:current?text+'\n'+current:text;}
     if(p.started&&p.replyAtOpen&&!draft.replyTo)draft.replyTo=p.replyAtOpen;
     if(liveView(p)&&!document.querySelector('.fp-editing-message')&&!window.FPForward214?.hasDraft(p.roomId)){
@@ -292,8 +304,10 @@
   }
   function finish(preview,status){
     const save=preview.saveGIF228?savedGIFs228(preview).map(i=>i.file):[];
+    const clearRecovery=preview.captionMoved228&&access(preview);preview.captionMoved228=false;
     preview.committed=true;preview.queued=false;preview.sending=false;preview.scheduleCommitPending=false;clearPendingText(preview.clientMessageId);
     previews.delete(preview.id212);releasePreview(preview);syncDock();
+    if(clearRecovery)void saveDraftNow(preview.roomId);
     if(status==='scheduled'&&liveView(preview))window.FPScheduled193?.refresh();
     if(save.length&&sameProfile(preview))void window.FPExpressions221?.saveSentGIFs228(save,()=>sameProfile(preview));
   }
@@ -443,7 +457,7 @@
   sendMediaFromPreview = dispatchMediaFromPreview170;
   sendMediaFromPreview.__fp170=true;sendMediaFromPreview.__fpLegacy=legacySendMediaFromPreview;
   window.FPMediaSend170=Object.freeze({active:true,register,minimize,restore,requestCancel,cancelPreview,forgetClosed,updatePreview,handleAck,observeMessage,
-    hasPending:()=>previews.size>0,isTracked:tracked,revokeRoom,prepareIngressFile228,validIngress228,moveDraft228,savedGIFs228,snapshot:()=>[...previews.values()].map(p=>({roomId:p.roomId,status:p.status,progress:p.progress,clientMessageId:p.clientMessageId||null,items:p.items.length})),
+    hasPending:()=>previews.size>0,isTracked:tracked,revokeRoom,prepareIngressFile228,validIngress228,moveDraft228,editCaption229,recoveryDraft229,savedGIFs228,snapshot:()=>[...previews.values()].map(p=>({roomId:p.roomId,status:p.status,progress:p.progress,clientMessageId:p.clientMessageId||null,items:p.items.length})),
     schedule:(root,dueAt)=>window.FPSendManager177?.dispatch(()=>executeMediaFromPreview170(root,dueAt))});
   window.dispatchEvent(new Event('fpchat:send-owners-ready174'));
   try{window.FPRuntime?.registerOwner?.('media-send170',{role:'media-submit',mode:'active-owner',transport:'FPNetwork171.upload + existing acknowledged WS queue',dispatcher:'FPSendManager177'});}catch{}

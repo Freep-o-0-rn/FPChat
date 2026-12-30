@@ -59,11 +59,14 @@ run(async({newClient,errors,temp})=>{
   console.log('PASS 216 legacy pair, group-ready data (synthetic third participant), independent privacy and modal Back');
   // Context opens after a focused draft, guards actions but does not block Back.
   await a.locator('#msgInput').fill('Draft216');await a.locator('#msgInput').focus();
-  await row.locator('.bubble').click({button:'right'});await a.locator('.message-context-root').waitFor();
+  // Probe the opening guard in the same browser turn, not a later remote
+  // Playwright round trip which can arrive after the 400ms window under load.
+  await a.evaluate(()=>{const obs=new MutationObserver(()=>{const root=document.querySelector('.message-context-root');const b=[...root?.querySelectorAll('button')||[]].find(x=>x.textContent.includes('Ответить'));if(!root?.dataset.fpContextGuard216||!b)return;obs.disconnect();b.click();window.__guard229=!!document.querySelector('.message-context-root');});obs.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-fp-context-guard216']});});
+  await row.locator('.message-text').click({button:'right'});await a.locator('.message-context-root').waitFor();
   assert.equal(await a.evaluate(()=>document.activeElement.id==='msgInput'),false);
-  const blocked=await a.evaluate(()=>{const root=document.querySelector('.message-context-root');if(!root?.dataset.fpContextGuard216)return false;[...root.querySelectorAll('button')].find(b=>b.textContent.includes('Ответить'))?.click();return !!document.querySelector('.message-context-root');});assert(blocked);
+  await a.waitForFunction(()=>window.__guard229!==undefined);assert.equal(await a.evaluate(()=>window.__guard229),true);
   assert.equal(await a.evaluate(()=>FPBack192.back()),true);await a.locator('.message-context-root').waitFor({state:'detached'});
-  await row.locator('.bubble').click({button:'right'});await a.waitForFunction(()=>!document.querySelector('.message-context-root')?.dataset.fpContextGuard216);
+  await row.locator('.message-text').click({button:'right'});await a.waitForFunction(()=>!document.querySelector('.message-context-root')?.dataset.fpContextGuard216);
   await a.getByRole('button',{name:'Ответить',exact:true}).click();assert.equal(await a.locator('#msgInput').inputValue(),'Draft216');assert.equal(await a.evaluate(()=>document.activeElement.id),'msgInput');
   // Actual Chromium touch input, with the opening finger held longer than
   // the action guard, must still not activate an item on release.
