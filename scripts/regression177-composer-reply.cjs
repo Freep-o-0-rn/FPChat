@@ -31,7 +31,12 @@ assert(updateBlock.includes('getMessageReplyMeta(reply.messageId)'),'existing ca
 assert(updateBlock.includes('draft.replyTo=canonical;'),'existing canonical draft reply update must remain');
 assert(updateBlock.includes('window.FPComposer177?.syncReplyMode?.({bar,reply,onCancel:()=>clearSelectedReply(state.roomId)});'),
   'reply UI must delegate to FPComposer177 while retaining existing cancel path');
-assert(!updateBlock.includes("bar.classList.add('hidden')"),'legacy reply DOM hide path must leave updateReplyComposerBar');
+// Build 214 owns a separate forwarding composer; its early return must hide
+// the normal reply bar. All remaining reply-mode DOM work stays in FPComposer177.
+const forwardHide="if(window.FPForward214?.hasDraft(state.roomId)){bar.classList.add('hidden');return;}";
+assert(updateBlock.includes(forwardHide),'forward composer must hide the normal reply bar');
+assert(!updateBlock.replace(forwardHide,'').includes("bar.classList.add('hidden')"),
+  'legacy reply DOM hide path must leave updateReplyComposerBar');
 assert(!updateBlock.includes("bar.innerHTML="),'legacy reply DOM renderer must leave updateReplyComposerBar');
 
 const apiStart=appSource.indexOf('const FPComposer177=Object.freeze({');
