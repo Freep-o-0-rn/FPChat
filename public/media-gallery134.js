@@ -198,7 +198,7 @@
     m.remove.hidden=!id||item.canDeleteForAll!==true||!window.FPMessageActions206?.deleteMediaForAll;
     if(id&&m.checkedId!==id&&window.FPForward214){
       m.checkedId=id;m.forward.hidden=true;
-      void window.FPForward214.eligible(v.fpRoomId,[id],m.controller.signal).then(ok=>{if(menuLive217(m)&&m.checkedId===id)m.forward.hidden=!ok;});
+      void window.FPForward214.eligible(v.fpRoomId,[id],m.controller.signal).then(ok=>{if(menuLive217(m)&&m.checkedId===id){m.forward.hidden=!ok;if(m.sticker)m.sticker.hidden=!ok;}});
     }
     m.place();
   }
@@ -231,6 +231,11 @@
       m.forward=action('forward','Переслать','M4 17c1-6 5-9 11-9V4l7 7-7 7v-4c-5 0-8 1-11 3Z',current=>{
         const id=photoId217(current);if(!id)return;leave();window.FPRoomMedia191?.close();void window.FPForward214?.pick(v.fpRoomId,[id]);
       });m.forward.hidden=true;
+    }
+    if(!v.fpAvatar206&&localStorage.getItem('fpchat:account200')){
+      m.sticker=action('sticker221','Создать стикер','M12 3v18M3 12h18',async current=>{
+        try{const id=photoId217(current);if(!id||!await window.FPForward214?.eligible(v.fpRoomId,[id],m.controller.signal)||!menuLive217(m))return;const asset=await loadAsset(v.fpRoomId,current);if(!menuLive217(m))return;const blob=asset.blob||await fetch(asset.url).then(r=>r.blob());if(!menuLive217(m)||!await window.FPForward214?.eligible(v.fpRoomId,[id],m.controller.signal)||!menuLive217(m))return;leave();window.FPExpressions221?.chooseEditor('sticker','',new File([blob],'sticker',{type:blob.type||current.mime_type}));}catch{alert('Не удалось открыть изображение.');}
+      });m.sticker.hidden=true;
     }
     action('save','Сохранить как…','M12 3v12m-6-6 6 6 6-6M4 16v5h16v-5',()=>{closePhotoMenu217();download191(v);});
     if(!v.fpAvatar206){

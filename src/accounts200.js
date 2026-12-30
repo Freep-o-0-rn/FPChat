@@ -311,6 +311,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   }
   const ownerDevices=accountId=>{const row=byId.get(accountId);return row?[row.principal,...linked(accountId)]:[];};
   const avatarProofs213=require('./avatar-room-proofs213').installAvatarRoomProofs213(db);
+  require('./stickers221').installStickers221({app,db,post,authorized,current,check,staffGate,roles,audit});
   require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices,avatarProofs213});
   const profileCards=require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
   post('guest',(req,res,b)=>{

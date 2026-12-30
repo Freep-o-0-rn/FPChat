@@ -88,6 +88,7 @@
         ${row('privacy', 'privacy', 'Конфиденциальность')}
         ${localStorage.getItem('fpchat:account200')?row('security204','privacy','Безопасность'):''}
         ${row('appearance', 'appearance', 'Оформление', '', themeLabel())}
+        ${row('stickers221', 'appearance', 'Стикеры и GIF')}
         ${row('devices200', 'devices200', 'Устройства')}
         ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
@@ -107,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'220.2');
+      const suffix='?v='+encodeURIComponent(release.build||'221');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -695,6 +696,7 @@
       if (page === 'blacklist') return renderBlacklist();
       if (page === 'messages215') return renderMessages215();
       if (page === 'appearance') return renderAppearance();
+      if (page === 'stickers221') return window.FPExpressions221?.openManager();
       if (page === 'storage') return renderStorage();
       if (page === 'about') return renderAbout();
       renderMain();

@@ -1161,6 +1161,7 @@
       else note('Для служебных действий добавьте ключ доступа в разделе «Безопасность».');
     }
     if(meta.staffUnlocked&&meta.access.permissions.includes('accounts.read'))button('Управление аккаунтами',staff);
+    if(meta.staffUnlocked&&['moderator','admin','owner'].includes(meta.access.role))button('Модерация стикеров',()=>window.FPExpressions221?.moderation());
     if(meta.staffUnlocked&&meta.access.permissions.includes('announcements.send'))button('Системное объявление',announcement);
     if(!fromProfile)button('Безопасность',security);
     if(meta.staffUnlocked&&meta.access.permissions.includes('accounts.roles.read'))button('Роли аккаунтов',roles);

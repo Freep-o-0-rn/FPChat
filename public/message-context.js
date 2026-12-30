@@ -650,6 +650,13 @@
       const roomId=state.roomId;
       void window.FPForward214.eligible(roomId,[stateForMenu.messageId]).then(ok=>{if(forward.isConnected&&state.roomId===roomId)forward.hidden=!ok;});
     }
+    window.FPExpressions221?.messageMenu(stateForMenu,menu,buildMenuButton,closeContext,async()=>{
+      const roomId=state.roomId,view=captureRoomView170(),messageId=stateForMenu.messageId;
+      if(!await window.FPForward214?.eligible(roomId,[messageId],view.context?.signal)||!isRoomViewCurrent170(view))throw Error('FORWARD_FORBIDDEN');
+      const {blob,item}=await fetchOriginalMediaBlob(messageId,stateForMenu.mediaIndex??0);
+      if(!isRoomViewCurrent170(view)||!await window.FPForward214?.eligible(roomId,[messageId],view.context?.signal)||!isRoomViewCurrent170(view))throw Error('FORWARD_FORBIDDEN');
+      return new File([blob],'sticker',{type:blob.type||item.mime_type});
+    });
     return menu;
   }
 
