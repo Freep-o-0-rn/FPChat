@@ -88,10 +88,7 @@
   }
 
   function isGalleryMedia(item) {
-    const kind = String(item?.media_kind || '');
-    const record=window.FPMessageStore172?.get(state?.roomId,Number(item?.message_id||item?.__fpMessageId));
-    return Boolean(item?.public_id) && (kind === 'image' || kind === 'video') &&
-      !window.FPMessagePreview225.isGIFMedia(item,record?.text);
+    return isViewerMedia227(item);
   }
 
   function mediaKey(roomId, item) {

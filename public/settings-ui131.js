@@ -108,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'226.2');
+      const suffix='?v='+encodeURIComponent(release.build||'227');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;

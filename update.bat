@@ -24,7 +24,7 @@ set "NODE_MAJOR="
 set "STAGE="
 set "STAMP="
 set "APP_PORT=3010"
-set "EXPECTED_BUILD=226.2"
+set "EXPECTED_BUILD=227"
 set "SOURCE_BUILD="
 
 rem Prefer the folder that contains this updater. This keeps working when
@@ -213,6 +213,11 @@ robocopy "%STAGE%\node_modules" "%DST%\node_modules" /MIR /COPY:DAT /DCOPY:DAT /
 if errorlevel 8 (
     echo [ERROR] Dependencies could not be copied completely.
     echo Backup is available at: %BACKUP%
+    goto :fail
+)
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $files=@('server.js','public\version.json','public\index.html','public\app.js','public\stickers221.js','public\stickers221.css','public\message-preview225.js','public\media-gallery134.js','public\message-context.js','public\room-media191.js','public\room-media191.css','public\message-actions.js'); foreach($f in $files){$a=(Get-FileHash -LiteralPath (Join-Path $env:STAGE $f)).Hash; $b=(Get-FileHash -LiteralPath (Join-Path $env:DST $f)).Hash; if($a -ne $b){throw ('File mismatch: '+$f)}}"
+if errorlevel 1 (
+    echo [ERROR] Installed build files do not match staging.
     goto :fail
 )
 if not exist "%DST%\data\" mkdir "%DST%\data" >nul 2>&1

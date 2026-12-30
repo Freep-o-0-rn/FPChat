@@ -71,6 +71,15 @@ run(async({newClient,temp,errors})=>{
  },{room:fixture.room,latest});
  assert.deepEqual(incoming,{summary:'GIF',text:'GIF'});
  console.log('PASS 226.2: persisted equal-timestamp failed preview and canonical failed WS plaintext repaired from encrypted message');
+ const repaired=await page.evaluate(async({room,latest})=>{
+   upsertChat(room,{lastMessage:'Видео',lastActivity:latest.created_at});
+   await refreshChatPreviewFromSync(room,{messages:[latest]});
+   const corrected=state.chats.find(c=>c.roomId===room).lastMessage;
+   const old=await refreshChatPreviewFromSync(room,{messages:[{...latest,id:latest.id-1,created_at:'2000-01-01T00:00:00.000Z'}]});
+   return {corrected,old};
+ },{room:fixture.room,latest});
+ assert.deepEqual(repaired,{corrected:'GIF',old:false});
+ console.log('PASS 227: stale nonempty preview at equal timestamp repaired; older history cannot overwrite latest');
  const row=id=>page.locator('.msg[data-message-id="'+id+'"]');
  const native=row(lastNative.id),local=row(lastMP4.id),external=row(latest.id);
  await external.locator('.fp223-gif-action').click();
@@ -104,6 +113,30 @@ run(async({newClient,temp,errors})=>{
    return [a.items,v.items,i.items].map(items=>items.map(x=>x.public_id));
  },fixture.room);
  assert.deepEqual(pages,[['normal-video','normal-photo'],['normal-video'],['normal-photo']]);
+ const gifPages=await page.evaluate(async room=>{
+   const first=await FPMediaManager177.libraryPage(room,{kind:'gif',limit:60});
+   const second=await FPMediaManager177.libraryPage(room,{kind:'gif',limit:60,cursor:first.nextCursor});
+   return {sources:first.items.map(i=>i.source),local:[...first.items,...second.items].filter(i=>i.source==='local').map(i=>i.public_id),hasMore:second.hasMore};
+ },fixture.room);
+ assert.equal(gifPages.sources[0],'klipy');assert.equal(gifPages.local.length,66);assert(!gifPages.local.includes('normal-video'));assert(!gifPages.hasMore);
+ await local.locator('.media-tile').click({button:'right'});
+ await page.locator('.message-context-root').waitFor();
+ await page.waitForTimeout(450);
+ await page.locator('.message-context-copy .media-tile').click();
+ assert.equal(await page.locator('#mediaViewerRoot .media-viewer-overlay').count(),0);
+ assert.equal(await page.locator('.message-context-viewer-hidden').count(),0);
+ await page.evaluate(()=>FPMessageContext216.back());
+ await page.locator('#roomInfo191').click();
+ await page.locator('[data-media-kind191=gif]').click();
+ const gifTile=page.locator('.fp-media227-gif-tile[data-message-id="'+latest.id+'"]');
+ await gifTile.waitFor();
+ assert.equal(await page.locator('.fp-media227-gif-grid').count(),2);
+ await gifTile.click();
+ await page.locator('.message-context-root').waitFor();
+ assert.equal(await page.locator('#mediaViewerRoot .media-viewer-overlay').count(),0);
+ assert.equal(await page.locator('.message-context-menu').getByRole('button',{name:'В избранное',exact:true}).count(),1);
+ await page.evaluate(()=>FPMessageContext216.back());
+ console.log('PASS 227: dedicated paged GIF library with separate KLIPY grid, GIF context preview and source navigation never enter full viewer');
  await page.locator('#roomInfo191').click();await page.locator('.fp-media191-tile').first().waitFor();
  assert.equal(await page.locator('.fp-media191-tile').count(),2);
  await page.locator('.fp-media191-tile').first().click();

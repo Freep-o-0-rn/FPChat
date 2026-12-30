@@ -9,11 +9,12 @@
   'use strict';
   const prefix='[FPChat221:';
   const fallback='Новое сообщение';
+  function validProviderSlug(id){return typeof id==='string'&&id.length>0&&id.length<=180&&id===id.trim()&&!/[,\s\x00-\x1f\x7f]/u.test(id);}
   function parse(value){
     if(typeof value!=='string'||!value.startsWith(prefix)||value.length>512||!value.endsWith(']'))return null;
     try{
       const p=JSON.parse(value.slice(prefix.length,-1));
-      if(!['sticker','gif','klipy'].includes(p.kind)||typeof p.id!=='string'||p.id.length>180||!/^[a-zA-Z0-9_-]*$/.test(p.id)||typeof p.pack!=='string'||!(/^[a-zA-Z0-9_-]*$/.test(p.pack)))return null;
+      if(!['sticker','gif','klipy'].includes(p.kind)||(p.kind==='klipy'?!validProviderSlug(p.id):typeof p.id!=='string'||p.id.length>180||!/^[a-zA-Z0-9_-]*$/.test(p.id))||typeof p.pack!=='string'||!(/^[a-zA-Z0-9_-]*$/.test(p.pack)))return null;
       return p;
     }catch{return null;}
   }
@@ -46,6 +47,9 @@
        (item.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(item.mime_type||'')))
     )));
   }
+  function isViewerMedia(item,value){
+    return Boolean(item?.public_id&&['image','video'].includes(item.media_kind)&&!isGIFMedia(item,value)&&parse(typeof value==='string'?value.trim():value)?.kind!=='sticker');
+  }
   function isImageGIF(media){
     return Array.isArray(media)&&media.length===1&&isNativeGIF(media[0]);
   }
@@ -59,5 +63,5 @@
     if(typeof value!=='string'||!value.trim())return '';
     return notification(value).slice(0,80);
   }
-  return Object.freeze({prefix,parse,kind,summary,notification,isNativeGIF,isGIFMedia,isImageGIF,messageSummary,messageNotification,pushPreview});
+  return Object.freeze({prefix,parse,validProviderSlug,kind,summary,notification,isNativeGIF,isGIFMedia,isViewerMedia,isImageGIF,messageSummary,messageNotification,pushPreview});
 });

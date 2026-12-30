@@ -23,7 +23,8 @@ window.addEventListener('fpchat:storage-settings-changed',()=>{for(const update 
 const api=async(name,payload={})=>{const r=await fetch('/api/accounts200/stickers221/'+name,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});const j=await r.json().catch(()=>null);if(!r.ok||!j?.ok)throw Error(j?.code||'NETWORK');return j;};
 const error=e=>({SESSION_REQUIRED:'Войдите в аккаунт.',QUOTA:'Лимит личного хранилища исчерпан.',INVALID_IMAGE:'Неподдерживаемое изображение или превышен размер.',ANIMATION_REQUIRED:'Выберите анимированный GIF, WebP или MP4.',INVALID_MP4:'Нужен MP4 (H.264, до 30 секунд, до 8 МБ и до 1080p).',VIDEO_DECODE:'Не удалось открыть видео на этом устройстве.',IMAGE_TOO_LARGE:'Файл больше 8 МБ.',GIF_UNAVAILABLE:'GIF удалён или недоступен.',REVISION_CONFLICT:'Набор изменился. Обновите список.',FORBIDDEN:'Недостаточно прав.',EMPTY_PACK:'Добавьте хотя бы один стикер.',SELF_REVIEW:'Нельзя модерировать собственный набор.'}[e?.message]||'Не удалось выполнить действие. Попробуйте снова.');
 const match=(i,q)=>!q||[i.name,i.emoji,i.title].join(' ').toLocaleLowerCase().includes(q.toLocaleLowerCase());
-const code=(kind,id='',pack='')=>PREFIX+JSON.stringify({kind,id,pack})+']';
+const dimensions227=(w,h)=>{w=Number(w);h=Number(h);return Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=4096&&h<=4096?{w,h}:{};};
+const code=(kind,id='',pack='',dimensions={})=>PREFIX+JSON.stringify({kind,id,pack,...dimensions})+']';
 let active=null,modal=null,configPromise=null,accountGeneration=0,lastIdentity=localKey();
 const animationRows=new WeakMap(),mountedAnimations=new Set();
 const provider=async()=>{if(!configPromise)configPromise=fetch('/api/stickers221/klipy-config',{cache:'no-store'}).then(r=>r.json()).catch(()=>({enabled:false}));return configPromise;};
@@ -204,7 +205,7 @@ function assetMedia226(item,root){
 }
 function externalTile(a,g,i){
   const url=rendition(i);if(!url||!i.slug)return false;
-  const b=btn(i.title||'GIF',()=>void sendExternal(a,i.slug));b.classList.add('fp-expression221-tile');
+  const b=btn(i.title||'GIF',()=>void sendExternal(a,i.slug,i));b.classList.add('fp-expression221-tile');
   b.append(lazyImage(url,i.title,a,true,rendition(i,'sm','jpg')||''));
   b.oncontextmenu=e=>{e.preventDefault();const m=showModal(i.title||'GIF');m.body.append(btn('В избранное',()=>{push('klipy-favorite',i.slug);closeModal();}));};
   g.append(b);return true;
@@ -318,9 +319,9 @@ async function sendLocal(a,item){
     if(a.full)mode(a,false);await sendMediaFromPreview(document.getElementById('mediaPreviewRoot'));void mark(item,'recent').catch(()=>{});
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
 }
-async function sendExternal(a,slug){
-  if(!live(a)||a.sending||!/^[a-zA-Z0-9_-]{1,180}$/.test(slug))return;
-  a.sending=true;try{const view=a.view,persisted=STORAGE.get(STORAGE.roomState(view.roomId)),text=code('klipy',slug,'');if(!persisted?.deviceId||!view.key)throw Error('ROOM');
+async function sendExternal(a,slug,item){
+  if(!live(a)||a.sending||!window.FPMessagePreview225.validProviderSlug(slug))return;
+  a.sending=true;try{const view=a.view,persisted=STORAGE.get(STORAGE.roomState(view.roomId)),f=renditions(item,'hd')[0],text=code('klipy',slug,'',dimensions227(f?.width,f?.height));if(!persisted?.deviceId||!view.key)throw Error('ROOM');
     const submit=async()=>{const connected=await ensureWsConnected(persisted.deviceId);if(!connected||!live(a)||state.ws?.deviceId!==persisted.deviceId)throw Error('ROOM_CHANGED');const enc=await encryptText(text,view.key);if(!live(a))return;const id=crypto.randomUUID(),at=new Date().toISOString(),replyToMessageId=ensureDraftState(view.roomId).replyTo?.messageId||null;const temp={id,client_message_id:id,...enc,created_at:at,reply_to_message_id:replyToMessageId,sender_name:state.nick,sender_device_id:persisted.deviceId,status:'sending',type:'text',media:[]};appendDateSeparatorIfNeeded(document.getElementById('messages'),at);appendMessage(document.getElementById('messages'),temp,text,true,true);upsertRoomMessage(view.roomId,temp,{text,unread:0});if(!queuePendingTextSend({type:'message:send',roomId:view.roomId,clientMessageId:id,...enc,notificationPreview:window.FPMessagePreview225.pushPreview(text),replyToMessageId},{deviceId:persisted.deviceId}))throw Error('QUEUE');push('klipy-recent',slug);if(a.full)mode(a,false);};
     await window.FPSendManager177.dispatch(submit);
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
@@ -459,19 +460,24 @@ function decorateExternal(row,view,p){
   }),status=el('small','fp223-gif-status');
   img.referrerPolicy='no-referrer';img.decoding='async';img.alt='GIF';img.hidden=true;
   action.classList.add('fp223-gif-action');status.hidden=true;
+  const initial=dimensions227(p.w,p.h);
+  // Keep a usable retry target even for extremely narrow/tall GIFs; the
+  // image itself keeps its proportions (object-fit: contain).
+  const sizeFrame=(w,h)=>{const scale=Math.min(240/w,240/h);const width=Math.max(96,Math.round(w*scale)),height=Math.max(48,Math.round(h*scale));frame.style.width=width+'px';frame.style.aspectRatio=width+'/'+height;};
+  let sizeKnown=!!initial.w;if(sizeKnown)sizeFrame(initial.w,initial.h);else{frame.style.width='180px';frame.style.aspectRatio='3/2';}
   frame.append(img,action,status);label.replaceChildren(frame);row.querySelector('.meta')?.prepend(el('small','fp223-gif-credit','KLIPY'));
   let visible=false,disposed=false,loading=false,manual=false,failed=false,item=null,sourceURL=null,singleRetry=false;
   const failedURLs=new Set();
   const admitted=()=>!disposed&&row.isConnected&&isRoomViewCurrent170(view)&&visible&&!document.hidden&&(autoloadGIF()||manual);
   const setSource=url=>{
-    if(url){img.hidden=false;if(sourceURL!==url){sourceURL=url;img.src=url;}}
+    if(url){if(sourceURL!==url){sourceURL=url;img.hidden=true;img.src=url;}}
     else{sourceURL=null;img.hidden=true;if(img.hasAttribute('src'))img.removeAttribute('src');}
   };
-  const size=(w,h)=>{if(w>0&&h>0)sizeGIF2262(frame,w,h);};
-  const showAction=text=>{frame.classList.add('fp224-gif-placeholder');action.hidden=false;action.textContent=text;action.setAttribute('aria-label',text);status.hidden=true;};
+  const size=(w,h)=>{const dim=dimensions227(w,h);if(!sizeKnown&&dim.w){sizeKnown=true;sizeFrame(dim.w,dim.h);}};
+  const showAction=text=>{frame.classList.add('fp224-gif-placeholder');action.hidden=false;action.textContent=text;action.setAttribute('aria-label',text==='GIF · Повторить'?'Повторить':text);status.hidden=true;};
   const hideAction=()=>{frame.classList.remove('fp224-gif-placeholder');action.hidden=true;status.hidden=true;};
-  const showError=()=>{failed=true;setSource(null);showAction('Повторить');};
-  img.onload=()=>{if(sourceURL&&img.naturalWidth>0)size(img.naturalWidth,img.naturalHeight);};
+  const showError=()=>{failed=true;setSource(null);showAction('GIF · Повторить');};
+  img.onload=()=>{if(sourceURL&&img.naturalWidth>0){size(img.naturalWidth,img.naturalHeight);img.hidden=false;if(autoplay()||manual)hideAction();}};
   img.onerror=()=>{
     // Removing src on scrolling, tab hiding or disposing is not a CDN error.
     if(!sourceURL||!admitted()||img.getAttribute('src')!==sourceURL)return;
@@ -483,11 +489,11 @@ function decorateExternal(row,view,p){
     if(!autoloadGIF()&&!manual){setSource(null);showAction('Загрузить GIF');return;}
     if(!visible||document.hidden){
       setSource(null);
-      status.hidden=true;return;
+      if(!failed){frame.classList.add('fp224-gif-placeholder');status.textContent='GIF';status.hidden=false;}return;
     }
-    if(failed){showAction('Повторить');return;}
+    if(failed){showAction('GIF · Повторить');return;}
     if(!item){
-      if(loading)return;loading=true;frame.classList.add('fp224-gif-placeholder');action.hidden=true;status.hidden=false;status.textContent='Загрузка GIF…';
+      if(loading)return;loading=true;frame.classList.add('fp224-gif-placeholder');action.hidden=true;status.hidden=false;status.textContent='GIF';
       try{
         if(singleRetry){
           singleRetry=false;
@@ -508,12 +514,12 @@ function decorateExternal(row,view,p){
       if(play)showError();else{setSource(null);showAction('Воспроизвести GIF');}
       return;
     }
-    if(play)hideAction();else showAction('Воспроизвести GIF');
+    if(play){if(sourceURL===candidate.url&&!img.hidden)hideAction();else{frame.classList.add('fp224-gif-placeholder');action.hidden=true;status.textContent='GIF';status.hidden=false;}}else showAction('Воспроизвести GIF');
     size(Number(candidate.width),Number(candidate.height));setSource(candidate.url);
   };
   action.addEventListener('click',e=>{e.stopPropagation();});
   action.hidden=autoloadGIF();
-  if(!action.hidden)showAction('Загрузить GIF');
+  if(!action.hidden)showAction('Загрузить GIF');else{frame.classList.add('fp224-gif-placeholder');status.textContent='GIF';status.hidden=false;}
   trackAnimation(row,view,frame,update,()=>{disposed=true;setSource(null);});
 }
 function decorateMP4GIF226(row,view,item,tile,img){
@@ -589,7 +595,7 @@ function decorate(row,message,text,view){
   const expression=!!p&&(p.kind==='klipy'?message.type==='text':media.length===1&&(media[0].media_kind==='image'||videoGIF));
   if(expression){
     row.classList.add('fp-expression221-message');row.dataset.expression221=p.kind;
-    if(p.kind==='klipy'){row.classList.add('fp2262-gif-message');decorateExternal(row,view,p);return;}
+    if(p.kind==='klipy'){row.dataset.expressionAsset221=p.id;row.classList.add('fp2262-gif-message');decorateExternal(row,view,p);return;}
     row.querySelector('.message-text')?.remove();row.dataset.expressionAsset221=p.id;row.dataset.expressionPack221=p.pack;
   }
   const isSingleGIF=media.length===1&&window.FPMessagePreview225.isGIFMedia(media[0],text);
@@ -623,7 +629,12 @@ function header(view){
 }
 function messageMenu(context,menu,build,closeContext,sourceFile){
   const row=context.original,p=row?.dataset.expression221;
-  if(!p||p==='klipy')return;
+  if(!p)return;
+  if(p==='klipy'){
+    const slug=row.dataset.expressionAsset221;if(!window.FPMessagePreview225.validProviderSlug(slug))return;
+    const saved=arr('klipy-favorite').includes(slug);
+    menu.prepend(build(svg('bookmark'),saved?'Убрать из избранного':'В избранное',()=>{if(saved)write(scoped('klipy-favorite'),arr('klipy-favorite').filter(id=>id!==slug));else push('klipy-favorite',slug);closeContext();}));return;
+  }
   const id=row.dataset.expressionAsset221,pack=row.dataset.expressionPack221,roomId=state.roomId;
   if(id){
     const favorite=build(svg('bookmark'),'В избранное',async()=>{closeContext();try{await mark({id},'favorite');}catch{alert('Этот стикер недоступен в каталоге. Можно сохранить собственную копию, если пересылка разрешена.');}});
@@ -648,7 +659,7 @@ async function moderation(){
     m.body.append(el('h3','','Журнал'));for(const log of d.log)m.body.append(el('p','',new Date(log.created).toLocaleString()+' · '+log.action+' · '+(log.reason||'—')));
   }catch(e){m.status.textContent=error(e);}
 }
-window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
+window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,lookupExternal,rendition,api,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
 window.addEventListener('fpchat:room-context-ended',()=>{close();closeModal();});
 window.addEventListener('fpchat:boot-ready',()=>{const url=new URL(location.href),id=url.searchParams.get('stickerPack');if(id&&/^[a-f0-9-]{36}$/i.test(id)){url.searchParams.delete('stickerPack');history.replaceState(history.state,'',url.href);openPack(id);}}, {once:true});
 window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;close();closeModal();});

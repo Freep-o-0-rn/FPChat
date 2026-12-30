@@ -50,6 +50,8 @@
     if (index == null) return null;
     const tile = messageEl?.querySelector?.(`.media-tile[data-media-index="${index}"]`);
     if (!tile) return null;
+    if(messageEl.dataset.expression221==='gif'||tile.matches('.fp226-gif-tile,.fp2262-gif-image'))return 'gif';
+    if(messageEl.dataset.expression221==='sticker')return 'sticker';
     const badge = tile.querySelector('.media-video-badge');
     return badge && !badge.classList.contains('hidden') ? 'video' : 'image';
   }
@@ -379,9 +381,9 @@
 
   async function openViewerFromContext(index) {
     const selected=contextState;
-    if (!selected) return;
+    if (!selected||selected.original.dataset.expression221||selected.mediaKind==='gif') return;
     const media = await ensureMessageMedia(selected.messageId);
-    if (contextState!==selected || !media?.length || !media[index]) return;
+    if (contextState!==selected || !media?.length || !media[index]||!isViewerMedia227({...media[index],__fpMessageId:selected.messageId},selected.text)) return;
     contextState.mediaIndex = index;
     contextState.mediaKind = media[index].media_kind || getMediaKindFromDom(contextState.original, index);
     contextState.root.classList.add('message-context-viewer-hidden');
@@ -638,7 +640,7 @@
     menu.className = 'message-context-menu';
     menu.setAttribute('role', 'menu');
     menu.appendChild(buildMenuButton('↩', 'Ответить', replyToSelectedMessage));
-    menu.appendChild(buildMenuButton('⧉', 'Копировать', copySelectedContent));
+    if(!stateForMenu.original.dataset.expression221&&stateForMenu.mediaKind!=='gif')menu.appendChild(buildMenuButton('⧉', 'Копировать', copySelectedContent));
     if (stateForMenu.mediaKind === 'image' && stateForMenu.mediaIndex != null) {
       menu.appendChild(buildMenuButton('⇩', 'Сохранить фото', saveSelectedContent));
     }
@@ -918,7 +920,7 @@
   });
 
   // Back/Escape must remain responsive during the action-only guard.
-  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,back:()=>{if(!contextState)return false;closeContext();return true;}});
+  window.FPMessageContext216=Object.freeze({openForMessage:openContext,copyImage:copyImage217,back:()=>{if(!contextState)return false;closeContext();return true;}});
 
   window.FPDOM173?.on?.('chat', 'unmounted', () => {
     closeContextBoundary178();

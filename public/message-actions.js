@@ -284,7 +284,7 @@
       const data = await response.json();
       const message = data?.message || null;
       if (!message) {
-        upsertChat(roomId, { lastMessage: '', lastSender: '' });
+        upsertChat(roomId, { lastMessage: '', lastSender: '', lastMessageId227:null,lastMessageEdit227:null });
         return;
       }
       let text = '';
@@ -294,6 +294,8 @@
       } else {
         let plain = '[cannot decrypt]';
         try { plain = await decryptRoomText(roomId, message); } catch {}
+        const current=state.chats.find(c=>c.roomId===roomId);
+        if(plain==='[cannot decrypt]'&&current?.lastMessage==='GIF'&&String(current.lastMessageId227)===String(message.id)&&(current.lastMessageEdit227||null)===(message.edited_at||null))return;
         if (message.type === 'media') {
           const media = Array.isArray(message.media) ? message.media : [];
           text = buildMediaFallbackText(media,plain);
@@ -304,7 +306,8 @@
       upsertChat(roomId, {
         lastMessage: text,
         lastSender: message.sender_name || '',
-        lastActivity: message.created_at || undefined
+        lastActivity: message.created_at || undefined,
+        lastMessageId227:message.id||null,lastMessageEdit227:message.edited_at||null
       });
     } catch {}
   }

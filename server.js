@@ -82,7 +82,9 @@ app.get(['/account','/account200.html'], (req,res)=>{
     'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"});
   res.sendFile(path.join(__dirname,'public','account200.html'),{cacheControl:false});
 });
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'),{setHeaders(res,file){
+  if(['index.html','version.json','sw.js'].includes(path.basename(file)))res.setHeader('Cache-Control','no-store');
+}}));
 
 const HISTORY_PAGE_SIZE = 100;
 const WS_MAX_PAYLOAD = 256 * 1024;
@@ -733,8 +735,8 @@ app.post('/api/invites/:inviteCode/join', async (req, res) => {
   });
 });
 
-app.get('/i/:publicId', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-app.get('/chat/:publicId', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/i/:publicId', (req, res) => res.set('Cache-Control','no-store').sendFile(path.join(__dirname, 'public', 'index.html'),{cacheControl:false}));
+app.get('/chat/:publicId', (req, res) => res.set('Cache-Control','no-store').sendFile(path.join(__dirname, 'public', 'index.html'),{cacheControl:false}));
 app.get('/api/rooms/:publicId', (req, res) => {
   const room = q.findRoomByPublicId.get(req.params.publicId);
   if (!room) return res.status(404).json({ error: 'room not found' });
