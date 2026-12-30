@@ -364,6 +364,27 @@ let gifImport2271=null;
 function gifNotice2271(text){
   const node=el('div','p-toast206',text);node.setAttribute('role','status');node.dataset.gifImport2271='1';document.body.append(node);return node;
 }
+async function uploadOriginalGIF228(file,name,allowed){
+  if(!file?.size)throw Error('INVALID_IMAGE');
+  if(file.size>8*1024*1024)throw Error('IMAGE_TOO_LARGE');
+  const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('INVALID_IMAGE'));reader.readAsDataURL(file);});
+  if(!allowed())throw Error('ROOM_CHANGED');
+  return api('upload',{kind:'gif',name:name||file.name?.replace(/\.[^.]+$/,'').slice(0,80)||'GIF',data,reuseExisting:true});
+}
+async function saveSentGIFs228(files,allowed){
+  const identity=localKey(),generation=accountGeneration;
+  const current=()=>account()&&localKey()===identity&&accountGeneration===generation&&allowed();
+  if(!current()||!files.length)return;
+  let failed=0;
+  for(const file of files){
+    if(!current())return;
+    try{await uploadOriginalGIF228(file,'',current);}catch{failed++;}
+  }
+  if(!current())return;
+  refreshPersonalGIF2261();
+  const notice=gifNotice2271(failed?'Сообщение отправлено. Не удалось сохранить GIF: '+failed:'GIF сохранены в «Мои GIF»');
+  setTimeout(()=>notice.remove(),3000);
+}
 async function addOriginalGIF2271(source,{name='',allowed=()=>true,onSaved}={}){
   const identity=localKey(),generation=accountGeneration;
   const sameAccount=()=>account()&&localKey()===identity&&accountGeneration===generation;
@@ -374,11 +395,7 @@ async function addOriginalGIF2271(source,{name='',allowed=()=>true,onSaved}={}){
   try{
     const file=await (typeof source==='function'?source():source);
     if(!sameAccount()||!allowed())return;
-    if(!file?.size)throw Error('INVALID_IMAGE');
-    if(file.size>8*1024*1024)throw Error('IMAGE_TOO_LARGE');
-    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('INVALID_IMAGE'));reader.readAsDataURL(file);});
-    if(!sameAccount()||!allowed())return;
-    const result=await api('upload',{kind:'gif',name:name||file.name?.replace(/\.[^.]+$/,'').slice(0,80)||'GIF',data,reuseExisting:true});
+    const result=await uploadOriginalGIF228(file,name,()=>sameAccount()&&allowed());
     if(!sameAccount())return;
     refreshPersonalGIF2261();
     onSaved?.();
@@ -651,12 +668,12 @@ function decorateImageAnimation2262(row,view,tile,img,item,isGIF){
 }
 function decorate(row,message,text,view){
   const p=parse(text),media=Array.isArray(message.media)?message.media:[];
-  const videoGIF=p?.kind==='gif'&&media.length===1&&media[0].media_kind==='video'&&media[0].mime_type==='video/mp4';
+  const videoGIF=p?.kind==='gif'&&!p.indices228&&media.length===1&&media[0].media_kind==='video'&&media[0].mime_type==='video/mp4';
   const expression=!!p&&(p.kind==='klipy'?message.type==='text':media.length===1&&(media[0].media_kind==='image'||videoGIF));
   if(expression){
     row.classList.add('fp-expression221-message');row.dataset.expression221=p.kind;
     if(p.kind==='klipy'){row.dataset.expressionAsset221=p.id;row.classList.add('fp2262-gif-message');decorateExternal(row,view,p);return;}
-    row.querySelector('.message-text')?.remove();row.dataset.expressionAsset221=p.id;row.dataset.expressionPack221=p.pack;
+    if(!p.indices228)row.querySelector('.message-text')?.remove();row.dataset.expressionAsset221=p.id;row.dataset.expressionPack221=p.pack;
   }
   const isSingleGIF=media.length===1&&window.FPMessagePreview225.isGIFMedia(media[0],text);
   if(isSingleGIF){row.classList.add('fp2262-gif-message','fp-expression221-message');}
@@ -723,7 +740,7 @@ async function moderation(){
     m.body.append(el('h3','','Журнал'));for(const log of d.log)m.body.append(el('p','',new Date(log.created).toLocaleString()+' · '+log.action+' · '+(log.reason||'—')));
   }catch(e){m.status.textContent=error(e);}
 }
-window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
+window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,saveSentGIFs228,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
 window.addEventListener('fpchat:room-context-ended',()=>{close();closeModal();});
 window.addEventListener('fpchat:boot-ready',()=>{const url=new URL(location.href),id=url.searchParams.get('stickerPack');if(id&&/^[a-f0-9-]{36}$/i.test(id)){url.searchParams.delete('stickerPack');history.replaceState(history.state,'',url.href);openPack(id);}}, {once:true});
 window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;gifImport2271?.notice.remove();close();closeModal();});

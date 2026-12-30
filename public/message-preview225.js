@@ -1,6 +1,6 @@
-/* Build 225: shared, presentation-only expression preview contract.
-   The marker and encrypted message remain unchanged. No identifiers leave
-   the formatter for a reserved expression, even if it is truncated. */
+/* Build 225: shared expression preview contract. Build 228 adds encrypted
+   attachment indices and a caption for animated WebP. No internal identifiers
+   leave the formatter for a reserved expression, even if truncated. */
 (function(root,factory){
   const api=factory();
   if(typeof module==='object'&&module.exports)module.exports=api;
@@ -11,13 +11,23 @@
   const fallback='Новое сообщение';
   function validProviderSlug(id){return typeof id==='string'&&id.length>0&&id.length<=180&&id===id.trim()&&!/[,\s\x00-\x1f\x7f]/u.test(id);}
   function parse(value){
-    if(typeof value!=='string'||!value.startsWith(prefix)||value.length>512||!value.endsWith(']'))return null;
+    if(typeof value!=='string'||!value.startsWith(prefix)||value.length>100000||!value.endsWith(']'))return null;
     try{
       const p=JSON.parse(value.slice(prefix.length,-1));
       if(!['sticker','gif','klipy'].includes(p.kind)||(p.kind==='klipy'?!validProviderSlug(p.id):typeof p.id!=='string'||p.id.length>180||!/^[a-zA-Z0-9_-]*$/.test(p.id))||typeof p.pack!=='string'||!(/^[a-zA-Z0-9_-]*$/.test(p.pack)))return null;
+      const extension=Object.hasOwn(p,'indices228')||Object.hasOwn(p,'caption228');
+      if(extension){
+        const ids=p.indices228;
+        if(p.kind!=='gif'||p.id!==''||p.pack!==''||typeof p.caption228!=='string'||!Array.isArray(ids)||!ids.length||ids.length>10||new Set(ids).size!==ids.length||ids.some(i=>!Number.isInteger(i)||i<0||i>9))return null;
+      }else if(value.length>512)return null;
       return p;
     }catch{return null;}
   }
+  function encodeAnimations228(caption,indices){
+    const value=prefix+JSON.stringify({kind:'gif',id:'',pack:'',indices228:indices,caption228:String(caption||'')})+']';
+    return parse(value)?value:null;
+  }
+  function displayCaption228(value){const p=parse(value);return p?.indices228?p.caption228:value;}
   function kind(value){
     if(typeof value!=='string')return null;
     const parsed=parse(value.trim());
@@ -28,12 +38,13 @@
   }
   function summary(value){
     const type=kind(value);
+    const caption=parse(value)?.caption228;if(type==='gif'&&caption&&!caption.includes(prefix))return caption;
     return type==='sticker'?'Стикер':type==='gif'?'GIF':type==='invalid'?fallback:value==='[cannot decrypt]'?'Сообщение недоступно':value;
   }
   function notification(value){
     const type=kind(value);
     if(type==='sticker')return 'Отправил стикер';
-    if(type==='gif')return 'Отправил гифку';
+    if(type==='gif'){const caption=parse(value)?.caption228;return caption&&!caption.includes(prefix)?caption:'Отправил гифку';}
     if(type==='invalid'||typeof value!=='string'||!value.trim()||value==='[cannot decrypt]')return fallback;
     return value;
   }
@@ -41,11 +52,13 @@
     return item?.media_kind==='image'&&/^image\/gif(?:;|$)/i.test(item.mime_type||'');
   }
   function isGIFMedia(item,value){
-    return Boolean(item&&(item.__fpGif226||isNativeGIF(item)||(
-      parse(typeof value==='string'?value.trim():value)?.kind==='gif'&&
-      ((item.media_kind==='image'&&/^image\/(gif|webp)(?:;|$)/i.test(item.mime_type||''))||
-       (item.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(item.mime_type||'')))
-    )));
+    const p=parse(typeof value==='string'?value.trim():value);
+    if(!item)return false;
+    if(item.__fpGif226||isNativeGIF(item))return true;
+    if(p?.kind!=='gif')return false;
+    if(p.indices228)return item.media_kind==='image'&&/^image\/webp(?:;|$)/i.test(item.mime_type||'')&&p.indices228.includes(Number(item.file_order));
+    return (item.media_kind==='image'&&/^image\/(gif|webp)(?:;|$)/i.test(item.mime_type||''))||
+      (item.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(item.mime_type||''));
   }
   function isViewerMedia(item,value){
     return Boolean(item?.public_id&&['image','video'].includes(item.media_kind)&&!isGIFMedia(item,value)&&parse(typeof value==='string'?value.trim():value)?.kind!=='sticker');
@@ -63,5 +76,5 @@
     if(typeof value!=='string'||!value.trim())return '';
     return notification(value).slice(0,80);
   }
-  return Object.freeze({prefix,parse,validProviderSlug,kind,summary,notification,isNativeGIF,isGIFMedia,isViewerMedia,isImageGIF,messageSummary,messageNotification,pushPreview});
+  return Object.freeze({prefix,parse,encodeAnimations228,displayCaption228,validProviderSlug,kind,summary,notification,isNativeGIF,isGIFMedia,isViewerMedia,isImageGIF,messageSummary,messageNotification,pushPreview});
 });

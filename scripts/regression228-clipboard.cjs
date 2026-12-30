@@ -1,0 +1,66 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{run}=require('./browser-harness174.cjs'),wizard=require('./account-registration-steps.cjs');
+const formatter=require('../public/message-preview225.js');
+const webp='UklGRoQAAABXRUJQVlA4WAoAAAACAAAAFwAAFwAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAABcAABcAAMgAAAJWUDhMDwAAAC8XwAUABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAABcAABcAAMgAAABWUDhMDwAAAC8XwAUABxDR//4HIqL/AQA=';
+const video=fs.readFileSync(path.join(__dirname,'fixtures/mp4-gif226.mp4')).toString('base64');
+const marker=formatter.encodeAnimations228('подпись',[2]);
+assert.equal(formatter.displayCaption228(marker),'подпись');
+assert.equal(formatter.summary(marker),'подпись');
+assert.equal(formatter.notification(marker),'подпись');
+assert.equal(formatter.isGIFMedia({media_kind:'image',mime_type:'image/webp',file_order:2},marker),true);
+assert.equal(formatter.isGIFMedia({media_kind:'image',mime_type:'image/webp',file_order:1},marker),false);
+assert.equal(formatter.isGIFMedia({media_kind:'video',mime_type:'video/mp4',file_order:1},marker),false);
+assert.equal(formatter.encodeAnimations228('text',[2,2]),null);
+run(async({newClient,origin,errors})=>{
+ const a=await newClient(p=>p.setViewportSize({width:390,height:844})),b=await newClient();
+ await a.goto(origin+'/account?mode=register');await wizard.fill(a,'Owner228','owner228','demo456','Какая была первая игра?','тестовая фраза');await a.click('button[type=submit]');await a.waitForURL(origin+'/',{timeout:30000});await a.waitForFunction(()=>window.FPExpressions221&&window.FPMediaSend170&&!document.getElementById('bootHold152'));
+ const source=await a.evaluate(async()=>{
+   const deviceId=getOrCreateDeviceId(),secret=crypto.randomUUID(),r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,roomSecret:secret,displayName:state.nick,...await buildRecoveryPayload(generateRecoveryCode(),secret)})});
+   const d=await r.json();if(!r.ok)throw Error(JSON.stringify(d));STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink});upsertChat(d.publicId,{});return {room:d.publicId,invite:d.inviteLink};
+ });
+ await b.evaluate(async({invite})=>{const deviceId=getOrCreateDeviceId(),code=invite.split('/i/')[1].split(/[?#]/)[0];const r=await fetch('/api/invites/'+code+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:state.nick})});const d=await r.json();if(!r.ok)throw Error(JSON.stringify(d));STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});},source);
+ async function open(p){await p.evaluate(async id=>{showChatsList();await openChat(id);},source.room);await p.waitForFunction(id=>chatViewReadyRoomId===id&&state.ws?.readyState===WebSocket.OPEN,source.room);}
+ await open(a);await open(b);
+ const gif=await a.evaluate(async()=>{const c=document.createElement('canvas');c.width=c.height=24;const ctx=c.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,24,24);const f=ctx.getImageData(0,0,24,24).data;ctx.fillStyle='blue';ctx.fillRect(0,0,24,24);const g=ctx.getImageData(0,0,24,24).data;return Array.from(new Uint8Array(await FPStickerEditor221.encodeGIF([f,g],24,24).arrayBuffer()));});
+ const gif64=Buffer.from(gif).toString('base64');
+ const dispatch=async(p,kind,indices)=>p.evaluate(async({kind,indices,webp,gif64,video})=>{
+   const file=(raw,name,type)=>new File([Uint8Array.from(atob(raw),c=>c.charCodeAt(0))],name,{type});
+   const c=document.createElement('canvas');c.width=c.height=24;c.getContext('2d').fillRect(0,0,24,24);const png=await new Promise(r=>c.toBlob(r,'image/png'));
+   const files=[new File([png],'photo.png',{type:'image/png'}),file(video,'regular.mp4','video/mp4'),new File(['%PDF-1.4\nexample'],'notes.pdf',{type:'application/pdf'}),file(gif64,'original.gif','image/gif'),file(webp,'animation.webp','')];
+   const data=new DataTransfer();for(const i of indices)data.items.add(files[i]);
+   if(!indices.length)data.setData('text/plain','ordinary text');
+   const target=document.getElementById(kind==='paste'?'msgInput':'messages');
+   const event=kind==='paste'?new ClipboardEvent(kind,{clipboardData:data,bubbles:true,cancelable:true}):new DragEvent(kind,{dataTransfer:data,bubbles:true,cancelable:true});
+   target.dispatchEvent(event);return event.defaultPrevented;
+ },{kind,indices,webp,gif64,video});
+ const preview=a.locator('.media-preview-overlay'),input=a.locator('#msgInput'),caption=preview.locator('.media-caption-input'),save=preview.locator('.fp-media228-save input');
+ const list=()=>a.evaluate(async()=> (await FPExpressions221.api('list')).gifs);
+ await input.fill('draft before paste');
+ assert.equal(await dispatch(a,'paste',[]),false);
+ assert.equal(await dispatch(a,'paste',[0,2,3,4]),true);
+ await preview.waitFor();assert.equal(await caption.inputValue(),'draft before paste');assert.equal(await input.inputValue(),'');assert.equal(await preview.locator('.media-preview-item').count(),4);assert.equal(await preview.locator('.fp-media228-gif-badge').count(),2);assert.equal(await save.isChecked(),false);
+ await preview.getByRole('button',{name:'Свернуть'}).click();await preview.waitFor({state:'detached'});await input.fill('new text');
+ await a.locator('#fp-media212-dock').getByRole('button',{name:'Развернуть'}).click();await preview.waitFor();await preview.getByRole('button',{name:'Отменить',exact:true}).click();await preview.waitFor({state:'detached'});
+ assert.equal(await input.inputValue(),'draft before paste\nnew text');assert.equal((await list()).length,0);
+ await open(a);assert.equal(await input.inputValue(),'draft before paste\nnew text');
+ console.log('PASS 228: paste preserves normal text, moves draft to caption, minimizes and restores, cancel merges and persists draft');
+ await input.fill('mixed attachments 228');
+ assert.equal(await dispatch(a,'drop',[0,1,2,3,4]),true);await preview.waitFor();assert.equal(await preview.locator('.media-preview-item').count(),5);assert.equal(await caption.inputValue(),'mixed attachments 228');
+ await save.check();
+ let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);let held=false;
+ await a.route('**/api/rooms/*/media/upload',async r=>{if(!held){held=true;entered();await gate;}await r.continue();});
+ await preview.getByRole('button',{name:'Отправить',exact:true}).click();await preview.waitFor({state:'detached'});await Promise.race([started,new Promise((_,rej)=>setTimeout(()=>rej(Error('Uploader did not start')),15000))]);
+ assert.equal((await list()).length,0);await a.locator('#fp-media212-dock').waitFor();
+ release();const row=b.locator('.msg').filter({has:b.getByText('mixed attachments 228',{exact:true})});await row.waitFor({timeout:45000});
+ assert.equal(await row.locator('.media-tile').count(),4);assert.equal(await row.locator('.fp-file211-card').count(),1);assert.equal(await row.locator('.media-tile.fp2262-gif-image').count(),2);
+ await a.waitForFunction(async()=> (await FPExpressions221.api('list')).gifs.length===2,{},{timeout:30000});
+ const assets=await list();for(const [name,raw] of [['original',gif64],['animation',webp]]){const item=assets.find(i=>i.name===name);assert(item,name);const got=await a.evaluate(async url=>Array.from(new Uint8Array(await(await fetch(url)).arrayBuffer())),item.url);assert.deepEqual(Buffer.from(got),Buffer.from(raw,'base64'));}
+ await a.waitForFunction(()=>!FPMediaSend170.hasPending());
+ console.log('PASS 228: mixed media, document and caption received; correct inline GIF classes; minimized upload; exact GIF bytes saved after acknowledgement only');
+ await dispatch(a,'paste',[3]);await preview.waitFor();assert.equal(await save.isChecked(),false);await preview.getByRole('button',{name:'Отправить',exact:true}).click();await a.waitForFunction(()=>!FPMediaSend170.hasPending());assert.equal((await list()).length,2);
+ await dispatch(a,'paste',[3]);await preview.waitFor();await save.check();await preview.getByRole('button',{name:'Отправить',exact:true}).click();await a.waitForFunction(()=>!FPMediaSend170.hasPending());await a.getByText('GIF сохранены в «Мои GIF»',{exact:true}).last().waitFor();assert.equal((await list()).length,2);
+ await dispatch(b,'paste',[3]);await b.locator('.media-preview-overlay').waitFor();assert.equal(await b.locator('.fp-media228-save').count(),0);
+ await b.locator('.media-preview-overlay').getByRole('button',{name:'Отменить',exact:true}).click();
+ assert.deepEqual(errors,[]);
+ console.log('PASS 228: disabled by default, duplicate is not created, no personal GIF checkbox for guest');
+}).catch(error=>{console.error(error);process.exitCode=1;});

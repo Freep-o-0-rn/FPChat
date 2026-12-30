@@ -71,3 +71,15 @@ body #fp-media212-dock .fp-media212-row{display:flex;align-items:center;gap:4px;
 body #fp-media212-dock .fp-media212-control{width:34px;height:34px;border-radius:10px}
 body #fp-media212-dock .fp-media212-control svg{width:19px;height:19px}
 @media(max-width:360px){body #fp-media212-dock{margin-inline:10px}body:has(#appRoot) .media-preview-header{gap:8px}}
+
+/* 228: mixed clipboard/drop preview, within the existing Glass sheet. */
+.media-preview-grid.fp-media228-mixed .fp-media228-document{
+ grid-column:1/-1;display:flex;align-items:center;gap:10px;aspect-ratio:auto!important;
+ min-height:64px;height:auto;padding:10px 45px 10px 10px;box-sizing:border-box;
+ background:var(--g202-field,var(--panel));border-radius:12px;overflow:hidden
+}
+.fp-media228-mixed .fp-media228-document .media-item-remove{top:50%;transform:translateY(-50%);right:8px}
+.fp-media228-gif-badge{position:absolute;top:6px;left:6px;font-size:11px;font-weight:650;padding:3px 7px;background:#132136c9;color:#fff;border-radius:8px;pointer-events:none}
+.media-preview-footer:has(.fp-media228-save){flex-wrap:wrap}
+.fp-media228-save{display:flex;align-items:center;gap:9px;width:100%;padding:8px 9px;box-sizing:border-box;font-size:13px;color:var(--g202-text,var(--text));border-radius:12px;background:var(--g202-field,var(--panel));cursor:pointer}
+.fp-media228-save input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--g202-primary,var(--accent))}
