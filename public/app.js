@@ -2646,7 +2646,7 @@ async function maybeRequestNotificationsFromUserGesture({force=false}={}){
   return subscription;
 }
 async function updatePushBadge(){const unread=state.chats.reduce((a,c)=>a+(c.unread||0),0);if(unread===0&&navigator.clearAppBadge){try{await navigator.clearAppBadge();}catch{}}else if(unread>0&&navigator.setAppBadge){try{await navigator.setAppBadge(unread);}catch{}}}
-async function updateUnreadPresentation(){const unread=state.chats.reduce((a,c)=>a+(c.unread||0),0);const badge=document.getElementById('fpTabUnread201');if(badge){badge.hidden=!unread;badge.textContent=unread>99?'99+':String(unread);}document.title=unread>0?`(${unread}) FPChat`:'FPChat';await updatePushBadge();}
+async function updateUnreadPresentation(){window.FPExpressions221?.updateBadge();const unread=state.chats.reduce((a,c)=>a+(c.unread||0),0);const badge=document.getElementById('fpTabUnread201');if(badge){badge.hidden=!unread;badge.textContent=unread>99?'99+':String(unread);}document.title=unread>0?`(${unread}) FPChat`:'FPChat';await updatePushBadge();}
 async function openRoomFromPush193(data){
   const account=window.FPAccount200;
   const target=data?.nonce?data:account?.rememberPush218(data);

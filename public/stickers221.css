@@ -3,10 +3,92 @@
 .fp-expression221-button:hover,.fp-expression221-button:focus-visible{background:color-mix(in srgb,var(--accent,#4d9cdb) 16%,transparent)}
 .fp-expression221-button:disabled{opacity:.4}
 .fp-expression221-button svg{width:22px;height:22px;flex-shrink:0}
-#appRoot .chat-header.fp-header221{display:flex;align-items:center;gap:8px;padding-left:var(--chat-header-padding,10px);background:transparent;box-shadow:none;border-radius:0}
-#appRoot .fp-header221>#backMob{position:relative;order:0;flex-shrink:0;border-radius:50%;background:var(--g202-surface,var(--panel));width:44px;height:44px;border:1px solid color-mix(in srgb,currentColor 13%,transparent);color:var(--g202-text,var(--text))}
-#appRoot .fp-header221>div:not(.chat-header-actions){flex:1;min-width:0;background:var(--g202-surface,var(--panel));border-radius:var(--fp-bubble-radius,16px);padding:5px 10px}
-#appRoot .fp-header221>.chat-header-actions{flex:0 0 auto;gap:2px}
+/* Build 222: one uninterrupted glass panel; back remains independent.
+   Use the existing theme tokens and keep the viewport/safe-area owners. */
+body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {
+  --fp222-back:46px;
+  --fp222-avatar:40px;
+  --fp222-control:42px;
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;
+  min-height:68px;padding:7px max(10px,env(safe-area-inset-right,0px)) 7px max(10px,env(safe-area-inset-left,0px));
+  background:transparent;border:0;border-radius:0;box-shadow:none;
+}
+body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > #backMob,
+body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-glass {
+  box-sizing:border-box;
+  background-color:color-mix(in srgb,var(--g202-surface,var(--panel)) 84%,transparent);
+  background-image:linear-gradient(145deg,color-mix(in srgb,var(--g202-link,var(--accent)) 13%,transparent),var(--g202-glint,transparent) 36%,transparent 78%);
+  border:1px solid color-mix(in srgb,var(--g202-link,var(--accent)) 25%,var(--g202-edge,var(--muted)));
+  box-shadow:inset 0 1px 6px var(--g202-glint,transparent),0 2px 8px #00000010;
+  -webkit-backdrop-filter:blur(14px) saturate(1.12);
+  backdrop-filter:blur(14px) saturate(1.12);
+  color:var(--g202-text,var(--text));
+}
+body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > #backMob {
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 var(--fp222-back);
+  width:var(--fp222-back);height:var(--fp222-back);padding:0;border-radius:50%;
+  position:relative;inset:auto;transform:none;
+}
+body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > #backMob > svg {
+  width:23px;height:23px;flex:none;
+}
+body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-glass {
+  display:flex;align-items:center;justify-content:space-between;gap:5px;
+  flex:1 1 0;min-width:0;min-height:52px;padding:4px 6px 4px 7px;border-radius:999px;
+}
+#appRoot .chat-header.fp-header222 .fp-header222-glass > .p-header-box206 {
+  position:relative;display:flex;flex-direction:column;justify-content:center;
+  flex:1 1 0;min-width:0;min-height:var(--fp222-avatar);
+  padding:0 0 0 calc(var(--fp222-avatar) + 8px);
+  background:none;border:0;border-radius:0;
+}
+#appRoot .chat-header.fp-header222 .p-header-box206 > .p-header206 {
+  position:absolute;left:0;right:auto;top:50%;transform:translateY(-50%);
+  width:var(--fp222-avatar);height:var(--fp222-avatar);min-width:var(--fp222-avatar);
+  border:1px solid color-mix(in srgb,var(--g202-edge,var(--muted)) 62%,transparent);
+}
+#appRoot .chat-header.fp-header222 #roomInfo191 {
+  width:100%;min-width:0;max-width:100%;text-align:left;font-size:16px;line-height:1.2;
+}
+#appRoot .chat-header.fp-header222 #roomInfo191 strong {
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#appRoot .chat-header.fp-header222 #presenceLine {
+  margin-top:3px;min-width:0;max-width:100%;font-size:12px;line-height:1.2;
+  color:var(--g202-muted,var(--muted));
+}
+#appRoot .chat-header.fp-header222 #presenceLine .presence-dot {display:none}
+#appRoot .chat-header.fp-header222 #presenceLine:has(.presence-dot.online) {color:var(--g202-link,var(--accent))}
+#appRoot .chat-header.fp-header222 #presenceLine > span:last-child {
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#appRoot .chat-header.fp-header222 #connectionWarning {overflow-wrap:anywhere;line-height:1.15}
+#appRoot .chat-header.fp-header222 .chat-header-actions {
+  display:flex;align-items:center;flex:0 0 auto;gap:1px;
+  background:none;border:0;box-shadow:none;padding:0;
+}
+#appRoot .chat-header.fp-header222 .chat-header-actions > button {
+  display:inline-flex;align-items:center;justify-content:center;
+  flex:0 0 var(--fp222-control);width:var(--fp222-control);height:var(--fp222-control);
+  min-width:0;padding:0;background:transparent;border:0;border-radius:50%;
+  color:var(--g202-text,var(--text));
+}
+#appRoot .chat-header.fp-header222 .chat-header-actions > button svg {width:22px;height:22px;flex:none}
+#appRoot .chat-header.fp-header222 #menuBtn svg {stroke-width:2.7}
+#appRoot .chat-header.fp-header222 #reloadBtn.fp-refresh-error206 {color:var(--danger,#d66)}
+#appRoot .chat-header.fp-header222 .chat-header-actions > button:hover,
+#appRoot .chat-header.fp-header222 .chat-header-actions > button:focus-visible {background:var(--g202-active,var(--panel))}
+#appRoot .chat-header.fp-header222 #backMob:focus-visible,
+#appRoot .chat-header.fp-header222 .p-header206:focus-visible {outline:2px solid var(--g202-link,var(--accent));outline-offset:2px}
+@media(max-width:900px){
+  body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {min-height:58px;padding-block:5px}
+}
+@media(max-width:350px){
+  body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {--fp222-back:44px;--fp222-avatar:34px;--fp222-control:39px;gap:7px;padding-inline:max(7px,env(safe-area-inset-left,0px)) max(7px,env(safe-area-inset-right,0px))}
+  body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-glass {gap:2px;padding-inline:5px 3px}
+  #appRoot .chat-header.fp-header222 .fp-header222-glass > .p-header-box206 {padding-left:calc(var(--fp222-avatar) + 6px)}
+  #appRoot .chat-header.fp-header222 #roomInfo191 {font-size:15px}
+}
 .fp221-back-count{position:absolute;right:-5px;top:-3px;background:var(--accent,#2587ca);color:#fff;font-size:10px;line-height:17px;min-width:17px;padding:0 3px;border-radius:10px}
 #appRoot .fp-expression221-open{position:relative}
 #appRoot .composer .fp-expression221-expand{flex:0 0 38px;width:38px;height:38px;border-radius:50%;background:var(--g202-surface,var(--panel));align-self:flex-end;color:var(--g202-muted,var(--muted))}
@@ -65,11 +147,8 @@
 .fp221-toggle input:checked:before{left:22px}
 .fp221-status{color:var(--muted,#9fb4c6);font-size:13px;white-space:normal;padding:5px}
 @media(min-width:901px){#appRoot .fp-expression221{height:min(340px,42vh)}.fp-expression221-grid{grid-template-columns:repeat(7,minmax(0,1fr))}.fp-expression221-grid.gif{grid-template-columns:repeat(5,minmax(0,1fr))}.fp-expression221-grid.emoji{grid-template-columns:repeat(12,minmax(0,1fr))}}
-@media(max-width:350px){.fp-expression221-switch button{padding:4px 7px;font-size:12px}.fp-expression221-grid.emoji>.fp-expression221-button{font-size:23px}#appRoot .fp-header221>#backMob{width:37px;height:37px}#appRoot .fp-header221>div:not(.chat-header-actions){padding:3px 4px}}
+@media(max-width:350px){.fp-expression221-switch button{padding:4px 7px;font-size:12px}.fp-expression221-grid.emoji>.fp-expression221-button{font-size:23px}}
 @media(prefers-reduced-motion:no-preference){#appRoot .fp-expression221{animation:fp221-show .16s ease-out}@keyframes fp221-show{from{opacity:.3;transform:translateY(10px)}to{opacity:1;transform:none}}}
-#appRoot .fp-header221 .p-header-box206{padding-left:12px;padding-right:48px}
-#appRoot .fp-header221 .p-header206{left:auto;right:6px;top:50%}
-#appRoot .fp-header221>#backMob{position:relative;left:auto;top:auto;display:inline-flex}
 .fp221-dialog .fp-expression221-grid img{max-width:100%;height:70px;object-fit:contain}
 
 .fp-expression221-grid>button:has(.fp221-animation-paused:not([src])){color:var(--muted);font-size:12px;background:color-mix(in srgb,var(--panel) 80%,var(--accent))}
