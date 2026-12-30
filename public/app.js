@@ -300,7 +300,7 @@ function rememberPeer206(id,peer){
 }
 function renderPresenceStatus(){const line=document.getElementById('presenceLine');const warning=document.getElementById('connectionWarning');if(!line)return;const me=state.me?.deviceId;const peer=Object.values(state.presence).find((p)=>p?.deviceId&&p.deviceId!==me);if(peer){rememberPeer206(state.roomId,peer);const isOnline=peer.presenceState==='online'||(!peer.presenceState&&peer.online);const dotClass=isOnline?'online':'offline';const label=formatPresenceLabel(peer);const html=`<span class='presence-dot ${dotClass}'></span><span>${label}</span>`;if(line.dataset.presentation2011!==html||line.lastElementChild?.textContent!==label||!line.firstElementChild?.classList.contains(dotClass)){line.dataset.presentation2011=html;line.innerHTML=html;}}else{const html="<span class='presence-dot offline'></span><span>Ожидание собеседника</span>";if(line.dataset.presentation2011!==html||line.lastElementChild?.textContent!=='Ожидание собеседника'){line.dataset.presentation2011=html;line.innerHTML=html;}}
 if(warning){if(state.localConnectionState==='connected'){warning.classList.add('hidden');warning.textContent='';}else if(state.localConnectionState==='connecting'){warning.classList.remove('hidden');warning.textContent='⟳ Подключение...';}else{warning.classList.remove('hidden');warning.textContent='🌐! Нет соединения';}}}
-function saveChats(){const nextRoomIds=new Set(state.chats.map((chat)=>String(chat?.roomId||'')).filter(Boolean));for(const roomId of savedActiveRoomIds){if(nextRoomIds.has(roomId))continue;try{localStorage.removeItem(STORAGE.roomState(roomId));}catch{}roomKeyCache.delete(roomId);window.FPMessageStore172?.releaseRoom(roomId);bufferedRoomMessages.delete(roomId);window.FPChatAvatars206?.forgetRoom(roomId);window.FPMediaSend170?.revokeRoom(roomId);pendingReceivedQueue.delete(roomId);const read=pendingReadQueue.get(roomId);clearTimeout(read?.retryTimer);pendingReadQueue.delete(roomId);}const changed=nextRoomIds.size!==savedActiveRoomIds.size||[...nextRoomIds].some(room=>!savedActiveRoomIds.has(room));savedActiveRoomIds=nextRoomIds;STORAGE.set(STORAGE.activeChatsKey,state.chats);if(changed&&state.ws?.catalog206)sendClientState();if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomNames(){STORAGE.set(STORAGE.roomNames,state.roomNames);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomMute(){STORAGE.set(STORAGE.roomMute,state.roomMute);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));}
+function saveChats(){const nextRoomIds=new Set(state.chats.map((chat)=>String(chat?.roomId||'')).filter(Boolean));for(const roomId of savedActiveRoomIds){if(nextRoomIds.has(roomId))continue;try{localStorage.removeItem(STORAGE.roomState(roomId));}catch{}roomKeyCache.delete(roomId);clearTimeout(state.drafts[roomId]?.saveTimer);delete state.drafts[roomId];window.FPMessageStore172?.releaseRoom(roomId);bufferedRoomMessages.delete(roomId);window.FPChatAvatars206?.forgetRoom(roomId);window.FPMediaSend170?.revokeRoom(roomId);pendingReceivedQueue.delete(roomId);const read=pendingReadQueue.get(roomId);clearTimeout(read?.retryTimer);pendingReadQueue.delete(roomId);}const changed=nextRoomIds.size!==savedActiveRoomIds.size||[...nextRoomIds].some(room=>!savedActiveRoomIds.has(room));savedActiveRoomIds=nextRoomIds;STORAGE.set(STORAGE.activeChatsKey,state.chats);if(changed&&state.ws?.catalog206)sendClientState();if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomNames(){STORAGE.set(STORAGE.roomNames,state.roomNames);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));} function saveRoomMute(){STORAGE.set(STORAGE.roomMute,state.roomMute);if(window.FPAccount200?.read('fpchat:account200'))window.dispatchEvent(new Event('fpchat:account-change'));}
 async function deriveKey(secret){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveKey']); return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('fpchat-room-salt-v1'),iterations:150000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
 async function getRoomKey(roomId,secretHint=null){
   const persisted=STORAGE.get(STORAGE.roomState(roomId)),secret=String(secretHint||persisted?.secret||'');
@@ -386,22 +386,63 @@ async function uploadEncryptedMediaXhr(roomId,deviceId,formData,onProgress,{sign
   throw Error(data?.error||`upload failed ${xhr.status}`);
 }
 function makeReplyPreview(text){const safe=String(text||'').replace(/\s+/g,' ').trim();if(!safe)return'Сообщение недоступно';return safe.length>80?safe.slice(0,80).trimEnd()+'…':safe;}
-function ensureDraftState(roomId){if(!state.drafts[roomId])state.drafts[roomId]={text:'',replyTo:null,loaded:false,saveTimer:null};return state.drafts[roomId];}
+function ensureDraftState(roomId){if(!state.drafts[roomId])state.drafts[roomId]={text:'',replyTo:null,loaded:false,saveTimer:null,editRevision:0};return state.drafts[roomId];}
 function setSelectedReply(roomId,replyTo){if(!roomId)return;window.FPForward214?.suspend(roomId);const draft=ensureDraftState(roomId);draft.replyTo=replyTo;markReplyTargetRead(replyTo?.messageId);updateReplyComposerBar();void saveDraftNow(roomId);document.getElementById('msgInput')?.focus();}
 function clearSelectedReply(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);draft.replyTo=null;updateReplyComposerBar();void saveDraftNow(roomId);}
 function updateReplyComposerBar(){const bar=document.getElementById('replyComposerBar');if(!bar||!state.roomId)return;if(window.FPForward214?.hasDraft(state.roomId)){bar.classList.add('hidden');return;}const draft=ensureDraftState(state.roomId);let reply=draft.replyTo;if(reply?.messageId){const canonical=getMessageReplyMeta(reply.messageId);if(canonical){draft.replyTo=canonical;reply=canonical;}}window.FPComposer177?.syncReplyMode?.({bar,reply,onCancel:()=>clearSelectedReply(state.roomId)});}
-function scheduleDraftSave(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);clearTimeout(draft.saveTimer);draft.saveTimer=setTimeout(()=>{void saveDraftNow(roomId);},DRAFT_SAVE_DEBOUNCE_MS);}
-async function saveDraftNow(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);clearTimeout(draft.saveTimer);draft.saveTimer=null;const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return;const text=draft.text||'';const replyToMessageId=draft.replyTo?.messageId||null;if(!text.trim()&&!replyToMessageId){await clearDraftOnServer(roomId);renderChats();return;}const body={deviceId:persisted.deviceId,replyToMessageId};if(text.trim()){const key=await getRoomKey(roomId,persisted.secret);if(!key)return;const enc=await encryptText(text,key);body.ciphertext=enc.ciphertext;body.iv=enc.iv;}else{body.ciphertext=null;body.iv=null;}await fetch(`/api/rooms/${roomId}/draft`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{});renderChats();}
-async function clearDraftOnServer(roomId){if(!roomId)return;const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return;const draft=ensureDraftState(roomId);clearTimeout(draft.saveTimer);draft.saveTimer=null;draft.text='';draft.replyTo=null;await fetch(`/api/rooms/${roomId}/draft`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:persisted.deviceId})}).catch(()=>{});renderChats();}
+function scheduleDraftSave(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);draft.editRevision=(draft.editRevision||0)+1;clearTimeout(draft.saveTimer);draft.saveTimer=setTimeout(()=>{void saveDraftNow(roomId);},DRAFT_SAVE_DEBOUNCE_MS);}
+async function saveDraftNow(roomId){if(!roomId)return;const draft=ensureDraftState(roomId);draft.editRevision=(draft.editRevision||0)+1;clearTimeout(draft.saveTimer);draft.saveTimer=null;const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return;const text=draft.text||'';const replyToMessageId=draft.replyTo?.messageId||null;if(!text.trim()&&!replyToMessageId){await clearDraftOnServer(roomId);renderChats();return;}const body={deviceId:persisted.deviceId,replyToMessageId};if(text.trim()){const key=await getRoomKey(roomId,persisted.secret);if(!key)return;const enc=await encryptText(text,key);body.ciphertext=enc.ciphertext;body.iv=enc.iv;}else{body.ciphertext=null;body.iv=null;}await fetch(`/api/rooms/${roomId}/draft`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{});renderChats();}
+async function clearDraftOnServer(roomId){if(!roomId)return;const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return;const draft=ensureDraftState(roomId);draft.editRevision=(draft.editRevision||0)+1;clearTimeout(draft.saveTimer);draft.saveTimer=null;draft.text='';draft.replyTo=null;await fetch(`/api/rooms/${roomId}/draft`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:persisted.deviceId})}).catch(()=>{});renderChats();}
+// Build 220.1: adopt the encrypted draft from the existing list sync once,
+// without opening the room, adding requests, or persisting plaintext previews.
+function beginDraftListSync220(roomId,deviceId){
+  if(roomId===state.roomId||!state.chats.some(chat=>chat.roomId===roomId))return null;
+  const stored=STORAGE.get(STORAGE.roomState(roomId));
+  if(!stored?.secret||stored.deviceId!==deviceId)return null;
+  const draft=ensureDraftState(roomId);
+  if(draft.loaded||draft.editRevision||draft.saveTimer||draft.text||draft.replyTo)return null;
+  const ticket={roomId,deviceId,secret:stored.secret,draft,stamp:{}};
+  draft.listTicket220=ticket.stamp;
+  return ticket;
+}
+function canApplyDraftList220(ticket){
+  if(!ticket)return false;
+  const {roomId,deviceId,secret,draft}=ticket;
+  if(state.drafts[roomId]!==draft||draft.listTicket220!==ticket.stamp||draft.loaded||draft.editRevision||draft.saveTimer||draft.text||draft.replyTo)return false;
+  if(state.roomId===roomId||!state.chats.some(chat=>chat.roomId===roomId))return false;
+  const stored=STORAGE.get(STORAGE.roomState(roomId));
+  return stored?.deviceId===deviceId&&stored.secret===secret;
+}
+async function applyDraftList220(ticket,serverDraft){
+  if(!canApplyDraftList220(ticket)||serverDraft!==null&&(!serverDraft||typeof serverDraft!=='object'))return;
+  let text='';
+  if(serverDraft?.ciphertext||serverDraft?.iv){
+    if(!serverDraft.ciphertext||!serverDraft.iv)return;
+    try{
+      const key=await getRoomKey(ticket.roomId,ticket.secret);
+      if(!key)return;
+      text=await decryptText(serverDraft.iv,serverDraft.ciphertext,key);
+    }catch{return;}
+  }
+  if(!canApplyDraftList220(ticket))return;
+  const {draft,roomId}=ticket;
+  const replyId=Number(serverDraft?.reply_to_message_id);
+  // A background room must never read the currently open room's message cache.
+  const replyTo=Number.isSafeInteger(replyId)&&replyId>0
+    ?window.FPMessageStore172?.resolveReply?.(roomId,replyId)||{messageId:replyId,author:'Неизвестно',preview:'Сообщение недоступно',kind:'text'}
+    :null;
+  draft.text=text;draft.replyTo=replyTo;draft.loaded=true;draft.listTicket220=null;
+  if(text.trim()||replyTo)renderChats();
+}
 async function loadDraftForCurrentRoom(){
   const view=captureRoomView170(),roomId=view.roomId;
   const persisted=STORAGE.get(STORAGE.roomState(roomId));
   const input=document.getElementById('msgInput');
   if(!roomId||!persisted?.deviceId||!input||!view.key)return;
   const draft=ensureDraftState(roomId);
-  const initialText=draft.text,initialReply=draft.replyTo,initialInput=input.value;
+  const initialText=draft.text,initialReply=draft.replyTo,initialInput=input.value,initialRevision=draft.editRevision;
   const canApply=()=>isRoomViewCurrent170(view)&&input.isConnected
-    &&draft.text===initialText&&draft.replyTo===initialReply&&(window.FPForward214?.hasDraft(roomId)||input.value===initialInput);
+    &&draft.editRevision===initialRevision&&draft.text===initialText&&draft.replyTo===initialReply&&(window.FPForward214?.hasDraft(roomId)||input.value===initialInput);
   draft.loaded=true;
   let data;
   try{
@@ -1674,7 +1715,9 @@ async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{not
 }
 async function fetchRoomMessagesPage(roomId,deviceId,params={},options={}){
   const unreadSyncMeta=options.trackUnread?beginUnreadSync(roomId):null;
+  const draftTicket=options.trackUnread?beginDraftListSync220(roomId,deviceId):null;
   const query=new URLSearchParams({deviceId:String(deviceId),limit:String(CHAT_HISTORY_PAGE_SIZE),...params});
+  if(draftTicket)query.set('draft220','1');
   const controller=typeof AbortController==='function'?new AbortController():null;
   const timeout=controller?setTimeout(()=>controller.abort(),ROOM_SYNC_REQUEST_TIMEOUT_MS):null;
   try{
@@ -1691,6 +1734,7 @@ async function fetchRoomMessagesPage(roomId,deviceId,params={},options={}){
     const data=await response.json();
     if(!data||!Array.isArray(data.messages))throw new Error('invalid sync response');
     if(unreadSyncMeta)data.__unreadSyncMeta=unreadSyncMeta;
+    if(draftTicket&&Object.prototype.hasOwnProperty.call(data,'draft220'))void applyDraftList220(draftTicket,data.draft220).catch(()=>{});
     return data;
   }finally{if(timeout)clearTimeout(timeout);}
 }

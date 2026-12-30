@@ -773,19 +773,27 @@ app.get('/api/rooms/:publicId/messages', (req, res) => {
   if (!safeDeviceId) return res.status(400).json({ ok: false, error: 'deviceId required' });
   const participant = q.findParticipant.get(room.id, safeDeviceId);
   if (!participant) return res.status(403).json({ ok: false, error: 'forbidden', code: 'ACCESS_REVOKED' });
+  // Opt in only from the existing list/room sync. The membership and account
+  // session checks above also govern this participant-owned encrypted draft.
+  let draftSummary={};
+  if(req.query?.draft220==='1'){
+    res.set('Cache-Control','private, no-store');
+    const draft=q.findDraftByRoomDevice.get(room.id,safeDeviceId);
+    draftSummary={draft220:draft?{...draft,updated_at:toIsoUtc(draft.updated_at)}:null};
+  }
   if (req.query?.after !== undefined) {
     const afterCursor = Number.parseInt(req.query.after, 10);
     if (!Number.isSafeInteger(afterCursor) || afterCursor < 0) return res.status(400).json({ ok: false, error: 'invalid after cursor' });
     const includeReactions = String(req.query?.reactions || '') === '1';
     const sync = getMessageSyncPage(room.id, afterCursor, req.query?.limit, participant.id, includeReactions);
     const unread = getUnreadState(room.id, participant.id);
-    return res.json({ ok: true, ...sync, unreadCount: unread.unreadCount, firstUnreadMessageId: unread.firstUnreadMessageId, ...roomStatePayload(room) });
+    return res.json({ ok: true, ...sync, unreadCount: unread.unreadCount, firstUnreadMessageId: unread.firstUnreadMessageId, ...draftSummary, ...roomStatePayload(room) });
   }
   const beforeCursor = normalizeHistoryCursor(req.query?.before);
   const includeReactions = String(req.query?.reactions || '') === '1';
   const history = getMessageHistoryPage(room.id, beforeCursor, req.query?.limit, participant.id, includeReactions);
   const unread = getUnreadState(room.id, participant.id);
-  return res.json({ ok: true, ...history, unreadCount: unread.unreadCount, firstUnreadMessageId: unread.firstUnreadMessageId, ...roomStatePayload(room) });
+  return res.json({ ok: true, ...history, unreadCount: unread.unreadCount, firstUnreadMessageId: unread.firstUnreadMessageId, ...draftSummary, ...roomStatePayload(room) });
 });
 
 // Background delivery acknowledgements must not steal the active chat's

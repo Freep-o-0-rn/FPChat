@@ -196,6 +196,7 @@
     "test:217": "node scripts/regression217-privacy-status.cjs && npm run test:216 && npm run test:216.1",
     "test:218": "node scripts/regression218-devices.cjs && node scripts/regression218-devices-browser.cjs && node scripts/regression1931-push-open-browser.cjs && npm run test:181:notifications && npm run test:204 && npm run test:217",
     "test:219": "node scripts/regression219-ui-polish.cjs && npm run test:207 && npm run test:218",
+    "test:220.1": "node scripts/regression2201-draft-previews.cjs && npm run test:177:composer-draft-restore && npm run test:177:composer-draft-save && node scripts/regression182-build-label.cjs",
     "test:220": "node scripts/regression220-contacts.cjs && node scripts/regression201-contacts-avatars.cjs && node scripts/regression2011-cache-connection.cjs && npm run test:219.1",
     "test:219.1": "node scripts/regression182-build-label.cjs && node scripts/regression2191-privacy-icons.cjs"
   },
