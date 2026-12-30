@@ -58,12 +58,13 @@
     return Array.from(data.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
   }
   function fileTransfer228(data){return !!data&&(Array.from(data.types||[]).includes('Files')||Array.from(data.items||[]).some(i=>i.kind==='file')||Number(data.files?.length)>0);}
-  function validIngress228(view){
+  const canAppend2291=p=>tracked(p)&&access(p)&&!p.started;
+  function validIngress228(view,preview=null,allowPreparing=false){
     const form=document.getElementById('sendForm'),input=form?.querySelector('#msgInput');
     return !!(view&&isRoomViewCurrent170(view)&&chatViewReadyRoomId===view.roomId&&input?.isConnected&&!input.disabled&&!input.readOnly&&
       !form.closest('.room-closed,.fp-editing-message')&&!form.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing')&&
       !state.chats.find(c=>c.roomId===view.roomId)?.closed&&!window.FPForward214?.hasDraft(view.roomId)&&
-      !window.FPAccount200?.shouldLock204?.()&&!mediaPreviewState);
+      !window.FPAccount200?.shouldLock204?.()&&(preview?mediaPreviewState===preview&&canAppend2291(preview)&&liveView(preview)&&(!preview.preparing||allowPreparing):!mediaPreviewState));
   }
   function gifFrameCount228(bytes){
     const b=bytes;if(b.length<13||!['GIF87a','GIF89a'].includes(String.fromCharCode(...b.subarray(0,6))))return 0;
@@ -106,29 +107,49 @@
     }
     return {file,animation,asFile:!ALLOWED_IMAGE_TYPES.has(mime)&&!ALLOWED_VIDEO_TYPES.has(mime)};
   }
+  // A single bounded preparation job per current view/preview. Clipboard events
+  // can arrive while decoding the preceding batch; append them in arrival order.
+  // The job never adopts another preview or follows navigation to another room.
   async function ingest228(files){
-    const view=captureRoomView170();
-    if(!validIngress228(view)){notice228('Завершите текущее действие в чате.');return;}
-    if(ingressJob228?.token===view.token){notice228('Вложения уже подготавливаются.');return;}
-    const job={token:view.token};ingressJob228=job;
+    const view=captureRoomView170(),preview=mediaPreviewState;
+    const existing=ingressJob228?.token===view.token&&ingressJob228.preview===preview?ingressJob228:null;
+    if(!validIngress228(view,preview,!!existing)){notice228('Завершите текущее действие в чате.');return;}
+    const available=Math.max(0,MEDIA_LIMITS.maxFiles-(preview?.items.length||0)-(existing?.pending||0));
+    if(files.length>available)notice228('Можно отправить максимум 10 файлов за раз.');
+    const batch=files.slice(0,available);if(!batch.length)return;
+    if(existing){existing.queue.push(batch);existing.pending+=batch.length;return;}
+    const job={token:view.token,preview,queue:[batch],pending:batch.length};ingressJob228=job;
     try{
-      const preview=await openMediaPreviewFromFiles(files,'auto');
-      if(!preview&&validIngress228(view))notice228('Нет подходящих вложений для отправки.');
+      while(job.queue.length&&ingressJob228===job&&validIngress228(view,job.preview)){
+        const next=job.queue.splice(0).flat();
+        const result=await openMediaPreviewFromFiles(next,'auto',job.preview);
+        job.pending-=next.length;
+        if(result)job.preview=result;
+        else if(validIngress228(view,job.preview))notice228('Нет подходящих вложений для отправки.');
+      }
     }finally{if(ingressJob228===job)ingressJob228=null;}
   }
+  function previewSurface2291(target){
+    if(!mediaPreviewState||window.FPBack192?.current()!=='media-preview')return false;
+    const root=document.getElementById('mediaPreviewRoot');
+    return !!(root?.contains(target)||target===document.body||target===document.documentElement||target===document||target===document.getElementById('msgInput'));
+  }
   document.addEventListener('paste',e=>{
-    if(e.defaultPrevented||e.target!==document.getElementById('msgInput'))return;
+    if(e.defaultPrevented||!(mediaPreviewState?previewSurface2291(e.target):e.target===document.getElementById('msgInput')))return;
     const files=transferFiles228(e.clipboardData);if(!files.length)return;
     e.preventDefault();void ingest228(files);
   });
   document.addEventListener('dragover',e=>{
-    if(!e.target?.closest?.('.chat-view')||!fileTransfer228(e.dataTransfer))return;
-    e.preventDefault();e.dataTransfer.dropEffect=validIngress228(captureRoomView170())?'copy':'none';
+    if(!(e.target?.closest?.('.chat-view,#mediaPreviewRoot'))||!fileTransfer228(e.dataTransfer))return;
+    e.preventDefault();
+    const preview=mediaPreviewState,view=captureRoomView170(),existing=ingressJob228?.token===view.token&&ingressJob228.preview===preview;
+    e.dataTransfer.dropEffect=(!preview||previewSurface2291(e.target))&&validIngress228(view,preview,existing)?'copy':'none';
   });
   document.addEventListener('drop',e=>{
-    if(!e.target?.closest?.('.chat-view')||!fileTransfer228(e.dataTransfer))return;
+    if(!(e.target?.closest?.('.chat-view,#mediaPreviewRoot'))||!fileTransfer228(e.dataTransfer))return;
     // Prevent browser navigation even when the current composer cannot accept a file.
-    e.preventDefault();const files=transferFiles228(e.dataTransfer);if(files.length)void ingest228(files);
+    e.preventDefault();if(mediaPreviewState&&!previewSurface2291(e.target))return;
+    const files=transferFiles228(e.dataTransfer);if(files.length)void ingest228(files);
   });
   // Persist recoverable captions through the ONE existing encrypted room
   // draft writer. The composer and minimized previews stay independent in RAM.
@@ -457,7 +478,7 @@
   sendMediaFromPreview = dispatchMediaFromPreview170;
   sendMediaFromPreview.__fp170=true;sendMediaFromPreview.__fpLegacy=legacySendMediaFromPreview;
   window.FPMediaSend170=Object.freeze({active:true,register,minimize,restore,requestCancel,cancelPreview,forgetClosed,updatePreview,handleAck,observeMessage,
-    hasPending:()=>previews.size>0,isTracked:tracked,revokeRoom,prepareIngressFile228,validIngress228,moveDraft228,editCaption229,recoveryDraft229,savedGIFs228,snapshot:()=>[...previews.values()].map(p=>({roomId:p.roomId,status:p.status,progress:p.progress,clientMessageId:p.clientMessageId||null,items:p.items.length})),
+    hasPending:()=>previews.size>0,isTracked:tracked,revokeRoom,prepareIngressFile228,validIngress228,canAppend2291,moveDraft228,editCaption229,recoveryDraft229,savedGIFs228,snapshot:()=>[...previews.values()].map(p=>({roomId:p.roomId,status:p.status,progress:p.progress,clientMessageId:p.clientMessageId||null,items:p.items.length})),
     schedule:(root,dueAt)=>window.FPSendManager177?.dispatch(()=>executeMediaFromPreview170(root,dueAt))});
   window.dispatchEvent(new Event('fpchat:send-owners-ready174'));
   try{window.FPRuntime?.registerOwner?.('media-send170',{role:'media-submit',mode:'active-owner',transport:'FPNetwork171.upload + existing acknowledged WS queue',dispatcher:'FPSendManager177'});}catch{}
