@@ -153,3 +153,54 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-gl
 
 .fp-expression221-grid>button:has(.fp221-animation-paused:not([src])){color:var(--muted);font-size:12px;background:color-mix(in srgb,var(--panel) 80%,var(--accent))}
 .fp-expression221-grid .fp221-animation-paused:not([src]){position:static;object-fit:contain;font-size:12px}
+
+/* 223: only the expression keyboard owns these local offsets. The regular
+   chat composer and the global safe-area/viewport calculations stay intact. */
+#appRoot .chat-view.fp-expression221-open .composer {padding-bottom:6px;gap:9px}
+#appRoot .chat-view.fp-expression221-open:not(.fp223-keyboard-handoff) #sendForm.fp-voice-mic-mode .fp-voice-record-btn {display:none!important}
+#appRoot .composer .fp-expression221-expand {flex:0 0 46px;width:46px;height:46px;align-self:flex-end}
+#appRoot .composer:not(.fp-voice-mic-mode) .fp-expression221-expand {flex:0 0 34px;width:34px;height:34px;min-width:34px;padding:4px;align-self:center}
+#appRoot .fp-expression221 {height:clamp(238px,calc(36dvh + 28px),368px);max-height:calc(var(--fpchat-visible-height,100dvh) - 108px);padding-bottom:0;animation:none}
+#appRoot .fp-expression221-full .fp-expression221 {max-height:none}
+#appRoot .fp-expression221-foot {bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+#appRoot .fp-expression221-body {padding:5px 7px calc(66px + env(safe-area-inset-bottom,0px))}
+#appRoot .fp-expression221-grid.gif {gap:5px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#appRoot .fp-expression221-grid.gif > .fp-expression221-button {
+  box-sizing:border-box;width:100%;height:auto;max-width:none;max-height:none;
+  min-width:0;min-height:0;aspect-ratio:1;justify-self:stretch;align-self:stretch;
+  border-radius:8px;padding:0;
+}
+#appRoot .fp-expression221-grid.gif > .fp-expression221-button img {
+  width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;border-radius:8px;
+}
+#appRoot .fp-expression221-grid.gif > .fp-expression221-button:has(img) {background:color-mix(in srgb,var(--panel) 92%,var(--muted))}
+#appRoot .fp-expression221-grid.gif > .fp-expression221-button:not(:has(img)) {color:var(--text)}
+.fp223-gif-sentinel {min-height:1px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:13px}
+#appRoot .fp-expression221 .fp-expression221-search input {background:transparent}
+#appRoot .fp-expression221-open .new-messages-pill {bottom:calc(clamp(238px,calc(36dvh + 28px),368px) + 64px + var(--fp-media212-dock-space,0px));}
+#appRoot .fp223-keyboard-handoff .fp-expression221 {
+  height:max(0px,calc(var(--fp223-handoff-slot) - max(0px,var(--fp223-handoff-base) - var(--fpchat-visible-height,100dvh))));
+  pointer-events:none;overflow:hidden;
+}
+#appRoot .fp223-keyboard-handoff .fp-expression221-expand {display:none}
+#appRoot .fp223-keyboard-handoff .new-messages-pill {visibility:hidden}
+#appRoot .fp-expression221-message .fp223-external-frame {
+  display:grid;place-items:center;position:relative;max-width:min(240px,100%);width:min(180px,100%);height:120px;min-height:48px;overflow:hidden;
+  border-radius:10px;background:color-mix(in srgb,var(--panel) 60%,transparent);
+}
+#appRoot .fp-expression221-message .fp223-external-frame img {width:100%;height:100%;max-width:240px;max-height:240px;object-fit:contain}
+#appRoot .fp-expression221-message .fp223-gif-action {position:absolute;inset:0;margin:auto;width:max-content;height:40px;max-width:100%;color:var(--text);background:var(--panel);font-size:13px}
+#appRoot .fp-expression221-message .fp223-gif-status {padding:7px;color:var(--muted)}
+#appRoot .fp-expression221-message .fp223-gif-credit {font-size:10px;color:var(--muted)}
+#appRoot .fp-expression221-message .fp223-local-gif-action {position:absolute;inset:auto 5px 5px;padding:5px;background:var(--panel);color:var(--text);border-radius:10px;font-size:12px}
+#appRoot .fp-expression221-message [hidden] {display:none!important}
+@media(min-width:901px){
+  #appRoot .fp-expression221 {height:min(368px,46vh)}
+  #appRoot .fp-expression221-grid.gif {grid-template-columns:repeat(auto-fit,minmax(106px,1fr))}
+}
+@media(max-height:500px) and (max-width:900px){#appRoot .fp-expression221{height:clamp(138px,42dvh,220px)}}
+
+/* Native -> panel: same slot compensation in the reverse direction. */
+#appRoot .fp223-from-keyboard:not(.fp-expression221-full) .fp-expression221 {
+  height:max(0px,calc(var(--fp223-enter-slot) - max(0px,var(--fp223-enter-base) - var(--fpchat-visible-height,100dvh))));
+}

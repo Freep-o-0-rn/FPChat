@@ -89,7 +89,7 @@
 
   const composerIsFocused = () => {
     const active = document.activeElement;
-    return Boolean(active?.closest?.('.composer') && active.matches?.('textarea,input,[contenteditable="true"]'));
+    return Boolean(active?.closest?.('.composer, .fp-expression221-search') && active.matches?.('textarea,input,[contenteditable="true"]'));
   };
 
   const chatIsOpen = () => Boolean(
@@ -196,12 +196,12 @@
   }, { passive: true });
 
   document.addEventListener('focusin', (event) => {
-    if (!event.target?.closest?.('.composer')) return;
+    if (!event.target?.closest?.('.composer, .fp-expression221-search')) return;
     settle();
   }, true);
 
   document.addEventListener('focusout', (event) => {
-    if (!event.target?.closest?.('.composer')) return;
+    if (!event.target?.closest?.('.composer, .fp-expression221-search')) return;
     // iOS reports the restored viewport over several frames after blur.
     applyKeyboardState(false);
     settle();

@@ -52,7 +52,6 @@ run(async({newClient,origin,errors})=>{
    await a.getByRole('button',{name:'Test GIF',exact:true}).waitFor();
    await a.getByRole('button',{name:'Test GIF',exact:true}).click();
    await a.waitForFunction(()=>!!document.querySelector('.msg[data-expression221=klipy]'));
-   await a.getByRole('button',{name:'Открыть GIF · KLIPY',exact:true}).click();
    await a.waitForSelector('.fp221-external-gif');
    assert.match(await a.locator('#msgInput').inputValue(),/^Черновик/);
    console.log('PASS 221: KLIPY contract mock, direct client loading and encrypted GIF reference');

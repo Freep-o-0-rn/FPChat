@@ -90,7 +90,7 @@
         ${row('appearance', 'appearance', 'Оформление', '', themeLabel())}
         ${row('stickers221', 'appearance', 'Стикеры и GIF')}
         ${row('devices200', 'devices200', 'Устройства')}
-        ${row('storage', 'storage', 'Данные и хранилище', 'Раздел в разработке')}
+        ${row('storage', 'storage', 'Данные и кэш')}
         ${row('profile-backup', 'storage', 'Резервная копия профиля')}
         ${row('about', 'about', 'О приложении', 'FPChat', buildLabel)}
       </div>`, () => setView('chats'));
@@ -108,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'222');
+      const suffix='?v='+encodeURIComponent(release.build||'223');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -646,7 +646,8 @@
 
     function renderStorage() {
       currentPage = 'storage';
-      mount('Данные и хранилище', '<div class="fp-settings131-card fp-settings131-dev"><div><b>Раздел в разработке</b><span>Настройки данных и очистки хранилища появятся позже.</span></div></div>', renderMain);
+      if(window.FPStorage167?.open)return window.FPStorage167.open();
+      mount('Данные и кэш','<div class="fp-settings131-card fp-settings131-dev"><div><b>Загрузка настроек…</b></div></div>',renderMain);
     }
 
     function renderAbout() {

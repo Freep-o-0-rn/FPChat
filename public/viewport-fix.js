@@ -96,7 +96,7 @@
   function composerIsFocused() {
     const active = document.activeElement;
     return Boolean(
-      active?.closest?.('.composer') &&
+      active?.closest?.('.composer, .fp-expression221-search') &&
       active.matches?.('textarea,input,[contenteditable="true"]')
     );
   }
@@ -293,7 +293,7 @@
   }, { passive: true });
 
   document.addEventListener('focusin', (event) => {
-    if (!event.target?.closest?.('.composer, #closedRoomBar')) return;
+    if (!event.target?.closest?.('.composer, #closedRoomBar, .fp-expression221-search')) return;
     // Capture the user's scroll intent before iOS starts shrinking the viewport.
     if(composerIsFocused())expectKeyboardClosedUntil=0;
     startBottomPin();
@@ -301,7 +301,7 @@
   }, true);
 
   document.addEventListener('focusout', (event) => {
-    if (!event.target?.closest?.('.composer, #closedRoomBar')) return;
+    if (!event.target?.closest?.('.composer, #closedRoomBar, .fp-expression221-search')) return;
     // If the user is still at the bottom, keep that same bottom anchored while
     // the keyboard expands away. Also reject a stale keyboard-sized viewport.
     startBottomPin();

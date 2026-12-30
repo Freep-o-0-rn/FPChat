@@ -9,7 +9,7 @@
   const RETENTION_KEY = 'fpchat:storage:retention-days167';
   const AUTOLOAD_KEY = 'fpchat:storage:autoload167';
   const RETENTION_VALUES = new Set([0, 3, 7, 30]);
-  const DEFAULT_AUTOLOAD = Object.freeze({ image: true, video: true, audio: true, file: false });
+  const DEFAULT_AUTOLOAD = Object.freeze({ image: true, video: true, audio: true, file: false, gif: true });
   const mediaIndex = new Map();
   const prefetchQueue = [];
   const prefetchQueued = new Set();
@@ -50,12 +50,13 @@
       image: stored.image !== undefined ? stored.image !== false : DEFAULT_AUTOLOAD.image,
       video: stored.video !== undefined ? stored.video !== false : DEFAULT_AUTOLOAD.video,
       audio: stored.audio !== undefined ? stored.audio !== false : DEFAULT_AUTOLOAD.audio,
-      file: stored.file !== undefined ? stored.file !== false : DEFAULT_AUTOLOAD.file
+      file: stored.file !== undefined ? stored.file !== false : DEFAULT_AUTOLOAD.file,
+      gif: stored.gif !== undefined ? stored.gif !== false : DEFAULT_AUTOLOAD.gif
     };
   }
 
   function setAutoload(kind, enabled) {
-    const key = normalizeKind(kind);
+    const key = kind === 'gif' ? 'gif' : normalizeKind(kind);
     const next = getAutoload();
     next[key] = Boolean(enabled);
     safeJsonWrite(AUTOLOAD_KEY, next);
@@ -356,7 +357,10 @@
     }
   }
 
-  function scheduleAutoload(message, autoScroll, mine) {
+  function scheduleAutoload(message, autoScroll, mine, text) {
+    // Expression attachments are loaded by the mounted-row visibility observer,
+    // not the generic incoming-image prefetch. Never bypass the GIF toggle.
+    if(window.FPExpressions221?.parse(text))return;
     if (mine || autoScroll === false || message?.type !== 'media' || !Array.isArray(message.media)) return;
     const deviceId = currentRoomDeviceId();
     if (!deviceId) return;
@@ -376,7 +380,7 @@
     const wrapped = function fpStorage167AppendMessage(box, message, text, mine, autoScroll = true) {
       if (Array.isArray(message?.media)) rememberMediaList(message.media);
       const result = base.call(this, box, message, text, mine, autoScroll);
-      scheduleAutoload(message, autoScroll, mine);
+      scheduleAutoload(message, autoScroll, mine, text);
       return result;
     };
     wrapped.__fpStorage167 = true;
@@ -496,7 +500,7 @@
   async function renderStorage() {
     const retention = getRetentionDays();
     const auto = getAutoload();
-    const root = mountPage('Данные и хранилище', `
+    const root = mountPage('Данные и кэш', `
       <div class="fp-storage167-stack">
         <div class="fp-settings131-card fp-storage167-summary">
           <div class="fp-storage167-summary-head"><div><div class="fp-storage167-summary-title">Кэш FPChat</div><div id="fpStorage167Total" class="fp-storage167-total">…</div></div></div>
@@ -515,10 +519,12 @@
             ['image', 'Фото', 'Загружать новые изображения в локальный кэш'],
             ['video', 'Видео', 'Загружать новые видео в локальный кэш'],
             ['audio', 'Голосовые', 'Загружать новые голосовые в локальный кэш'],
-            ['file', 'Файлы', 'Загружать новые файлы в локальный кэш']
-          ].map(([key, title, sub]) => `<label class="fp-storage167-setting-row"><span class="fp-storage167-setting-copy"><b>${title}</b><small>${sub}</small></span><span class="fp-privacy155-switch"><input type="checkbox" data-autoload="${key}" ${auto[key] ? 'checked' : ''}><span class="fp-privacy155-track"></span></span></label>`).join('')}
+            ['file', 'Файлы', 'Загружать новые файлы в локальный кэш'],
+            ['gif', 'GIF-анимации', 'Автоматически загружать GIF в переписке']
+          ].map(([key, title, sub]) => `<label class="fp-storage167-setting-row"><span class="fp-storage167-setting-copy"><b>${title}</b><small>${sub}</small></span><span class="fp-privacy155-switch"><input type="checkbox" data-autoload="${key}" ${key === 'gif' ? 'id="fpAutoloadGIF223"' : ''} ${auto[key] ? 'checked' : ''}><span class="fp-privacy155-track"></span></span></label>`).join('')}
         </div></div>
 
+        <div class="fp-storage167-note">Внешние GIF загружаются напрямую из KLIPY. Провайдер получает сетевой адрес и поисковые запросы. Стикеры загружаются автоматически.</div>
         <div class="fp-storage167-note">Очистка удаляет только локальные зашифрованные копии медиа. Сообщения, комнаты, файлы на сервере, recovery, deviceId и настройки FPChat не удаляются.</div>
       </div>`, renderMainSettings);
     if (!root) return;
