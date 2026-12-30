@@ -124,7 +124,7 @@
         const t=await decryptText(m.iv,m.ciphertext,k);
         let meta=null;if(m.forward_iv214)meta=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,k));
         if(!active(d))return;
-        d.preview.push({id,author:meta?.hidden?'':meta?.author||m.sender_name||'',text:t.slice(0,240)||({media:'Медиа',checklist:'Список',location:'Геопозиция',live_location:'Геопозиция'}[m.type]||'Сообщение')});
+        d.preview.push({id,author:meta?.hidden?'':meta?.author||m.sender_name||'',text:String(window.FPMessagePreview225.summary(t)||'').slice(0,240)||({media:'Медиа',checklist:'Список',location:'Геопозиция',live_location:'Геопозиция'}[m.type]||'Сообщение')});
       }
       await persist();mount();
     }catch{if(active(d))notify('Некоторые сообщения недоступны.');}
@@ -165,7 +165,7 @@
     function draw(){
       preview.replaceChildren();
       for(const item of d.preview){
-        const bubble=el('div','fp-fwd214-sample');bubble.append(el('small','',d.hidden||!item.author?'Пересланное сообщение':'Переслано от '+item.author),el('div','',item.text));preview.append(bubble);
+        const bubble=el('div','fp-fwd214-sample');bubble.append(el('small','',d.hidden||!item.author?'Пересланное сообщение':'Переслано от '+item.author),el('div','',window.FPMessagePreview225.summary(item.text)));preview.append(bubble);
       }
       if(d.ids.length>d.preview.length)preview.append(el('small','','Сообщений: '+d.ids.length));
     }
@@ -196,7 +196,7 @@
     }
     const bar=bound.bar;bar.replaceChildren();
     const details=button('Переслать '+draft.ids.length+' сообщ.','forward',settings,'fp-fwd214-details');
-    details.append(el('small','',draft.hidden?'Имя отправителя скрыто':(draft.preview[0]?.author||'Пересланные сообщения')+(draft.preview[0]?.text?' · '+draft.preview[0].text:'')));
+    details.append(el('small','',draft.hidden?'Имя отправителя скрыто':(draft.preview[0]?.author||'Пересланные сообщения')+(draft.preview[0]?.text?' · '+window.FPMessagePreview225.summary(draft.preview[0].text):'')));
     bar.append(details,compact('Настройки или отмена','close',()=>{
       const p=panel('Пересылка');p.append(button('Настройки пересылки','forward',settings),button('Отменить пересылку','trash',()=>void cancel(true),'danger'));
     }));

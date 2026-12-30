@@ -212,7 +212,7 @@
   }
   function enqueueReady(preview,enc,replyToMessageId,items){
     preview.outbound ||= {type:'message:send',roomId:preview.roomId,messageType:'media',clientMessageId:preview.clientMessageId,
-      ...enc,replyToMessageId,notificationPreview:preview.captionFrozen?String(window.FPExpressions221?.summary(preview.captionFrozen)||preview.captionFrozen).slice(0,80):buildMediaFallbackText(items.map(i=>({media_kind:i.kind})),preview.captionFrozen),mediaIds:items.map(item=>item.uploadedMedia.id)};
+      ...enc,replyToMessageId,notificationPreview:preview.captionFrozen?window.FPMessagePreview225.pushPreview(preview.captionFrozen):window.FPMessagePreview225.isImageGIF(items.map(i=>({media_kind:i.kind,mime_type:i.file?.type})))?'Отправил гифку':buildMediaFallbackText(items.map(i=>({media_kind:i.kind,mime_type:i.file?.type})),preview.captionFrozen),mediaIds:items.map(item=>item.uploadedMedia.id)};
     // Existing queue owns retransmission, never admitted during upload.
     preview.queued=true;setStatus(preview,'queued',100);
     if(!queuePendingTextSend(preview.outbound,{deviceId:preview.deviceId,onAttempt:()=>{if(tracked(preview)){preview.hasTransmitted=true;setStatus(preview,'sending',100);}},onTimeout:()=>{if(tracked(preview))setStatus(preview,'unconfirmed',100);}})){

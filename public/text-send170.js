@@ -291,7 +291,7 @@
         roomId,
         clientMessageId,
         ...encrypted,
-        notificationPreview: text.slice(0, 80),
+        notificationPreview: window.FPMessagePreview225.pushPreview(text),
         replyToMessageId
       };
       const tempMessage = {

@@ -84,7 +84,9 @@
   }
 
   function saveNotificationSettingsLocal() {
+    const before=state.notif;
     state.notif = readNotificationSettingsFromForm();
+    if(before?.showText!==state.notif.showText||before?.hideSender!==state.notif.hideSender||!state.notif.enabled)document.getElementById('toastRoot')?.replaceChildren();
     STORAGE.set(STORAGE.notif, state.notif);
     return state.notif;
   }

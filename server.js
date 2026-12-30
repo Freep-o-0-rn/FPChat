@@ -1322,7 +1322,7 @@ function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,i
   sendTextMessageAck(ws,room,message);
   if(!created)return;
   broadcastRoomMessage(room,message,ws.deviceId);broadcastUnreadState(room);
-  const preview=typeof payload.notificationPreview==='string'?payload.notificationPreview.slice(0,80):'';
+  const preview=typeof payload.notificationPreview==='string'?payload.notificationPreview:'';
   void sendPushForMessage({roomId:room.id,messageId:message.id,roomPublicId:room.public_id,senderDeviceId:ws.deviceId,senderName:sender.display_name,preview}).catch(()=>{});
 }
 
@@ -1370,7 +1370,7 @@ async function handleTextMessage(ws, payload) {
   if(payload.ready214&&!created)return;
   if (message.status === 'sent') broadcastTextMessage(room, message, ws.deviceId);
   broadcastUnreadState(room);
-  const preview = typeof payload.notificationPreview === 'string' ? payload.notificationPreview.slice(0, 80) : '';
+  const preview = typeof payload.notificationPreview === 'string' ? payload.notificationPreview : '';
   await sendPushForMessage({ roomId: room.id, messageId: message.id, roomPublicId: room.public_id, senderDeviceId: ws.deviceId, senderName: sender.display_name, preview });
 }
 
@@ -1503,7 +1503,7 @@ wss.on('connection', (ws, req) => {
       }
       broadcastRoomMessage(room, message, ws.deviceId);
       broadcastUnreadState(room);
-      const preview = typeof payload.notificationPreview === 'string' ? payload.notificationPreview.slice(0, 80) : '';
+      const preview = typeof payload.notificationPreview === 'string' ? payload.notificationPreview : '';
       await sendPushForMessage({ roomId: room.id, messageId, roomPublicId: room.public_id, senderDeviceId: ws.deviceId, senderName: sender.display_name, preview });
       return;
     }

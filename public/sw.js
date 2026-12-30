@@ -36,7 +36,7 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil((async () => {
     await self.registration.showNotification(payload.title || 'FPChat', {
-      body: payload.body || (target === 'system' ? 'Новое системное уведомление' : 'Новое сообщение'),
+      body: typeof payload.body==='string'&&payload.body.includes('[FPChat221:')?'Новое сообщение':payload.body || (target === 'system' ? 'Новое системное уведомление' : 'Новое сообщение'),
       icon: payload.icon || '/icons/icon-192x192.png',
       badge: payload.badge || '/icons/icon-192x192.png',
       tag,

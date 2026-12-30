@@ -1,4 +1,5 @@
 /* Build 181.3: server owner for Web Push delivery and device-level notification registration. */
+const {pushPreview}=require('../public/message-preview225');
 function safeDeviceId181(value) {
   const text = String(value || '').trim();
   if (text.length < 8 || text.length > 128) return '';
@@ -145,6 +146,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
     if (!pushEnabled) return false;
     const safeMessageId = Number(messageId);
     if (!Number.isSafeInteger(safeMessageId) || safeMessageId <= 0) return false;
+    const safePreview = pushPreview(preview);
     let delivered = false;
     for (const sub of q.listPushForRoom.all(roomId)) {
       if (sub.device_id === senderDeviceId || sub.muted) continue;
@@ -152,8 +154,8 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       const claim = q.claimPushDelivery.run(roomId, safeMessageId, sub.device_id);
       if (!claim.changes) continue;
       const privateBody = sub.hide_sender ? 'Новое сообщение' : `${senderName}: новое сообщение`;
-      const shownPreview = sub.show_text && preview
-        ? (sub.hide_sender ? preview : `${senderName}: ${preview}`)
+      const shownPreview = sub.show_text && safePreview
+        ? (sub.hide_sender ? safePreview : `${senderName}: ${safePreview}`)
         : privateBody;
       const payload = JSON.stringify({
         type: 'message',

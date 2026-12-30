@@ -2,7 +2,7 @@
    retain authority. No provider bytes are copied, proxied or stored. */
 (()=>{
 'use strict';
-const PREFIX='[FPChat221:';
+const {prefix:PREFIX,parse,summary}=window.FPMessagePreview225;
 const paths={smile:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 10h.01M16 10h.01M8 14q4 5 8 0',keyboard:'M3 5h18v14H3zM6 8h1m3 0h1m3 0h1m3 0h1M6 11h1m3 0h1m3 0h1m3 0h1M7 15h10',up:'m5 15 7-7 7 7',down:'m5 9 7 7 7-7',plus:'M12 4v16M4 12h16',bookmark:'M6 3h12v18l-6-4-6 4z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6v6l4 2',search:'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1 5 5 5',settings:'M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2 2m8.8 8.8 2 2M5.6 18.4l2-2m8.8-8.8 2-2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',close:'m6 6 12 12M18 6 6 18',back:'m15 6-6 6 6 6',refresh:'M20 4v6h-6M20 10a8 8 0 1 0 .1 5',more:'M12 5h.01M12 12h.01M12 19h.01',erase:'M3 12 9 6h12v12H9zM12 9l6 6m0-6-6 6'};
 const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>';
 const el=(tag,cls='',txt='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt)n.textContent=txt;return n;};
@@ -24,8 +24,6 @@ const api=async(name,payload={})=>{const r=await fetch('/api/accounts200/sticker
 const error=e=>({SESSION_REQUIRED:'Войдите в аккаунт.',QUOTA:'Лимит личного хранилища исчерпан.',INVALID_IMAGE:'Неподдерживаемое изображение или превышен размер.',ANIMATION_REQUIRED:'Выберите анимированный GIF или WebP.',REVISION_CONFLICT:'Набор изменился. Обновите список.',FORBIDDEN:'Недостаточно прав.',EMPTY_PACK:'Добавьте хотя бы один стикер.',SELF_REVIEW:'Нельзя модерировать собственный набор.'}[e?.message]||'Не удалось выполнить действие. Попробуйте снова.');
 const match=(i,q)=>!q||[i.name,i.emoji,i.title].join(' ').toLocaleLowerCase().includes(q.toLocaleLowerCase());
 const code=(kind,id='',pack='')=>PREFIX+JSON.stringify({kind,id,pack})+']';
-function parse(value){if(typeof value!=='string'||!value.startsWith(PREFIX)||value.length>512||!value.endsWith(']'))return null;try{const p=JSON.parse(value.slice(PREFIX.length,-1));if(!['sticker','gif','klipy'].includes(p.kind)||typeof p.id!=='string'||p.id.length>180||!/^[a-zA-Z0-9_-]*$/.test(p.id)||typeof p.pack!=='string'||!(/^[a-zA-Z0-9_-]*$/.test(p.pack)))return null;return p;}catch{return null;}}
-const summary=t=>{const p=parse(t);return p?(p.kind==='sticker'?'Стикер':'GIF'):t;};
 let active=null,modal=null,configPromise=null,accountGeneration=0,lastIdentity=localKey();
 const animationRows=new WeakMap(),mountedAnimations=new Set();
 const provider=async()=>{if(!configPromise)configPromise=fetch('/api/stickers221/klipy-config',{cache:'no-store'}).then(r=>r.json()).catch(()=>({enabled:false}));return configPromise;};
@@ -262,7 +260,7 @@ async function sendLocal(a,item){
 async function sendExternal(a,slug){
   if(!live(a)||a.sending||!/^[a-zA-Z0-9_-]{1,180}$/.test(slug))return;
   a.sending=true;try{const view=a.view,persisted=STORAGE.get(STORAGE.roomState(view.roomId)),text=code('klipy',slug,'');if(!persisted?.deviceId||!view.key)throw Error('ROOM');
-    const submit=async()=>{const connected=await ensureWsConnected(persisted.deviceId);if(!connected||!live(a)||state.ws?.deviceId!==persisted.deviceId)throw Error('ROOM_CHANGED');const enc=await encryptText(text,view.key);if(!live(a))return;const id=crypto.randomUUID(),at=new Date().toISOString(),replyToMessageId=ensureDraftState(view.roomId).replyTo?.messageId||null;const temp={id,client_message_id:id,...enc,created_at:at,reply_to_message_id:replyToMessageId,sender_name:state.nick,sender_device_id:persisted.deviceId,status:'sending',type:'text',media:[]};appendDateSeparatorIfNeeded(document.getElementById('messages'),at);appendMessage(document.getElementById('messages'),temp,text,true,true);upsertRoomMessage(view.roomId,temp,{text,unread:0});if(!queuePendingTextSend({type:'message:send',roomId:view.roomId,clientMessageId:id,...enc,notificationPreview:'GIF',replyToMessageId},{deviceId:persisted.deviceId}))throw Error('QUEUE');push('klipy-recent',slug);if(a.full)mode(a,false);};
+    const submit=async()=>{const connected=await ensureWsConnected(persisted.deviceId);if(!connected||!live(a)||state.ws?.deviceId!==persisted.deviceId)throw Error('ROOM_CHANGED');const enc=await encryptText(text,view.key);if(!live(a))return;const id=crypto.randomUUID(),at=new Date().toISOString(),replyToMessageId=ensureDraftState(view.roomId).replyTo?.messageId||null;const temp={id,client_message_id:id,...enc,created_at:at,reply_to_message_id:replyToMessageId,sender_name:state.nick,sender_device_id:persisted.deviceId,status:'sending',type:'text',media:[]};appendDateSeparatorIfNeeded(document.getElementById('messages'),at);appendMessage(document.getElementById('messages'),temp,text,true,true);upsertRoomMessage(view.roomId,temp,{text,unread:0});if(!queuePendingTextSend({type:'message:send',roomId:view.roomId,clientMessageId:id,...enc,notificationPreview:window.FPMessagePreview225.pushPreview(text),replyToMessageId},{deviceId:persisted.deviceId}))throw Error('QUEUE');push('klipy-recent',slug);if(a.full)mode(a,false);};
     await window.FPSendManager177.dispatch(submit);
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
 }

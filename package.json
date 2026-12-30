@@ -196,6 +196,7 @@
     "test:217": "node scripts/regression217-privacy-status.cjs && npm run test:216 && npm run test:216.1",
     "test:218": "node scripts/regression218-devices.cjs && node scripts/regression218-devices-browser.cjs && node scripts/regression1931-push-open-browser.cjs && npm run test:181:notifications && npm run test:204 && npm run test:217",
     "test:219": "node scripts/regression219-ui-polish.cjs && npm run test:207 && npm run test:218",
+    "test:225": "node scripts/regression225-notification-preview.cjs && node scripts/regression181-notifications.cjs && node scripts/regression1931-push-open-browser.cjs && node scripts/regression223-gif-picker.cjs && node scripts/regression182-build-label.cjs",
     "test:224": "node scripts/regression224-cache.cjs && node scripts/regression223-gif-picker.cjs && node scripts/regression177-cache-owner.cjs && node scripts/regression177-cache-clear.cjs && node scripts/regression186-media-cache-browser.cjs && node scripts/regression182-build-label.cjs",
     "test:223": "node scripts/regression223-gif-picker.cjs && node scripts/regression221-expressions.cjs && npm run test:222 && node scripts/regression2202-draft-composer.cjs && node scripts/regression2161-ios-viewport.cjs",
     "test:222": "node scripts/regression222-glass-chat-header.cjs && node scripts/regression206-navigation-browser.cjs && node scripts/regression219-ui-polish.cjs && node scripts/regression182-build-label.cjs",
