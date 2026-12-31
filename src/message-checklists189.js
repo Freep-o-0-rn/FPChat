@@ -28,18 +28,18 @@ function mode(value) {
 function validateSize(items) {
   if (items.length > MAX_ITEMS || JSON.stringify(items).length > MAX_STATE) fail(413,'CHECKLIST_LIMIT');
 }
-function freshItem(value) {
-  return {id:itemId(value?.id), ...envelope(value), checked:false, completedBy:null, completedAt:null};
+function freshItem(value,readEnvelope=envelope) {
+  return {id:itemId(value?.id), ...readEnvelope(value), checked:false, completedBy:null, completedAt:null};
 }
-function initialState(body) {
+function initialState(body,readEnvelope=envelope) {
   const access = mode(body.mode);
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > MAX_ITEMS) fail(400,'CHECKLIST_ITEMS_INVALID');
-  const items = body.items.map(freshItem);
+  const items = body.items.map(value=>freshItem(value,readEnvelope));
   if (new Set(items.map(i=>i.id)).size !== items.length) fail(400,'CHECKLIST_DUPLICATE_ITEM');
   validateSize(items);
   return {mode:access,items};
 }
-function applyOperation(current, operation, actor, authorId, now = new Date().toISOString()) {
+function applyOperation(current, operation, actor, authorId, now = new Date().toISOString(),readEnvelope=envelope) {
   const own = actor.id === authorId;
   const op = operation?.op;
   if (op === 'mode' && !own) fail(403,'CHECKLIST_FORBIDDEN');
@@ -49,7 +49,7 @@ function applyOperation(current, operation, actor, authorId, now = new Date().to
   const next = {mode:current.mode,items};
   if (op === 'mode') next.mode = mode(operation.mode);
   else if (op === 'add') {
-    const added = freshItem(operation.item);
+    const added = freshItem(operation.item,readEnvelope);
     if (items.some(i=>i.id===added.id)) fail(409,'CHECKLIST_DUPLICATE_ITEM');
     items.push(added);
   } else {
@@ -65,7 +65,7 @@ function applyOperation(current, operation, actor, authorId, now = new Date().to
         item.completedBy=item.checked?{id:actor.id,name:actor.display_name}:null;
         item.completedAt=item.checked?now:null;
       }
-    } else if (op === 'edit') Object.assign(item,envelope(operation));
+    } else if (op === 'edit') Object.assign(item,readEnvelope(operation));
     else if (op === 'remove') items.splice(index,1);
     else {
       const before=operation.beforeId===null?null:itemId(operation.beforeId);

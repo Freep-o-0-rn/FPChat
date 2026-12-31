@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
-const build=Number(require('../public/version.json').build),previous=String(build-1);
+const build=String(require('../public/version.json').build),parts=build.split('.').map(Number);
+const last=parts.findLastIndex(n=>n>0);parts[last]--;const previous=parts.join('.');
 const {run,chooseGuestIfWelcome}=require('./browser-harness174.cjs');
 run(async({browser,newClient,origin,errors})=>{
  const p=await newClient(page=>page.setViewportSize({width:390,height:844}));

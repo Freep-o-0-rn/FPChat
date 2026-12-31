@@ -71,7 +71,7 @@
     handle.setAttribute('aria-description','Перетащите вверх или вниз. С клавиатуры используйте стрелки.');
     handle.addEventListener('pointerdown',event=>{
       if(reorder192||!allowed()||event.button!==0||event.isPrimary===false||!list.isConnected)return;
-      const rect=row.getBoundingClientRect(),s={row,list,handle,allowed,changed,id:event.pointerId,startY:event.clientY,y:event.clientY,grabY:event.clientY-rect.top,originalNext:row.nextElementSibling,oldTranslate:row.style.translate,shift:0,moved:false,frame:0,lease:null,scroller:list.closest('dialog.fp-checklist-dialog189')||list.closest('#messages')};
+      const rect=row.getBoundingClientRect(),s={row,list,handle,allowed,changed,id:event.pointerId,startY:event.clientY,y:event.clientY,grabY:event.clientY-rect.top,originalNext:row.nextElementSibling,oldTranslate:row.style.translate,shift:0,moved:false,frame:0,lease:null,scroller:list.closest('dialog.fp-checklist-dialog189')||list.closest('#messages,.fp-g230-feed')};
       if(event.pointerType!=='mouse'&&window.FPGesture135){
         s.lease=window.FPGesture135.watchAction('checklist-reorder192',event,reason=>{if(reason!=='end')finishReorder192(s,false);});
         if(!s.lease?.claim()){s.lease?.release();return;}
@@ -113,7 +113,8 @@
     for(const [id,name] of Object.entries(modes)){const o=el('option','',name);o.value=id;s.append(o);}
     s.value=value;return s;
   }
-  function context(roomId){
+  function context(roomId,group230=null){
+    if(group230){if(!group230.current())throw Error('Чат изменился');return {roomId,group230,deviceId:group230.owner,view:{context:{signal:group230.signal}}};}
     const view=captureRoomView170();
     if(String(view.roomId)!==String(roomId)||!isRoomViewCurrent170(view))throw new Error('Чат изменился');
     const deviceId=STORAGE.get(STORAGE.roomState(roomId))?.deviceId;
@@ -123,6 +124,7 @@
   function current(ctx){return ctx.group230?ctx.group230.current():isRoomViewCurrent170(ctx.view);}
   function endpoint(ctx,id){return '/api/rooms/'+encodeURIComponent(ctx.roomId)+(id?'/messages/'+id+'/checklist':'/checklists');}
   async function api(ctx,id,method='GET',body){
+    if(ctx.group230)return ctx.group230.api('checklist',id,method,body);
     const url=endpoint(ctx,id)+(method==='GET'?'?deviceId='+encodeURIComponent(ctx.deviceId):'');
     const response=await fetch(url,{method,cache:'no-store',signal:ctx.view.context?.signal,headers:method==='GET'?undefined:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify({...body,deviceId:ctx.deviceId})});
     const data=await response.json().catch(()=>null);
@@ -130,6 +132,7 @@
     return data;
   }
   async function enc(ctx,value){
+    if(ctx.group230)return ctx.group230.encrypt('checklist',value);
     const key=await getRoomKey(ctx.roomId);
     if(!key||!current(ctx))throw new Error('Ключ чата недоступен');
     return encryptText(value,key);
@@ -192,9 +195,10 @@
     return d;
   }
   function draftName(draft){
-    return state.roomNames?.[draft.roomId]||draft.roomId;
+    return draft.group230?draft.group230.title:state.roomNames?.[draft.roomId]||draft.roomId;
   }
   function syncDraftDock(){
+    if(creationDraft?.group230&&!creationDraft.group230.alive())creationDraft=null;
     if(!creationDraft||creationDraft.dialog){
       draftDock?.remove();draftDock=null;return;
     }
@@ -220,6 +224,11 @@
     if(!draft||draft.dialog||draft.busy||restoring)return;
     restoring=true;syncDraftDock();
     try{
+      if(draft.group230){
+        if(!draft.group230.alive())throw Error('Аккаунт изменился. Черновик не отправлен.');
+        const adapter=await draft.group230.restore();if(!adapter||!adapter.current())throw Error('Группа недоступна');
+        if(creationDraft!==draft)return;draft.group230=adapter;showDraft(draft);return;
+      }
       const persisted=STORAGE.get(STORAGE.roomState(draft.roomId));
       if(!persisted?.secret||persisted.deviceId!==draft.deviceId)throw new Error('Нет доступа к исходному чату. Черновик не отправлен.');
       if(state.roomId!==draft.roomId||chatViewReadyRoomId!==draft.roomId)await openChat(draft.roomId);
@@ -229,15 +238,15 @@
     }catch(e){alert(e.message||'Не удалось открыть черновик');}
     finally{restoring=false;syncDraftDock();}
   }
-  function create(roomId){
+  function create(roomId,group230=null){
     if(creationDraft){void restoreDraft();return;}
-    let ctx;try{ctx=context(roomId);}catch(e){return alert(e.message);}
-    creationDraft={roomId:ctx.roomId,deviceId:ctx.deviceId,clientMessageId:crypto.randomUUID(),title:'',items:[''],mode:'shared',busy:false,dialog:null};
+    let ctx;try{ctx=context(roomId,group230);}catch(e){return alert(e.message);}
+    creationDraft={roomId:ctx.roomId,group230,deviceId:ctx.deviceId,clientMessageId:crypto.randomUUID(),title:'',items:[''],mode:'shared',busy:false,dialog:null};
     showDraft(creationDraft);
   }
   function showDraft(draft){
     if(creationDraft!==draft||draft.dialog||draft.busy)return;
-    let ctx;try{ctx=context(draft.roomId);}catch(e){alert(e.message);return;}
+    let ctx;try{ctx=context(draft.roomId,draft.group230);}catch(e){alert(e.message);return;}
     if(ctx.deviceId!==draft.deviceId){alert('Устройство черновика изменилось');return;}
     const dialog=modal(ctx,'Новый список',(panel,err,close)=>{
       const name=field(draft.title,'Название');name.setAttribute('aria-label','Название списка');
@@ -268,7 +277,7 @@
         controls.forEach(control=>control.disabled=true);
         try{
           const run=async()=>{
-            const encryptedTitle=await enc(ctx,title);
+            const encryptedTitle=ctx.group230?title:await enc(ctx,title);
             const items=await Promise.all(texts.map(async text=>({id:crypto.randomUUID(),...await enc(ctx,text)})));
             return api(ctx,null,'POST',{title:encryptedTitle,items,mode:accessMode,clientMessageId:draft.clientMessageId});
           };
@@ -278,7 +287,7 @@
           // room changes before the local renderer sees the message.
           if(creationDraft===draft)creationDraft=null;
           close('sent');
-          if(current(ctx)){await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false}).catch(()=>{});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}
+          if(current(ctx)){if(ctx.group230)await ctx.group230.received(result.message);else{await processStableIncomingMessage(ctx.roomId,result.message,ctx.deviceId,{notify:false}).catch(()=>{});if(current(ctx))window.FPScroll173?.navigateBottom(document.getElementById('messages'));}}
         }catch(e){if(current(ctx)&&creationDraft===draft)err.textContent=e.message||'Ошибка отправки';}
         finally{
           draft.busy=false;
@@ -359,7 +368,7 @@
     if(!current(rec.ctx)||!data||data.revision<Math.max(rec.data?.revision??-1,rec.pendingRevision??-1))return;
     rec.pendingRevision=data.revision;
     const ticket=++rec.paintTicket;
-    const texts=await Promise.all(data.items.map(item=>decryptRoomText(rec.ctx.roomId,item).catch(()=>null)));
+    const texts=await Promise.all(data.items.map(item=>(rec.ctx.group230?rec.ctx.group230.decrypt('checklist',item):decryptRoomText(rec.ctx.roomId,item)).catch(()=>null)));
     if(ticket!==rec.paintTicket||!current(rec.ctx)||data.revision<(rec.data?.revision??-1))return;
     rec.data=data;rec.texts=texts;
     renderChecklist(rec);
@@ -368,9 +377,9 @@
     cancelReorder192(rec.root);
     if(!current(rec.ctx)||!rec.data)return;
     const data=rec.data,texts=rec.texts;
-    const own=Number(state.me?.id)===Number(data.authorId);
-    const canToggle=own||data.mode!=='personal';
-    const canEdit=own||data.mode==='public';
+    const own=rec.ctx.group230?data.own===true:Number(state.me?.id)===Number(data.authorId);
+    const canToggle=rec.ctx.group230?data.canToggle&&rec.ctx.group230.allowed('checklist'):own||data.mode!=='personal';
+    const canEdit=rec.ctx.group230?data.canEdit&&rec.ctx.group230.allowed('checklist'):own||data.mode==='public';
     if(!canEdit)rec.editing=false;
     const editing=canEdit&&rec.editing;
     rec.root.classList.toggle('fp-checklist-editing189',Boolean(editing));
@@ -419,9 +428,9 @@
     try{const data=await api(rec.ctx,rec.id);await paint(rec,data.checklist);}
     catch(e){if(current(rec.ctx)&&!rec.data){const retry=button('Повторить загрузку',()=>void refresh(rec));rec.root.replaceChildren(el('small','',e.message),retry);}}
   }
-  function mount(row,roomId,message){
+  function mount(row,roomId,message,group230=null){
     if(message.type!=='checklist')return;
-    let ctx;try{ctx=context(roomId);}catch{return;}
+    let ctx;try{ctx=context(roomId,group230);}catch{return;}
     const root=el('div','fp-checklist189');root.dataset.checklistId=String(message.id);
     root.append(el('small','','Загрузка списка…'));
     for(const event of ['click','pointerdown','touchstart','contextmenu'])root.addEventListener(event,e=>e.stopPropagation());
@@ -432,7 +441,7 @@
     const header=el('div','fp-checklist-titlebar189');
     const toggle=button('✎',()=>{
       if(!rec.data||rec.busy||!current(ctx))return;
-      if(Number(state.me?.id)!==Number(rec.data.authorId)&&rec.data.mode!=='public')return;
+      if(ctx.group230?(!rec.data.canEdit||!ctx.group230.allowed('checklist')):Number(state.me?.id)!==Number(rec.data.authorId)&&rec.data.mode!=='public')return;
       rec.editing=!rec.editing;renderChecklist(rec);
     });
     toggle.classList.add('fp-checklist-edit-toggle189');
@@ -455,6 +464,7 @@
     window.FPRoomMedia191?.invalidate(payload.roomId);
     return true;
   }
-  window.FPChecklist189=Object.freeze({attachments,mount,ingest,refreshMounted,backDialog(d){const back=backDialogs192.get(d);if(!d?.open||!back)return false;back();return true;}});
+  window.FPChecklist189=Object.freeze({attachments,create,mount,ingest,refreshMounted,refreshGroup(row){const rec=records.get(row.querySelector('.fp-checklist189'));if(rec?.ctx.group230)void refresh(rec);},backDialog(d){const back=backDialogs192.get(d);if(!d?.open||!back)return false;back();return true;}});
+  window.addEventListener('fpchat:account-change',()=>{if(creationDraft?.group230&&!creationDraft.group230.alive()){creationDraft=null;syncDraftDock();}});
   window.addEventListener('fpchat:boot-ready',()=>{try{window.FPRuntime?.registerOwner?.('checklist189',{role:'checklist-state-ui',mode:'active-owner',owns:'mounted checklist state, encrypted item operations, creation dialog and RAM-only draft'});}catch{}},{once:true});
 })();

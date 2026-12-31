@@ -745,8 +745,11 @@ function showBackExitToast(){
 function handleAndroidBackNavigation(){
   if(window.FPMediaGallery217?.back())return true;
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
-  if(window.FPLocation194?.back())return true;
   if(window.FPBack192?.back())return true;
+  // When a feature has an unsupported top overlay, never close a lower screen
+  // in the fallback chain; its own controls/cancel handler remain responsible.
+  if(['modal','viewer','context','selection'].includes(window.FPLayer173?.topLayer?.()))return true;
+  if(window.FPLocation194?.back())return true;
   if(window.FPPinsScreen115?.back())return true;
   if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
   if(window.FPExpressions221?.back())return true;
@@ -758,7 +761,7 @@ function handleAndroidBackNavigation(){
   if(state.roomId){if(window.fpCommitChatBackTransition?.())return true;showChatsList();return true;}
   if(state.view&&state.view!=='chats'){if(window.fpCommitSectionBack209?.())return true;setView('chats');return true;}
   const now=Date.now();
-  if(now-lastBackPressAt<BACK_EXIT_INTERVAL)return false;
+  if(now-lastBackPressAt<BACK_EXIT_INTERVAL){lastBackPressAt=0;return false;}
   lastBackPressAt=now;
   showBackExitToast();
   return true;
@@ -2601,6 +2604,20 @@ async function applyAppUpdate(){
   location.reload();
   return true;
 }
+// Build identifiers may have multiple dotted components (e.g. 230.0.6).
+// Compare numeric components, never coerce the complete identifier to Number.
+function parseAppBuild207(value){
+  const id=String(value??'').trim();
+  if(!/^\d+(?:\.\d+)*$/.test(id))return null;
+  const parts=id.split('.').map(Number);
+  return parts.every(Number.isSafeInteger)?{id,parts}:null;
+}
+function compareAppBuild207(a,b){
+  for(let i=0;i<Math.max(a.parts.length,b.parts.length);i++){
+    const diff=(a.parts[i]??0)-(b.parts[i]??0);if(diff)return Math.sign(diff);
+  }
+  return 0;
+}
 async function checkAppVersionOnEntry(){
   if(appVersionCheckInFlight)return false;
   appVersionCheckInFlight=true;
@@ -2609,23 +2626,23 @@ async function checkAppVersionOnEntry(){
     const response=await fetch('/version.json',{cache:'no-store',signal:controller.signal});
     if(!response.ok)return false;
     const payload=await response.json();
-    const serverBuild=Number(payload?.build);
-    if(!Number.isFinite(serverBuild))return false;
-    const localBuildRaw=localStorage.getItem(APP_BUILD_KEY);
-    const localBuild=localBuildRaw===null?null:Number(localBuildRaw);
+    const serverBuild=parseAppBuild207(payload?.build);
+    if(!serverBuild)return false;
+    const localBuild=parseAppBuild207(localStorage.getItem(APP_BUILD_KEY));
     const isReloading=sessionStorage.getItem(APP_UPDATE_RELOADING_KEY)==='1';
-    if(localBuild===null||!Number.isFinite(localBuild)){
-      localStorage.setItem(APP_BUILD_KEY,String(serverBuild));
+    if(!localBuild){
+      localStorage.setItem(APP_BUILD_KEY,serverBuild.id);
       return false;
     }
-    if(serverBuild>localBuild){
-      pendingAppBuild207=serverBuild;
+    const comparison=compareAppBuild207(serverBuild,localBuild);
+    if(comparison>0){
+      pendingAppBuild207=serverBuild.id;
       if(!canApplyAppUpdate207())return false;
       setBootSplashText('Обновление приложения...','Применяем новую версию');
       return await applyAppUpdate();
     }
     pendingAppBuild207=0;
-    if(serverBuild<=localBuild&&isReloading)sessionStorage.removeItem(APP_UPDATE_RELOADING_KEY);
+    if(comparison<=0&&isReloading)sessionStorage.removeItem(APP_UPDATE_RELOADING_KEY);
     return false;
   }catch{
     return false;

@@ -215,7 +215,7 @@
       finished = true;
       chatBackCommitInFlight = false;
       clearChatBackVisual();
-      if(content.firstElementChild===sourceRoot)runExistingChatListExit();
+      if(content.firstElementChild===sourceRoot&&window.FPLayer173?.topLayer()!=='modal'&&window.FPLayer173?.topLayer()!=='viewer'&&window.FPLayer173?.topLayer()!=='context')runExistingChatListExit();
     };
     content.addEventListener('transitionend', finish, { once: true });
     setTimeout(finish, 260);
@@ -254,13 +254,18 @@
   function resolve192(){
     const top=window.FPLayer173?.topLayer?.();
     if(mediaViewerIsOpen())return null; // preserve existing photo/video gestures
-    const profile=lastVisible192('dialog.profile-dialog206[open]');
-    if(profile)return route192('profile-action','modal',profile,()=>profile.close());
-    const dialog=lastVisible192('dialog.fp-checklist-dialog189[open]');
-    if(dialog)return route192('checklist','modal',dialog,()=>window.FPChecklist189?.backDialog(dialog),dialog.querySelector('.fp-checklist-panel189')||dialog);
+    // Native showModal surfaces sit above CSS overlays regardless of z-index.
+    // Only the last open dialog owns Back; never close a buried dialog by type.
+    const dialog=lastVisible192('dialog[open]');
+    if(dialog){
+      if(dialog.matches('.profile-dialog206'))return route192('profile-action','modal',dialog,()=>dialog.close());
+      if(dialog.matches('.fp-checklist-dialog189'))return route192('checklist','modal',dialog,()=>window.FPChecklist189?.backDialog(dialog),dialog.querySelector('.fp-checklist-panel189')||dialog);
+      if(dialog.matches('.fp-loc-dialog194'))return route192('location','modal',dialog,()=>window.FPLocation194?.backDialog(dialog),dialog.querySelector('.fp-loc-panel194')||dialog);
+      return route192('native-dialog','modal',dialog,()=>{const cancel=new Event('cancel',{cancelable:true});if(dialog.dispatchEvent(cancel)&&dialog.open)dialog.close();});
+    }
     // These are the existing modal roots, including unsupported surfaces:
     // if an unrelated modal is on top, never close a lower registered one.
-    const modalSelector='.fp-g230-modal,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
+    const modalSelector='.fp-g230-modal,.fp221-modal,.fp-read216-overlay,.fp-forward214-overlay,.fp-scheduled193-overlay,.message-selection-delete-overlay,.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
     const nodes=[...document.querySelectorAll(modalSelector)].filter(visible192);
     const roots=nodes.filter(n=>!nodes.some(parent=>parent!==n&&parent.contains(n)));
     const ranked=roots.map((root,index)=>({root,index,z:Number(getComputedStyle(root).zIndex)||0})).sort((x,y)=>x.z-y.z||x.index-y.index);
@@ -277,6 +282,7 @@
       if(root.matches('.message-delete-overlay'))return route192('delete','modal',root,()=>click192(root,'[data-delete-cancel]'),root.querySelector('.message-delete-dialog')||root);
       if(root.matches('.message-pin-overlay'))return route192('pin-choice','modal',root,()=>click192(root,'[data-pin-cancel]'),root.querySelector('.message-pin-dialog')||root);
       if(root.matches('.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay'))return route192('room-pins','modal',root,()=>window.FPPinsScreen115?.back(root));
+      if(root.matches('.fp-system145-overlay'))return route192('system-chat','modal',root,()=>window.FPSystem144?.close());
       if(root.matches('.fp-room-media191'))return route192('room-media','modal',root,()=>window.FPRoomMedia191?.close());
       if(root.matches('.fp-scheduled193-overlay'))return route192('scheduled','modal',root,()=>window.FPScheduled193?.close(),root.querySelector('.fp-scheduled193-panel')||root);
       return null; // existing system-chat and other unrelated modal behavior stays unchanged
@@ -524,7 +530,7 @@
       return;
     }
     if (!swipe || swipe.canceled || event.touches?.length !== 1) return;
-    if(swipe.overlayRoot&&!swipe.overlayRoot.isConnected){restore192();swipe=null;return;}
+    if(swipe.route&&!sameRoute192(swipe.route,resolve192())){restore192();swipe=null;return;}
     if(swipe.pageRoot209&&pageBackRoot209()!==swipe.pageRoot209){swipe=null;resetLegacyDrawerSwipe();return;}
 
     const manager = gestureManager();

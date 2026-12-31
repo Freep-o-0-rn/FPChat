@@ -328,6 +328,37 @@ async function main(){
     await deny('thread/message',{id:group.id,messageId:before.id},b,'GROUP_MESSAGE_NOT_FOUND',404);
     await deny('thread/pin',{id:group.id,messageId:before.id},b,'GROUP_FORBIDDEN',403);
     console.log('PASS 230 group message epoch, idempotency, hidden history, key recipient coverage, sender ownership, read and reaction boundaries');
+    // Structured content shares legacy validation and is encrypted using
+    // the current group epoch, including subsequent edits after membership changes.
+    const field=(epoch=rev)=>{const [iv,ciphertext]=cipher().split('.');return {epoch,token:uuid(),iv,ciphertext};};
+    const itemId=uuid(),listBody={id:group.id,epoch:rev,clientId:uuid(),kind:'checklist',sealed:cipher(),structured:{mode:'personal',items:[{id:itemId,...field()}]}};
+    await deny('thread/send',{...listBody,clientId:uuid(),structured:{mode:'shared',items:[{id:itemId,...field(1)}]}},a,'GROUP_EPOCH_CHANGED',409);
+    const createdList=await ok('thread/send',listBody,a),listId=createdList.message.id;
+    assert.equal((await ok('thread/send',listBody,a)).checklist.messageId,listId);
+    assert.equal((await ok('checklist/get',{id:group.id,messageId:listId},b)).checklist.canToggle,false);
+    await deny('checklist/update',{id:group.id,messageId:listId,revision:0,operation:{op:'toggle',itemId,checked:true}},b,'CHECKLIST_FORBIDDEN',403);
+    await ok('checklist/update',{id:group.id,messageId:listId,revision:0,operation:{op:'mode',mode:'shared'}},a);
+    await deny('checklist/update',{id:group.id,messageId:listId,revision:0,operation:{op:'toggle',itemId,checked:true}},b,'CHECKLIST_REVISION_CONFLICT',409);
+    await ok('checklist/update',{id:group.id,messageId:listId,revision:1,operation:{op:'toggle',itemId,checked:true}},b);
+    await deny('checklist/update',{id:group.id,messageId:listId,revision:2,operation:{op:'edit',itemId,...field()}},b,'CHECKLIST_FORBIDDEN',403);
+    await ok('checklist/update',{id:group.id,messageId:listId,revision:2,operation:{op:'mode',mode:'public'}},a);
+    await ok('checklist/update',{id:group.id,messageId:listId,revision:3,operation:{op:'edit',itemId,...field()}},b);
+    const listRead=(await ok('checklist/get',{id:group.id,messageId:listId},a)).checklist;
+    assert(listRead.items[0].checked);assert.equal(listRead.revision,4);
+    await deny('checklist/get',{id:group.id,messageId:listId},c,'GROUP_MEMBER_REQUIRED',403);
+    await deny('thread/edit',{id:group.id,messageId:listId,change:createdList.message.change,sealed:cipher()},a,'GROUP_FORBIDDEN',403);
+    const staticLoc=await ok('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'location',sealed:cipher(),structured:{type:'location',minutes:null,point:field()}},a);
+    assert.equal(staticLoc.location.status,'static');
+    await deny('location/update',{id:group.id,messageId:staticLoc.message.id,op:'update',revision:0,point:field()},a,'LOCATION_STATIC',409);
+    const liveLoc=await ok('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'location',sealed:cipher(),structured:{type:'live_location',minutes:15,point:field()}},a);
+    const liveId=liveLoc.message.id;
+    assert.equal((await ok('location/list',{id:group.id},b)).items.length,1);
+    await deny('location/update',{id:group.id,messageId:liveId,op:'stop',revision:0},b,'LOCATION_FORBIDDEN',403);
+    const updateLoc=await ok('location/update',{id:group.id,messageId:liveId,op:'update',revision:0,point:field()},a);
+    assert.equal(updateLoc.location.revision,1);
+    await deny('location/update',{id:group.id,messageId:liveId,op:'update',revision:0,point:field()},a,'LOCATION_REVISION_CONFLICT',409);
+    await deny('location/get',{id:group.id,messageId:liveId},c,'GROUP_MEMBER_REQUIRED',403);
+    console.log('PASS 230 encrypted group checklist modes, revisions, sender permissions, static and live location boundaries');
     // Media is encrypted, tied to the sender, group, client message and epoch.
     const clientId=uuid(),media=await ok('attachment/upload',{id:group.id,epoch:rev,clientId,kind:'photo_video',sealed:cipher(128)},a);
     await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},b,'GROUP_ATTACHMENT_NOT_FOUND',404);
@@ -343,6 +374,17 @@ async function main(){
     await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},b,'GROUP_MEMBER_REQUIRED',403);
     await deny('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher()},a,'GROUP_EPOCH_CHANGED',409);
     await publish(group.id,a,3);
+    await deny('location/update',{id:group.id,messageId:liveId,op:'update',revision:1,point:field(rev)},a,'GROUP_EPOCH_CHANGED',409);
+    const rotatedLive=await ok('location/update',{id:group.id,messageId:liveId,op:'update',revision:1,point:field(3)},a);
+    assert.equal(rotatedLive.location.point.epoch,3);
+    await deny('location/get',{id:group.id,messageId:liveId},b,'GROUP_MEMBER_REQUIRED',403);
+    await ok('location/update',{id:group.id,messageId:liveId,op:'stop',revision:2},a);
+    assert.equal((await ok('location/list',{id:group.id},a)).items.length,0);
+    await ok('thread/delete',{id:group.id,messageId:listId},a);
+    await deny('checklist/get',{id:group.id,messageId:listId},a,'GROUP_MESSAGE_NOT_FOUND',404);
+    assert.equal(db.prepare('SELECT count(*) n FROM group_structured230 WHERE message_id=?').get(listId).n,0);
+    console.log('PASS 230 group structured updates rotate keys, revoked members cannot read, stop and delete');
+
     await ok('thread/delete',{id:group.id,messageId:mediaMsg.id},a);
     await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},a,'GROUP_ATTACHMENT_NOT_FOUND',404);
     console.log('PASS 230 encrypted media ownership, slow mode, permissions, revocation, rotation and delete');

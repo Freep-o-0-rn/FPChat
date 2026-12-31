@@ -30,7 +30,7 @@
 /* Build 189.3: native message width and a quiet read mode. All layout rules
    are scoped to checklist messages; ordinary text/media bubbles are unchanged. */
 #messages .bubble-wrap[data-message-type="checklist"]{padding-inline:0}
-#messages .bubble-wrap[data-message-type="checklist"] .bubble{box-sizing:border-box;width:min(88%,420px);max-width:100%;min-width:0}
+#messages .bubble-wrap[data-message-type="checklist"] .bubble,.fp-g230-message[data-group-structured230="checklist"] .bubble{box-sizing:border-box;width:min(88%,420px);max-width:100%;min-width:0}
 .fp-checklist-titlebar189{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .fp-checklist-titlebar189 .message-text{flex:1;min-width:0;font-weight:600}
 .fp-checklist-edit-toggle189{flex:none;display:grid;place-items:center;box-sizing:border-box;width:30px;height:30px;padding:0;border:0;background:transparent;font-size:22px;line-height:1;color:inherit}
@@ -93,5 +93,5 @@
 
 /* Build 192.3: override the chat's inherited pan-y rule on the handle ONLY.
    Normal bubble/content scrolling must retain pan-y. */
-.chat-view .messages .msg .fp-checklist-handle192{touch-action:none}
+.chat-view .messages .msg .fp-checklist-handle192,.fp-g230-message .fp-checklist-handle192{touch-action:none}
 .fp-checklist-dialog189 .fp-checklist-row189 .fp-checklist-danger189,.fp-checklist189 .fp-checklist-tools189 .fp-checklist-danger189{color:var(--fp-list-danger);border-color:color-mix(in srgb,var(--fp-list-danger) 35%,transparent);background:var(--danger-soft)}

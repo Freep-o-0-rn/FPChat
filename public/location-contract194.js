@@ -20,12 +20,12 @@
     return {iv,ciphertext};
   }
   function timestamp(now){if(!Number.isSafeInteger(now)||now<0||now>Number.MAX_SAFE_INTEGER-MAX_DURATION*60000)fail('LOCATION_TIME_INVALID');return now;}
-  function create({type,minutes,authorId,point},now){
+  function create({type,minutes,authorId,point},now,{readPoint=encryptedPoint,validAuthor=id=>Number.isSafeInteger(id)&&id>0}={}){
     timestamp(now);
-    if(!Number.isSafeInteger(authorId)||authorId<=0)fail('LOCATION_AUTHOR_INVALID');
+    if(!validAuthor(authorId))fail('LOCATION_AUTHOR_INVALID');
     if(type!=='location'&&type!=='live_location')fail('LOCATION_TYPE_INVALID');
     if(type==='location'&&minutes!=null)fail('LOCATION_DURATION_INVALID');
-    return {type,authorId,point:encryptedPoint(point),revision:0,startedAt:now,updatedAt:now,expiresAt:type==='live_location'?now+duration(minutes)*60000:null,stoppedAt:null};
+    return {type,authorId,point:readPoint(point),revision:0,startedAt:now,updatedAt:now,expiresAt:type==='live_location'?now+duration(minutes)*60000:null,stoppedAt:null};
   }
   function status(session,now){
     timestamp(now);
@@ -33,7 +33,7 @@
     if(session.stoppedAt!==null)return 'stopped';
     return now>=session.expiresAt?'expired':'active';
   }
-  function mutate(session,operation,actorId,now){
+  function mutate(session,operation,actorId,now,readPoint=encryptedPoint){
     timestamp(now);
     if(actorId!==session.authorId)fail('LOCATION_FORBIDDEN',403);
     if(session.type!=='live_location')fail('LOCATION_STATIC',409);
@@ -49,7 +49,7 @@
       if(expiresAt<=session.expiresAt)fail('LOCATION_EXTENSION_INVALID');
       return {...next,expiresAt};
     }
-    const point=encryptedPoint(operation.point);
+    const point=readPoint(operation.point);
     if(point.iv===session.point.iv)fail('LOCATION_IV_REUSE',409);
     return {...next,point,updatedAt:now};
   }

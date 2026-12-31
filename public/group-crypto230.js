@@ -134,11 +134,20 @@
   }
   async function sealFile(g,e,client,kind,token,data,c=context()){const result=await sealWith(key(g,e,c),fileLabel(g,e,client,kind,token),data);guard(c);return result;}
   async function openFile(g,row,token,packed,c=context()){const raw=await openWith(key(g,row.epoch,c),fileLabel(g,row.epoch,row.clientId,row.kind,token),packed);guard(c);return raw;}
+  const fieldLabel=(g,e,kind,token)=>'FPChat/group-field/230/'+g+'/'+e+'/'+kind+'/'+token;
+  async function sealField(g,e,kind,value,c=context()){
+    const token=crypto.randomUUID(),sealed=await sealWith(key(g,e,c),fieldLabel(g,e,kind,token),enc.encode(JSON.stringify(value)));
+    guard(c);const [iv,ciphertext]=sealed.split('.');return {epoch:e,token,iv,ciphertext};
+  }
+  async function openField(g,kind,field,c=context()){
+    await fetchKeys(g,[field.epoch],c);const raw=await openWith(key(g,field.epoch,c),fieldLabel(g,field.epoch,kind,field.token),field.iv+'.'+field.ciphertext);
+    guard(c);return JSON.parse(dec.decode(raw));
+  }
   async function sealDraft(group,value,c=context()){const key=await wrappingKey(c),out=await C().seal(key,'FPChat/group-draft/230/'+c.a.principal+'/'+group,value);guard(c);return out;}
   async function openDraft(group,packed,c=context()){const key=await wrappingKey(c),out=await C().open(key,'FPChat/group-draft/230/'+c.a.principal+'/'+group,packed);guard(c);return out;}
   function forget(group){for(const k of epochCache.keys())if(k.startsWith(group+':'))epochCache.delete(k);}
   window.addEventListener('fpchat:account-change',()=>{if(scope!==owner(actor()))purge();});
   window.addEventListener('pagehide',purge);
   window.addEventListener('storage',e=>{if(['fpchat:account200','fpchat:device-id'].includes(e.key))purge();});
-  window.FPGroupCrypto230=Object.freeze({call,identity,context,prepareEpoch,fetchKeys,sealMessage,openMessage,sealFile,openFile,sealDraft,openDraft,forget,purge});
+  window.FPGroupCrypto230=Object.freeze({call,identity,context,prepareEpoch,fetchKeys,hasEpoch:(g,e,c=context())=>{guard(c);return epochCache.has(keyId(g,e));},sealMessage,openMessage,sealFile,openFile,sealField,openField,sealDraft,openDraft,forget,purge});
 })();

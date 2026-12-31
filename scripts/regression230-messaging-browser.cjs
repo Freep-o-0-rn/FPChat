@@ -28,6 +28,8 @@ run(async({browser,newClient,origin,errors,temp})=>{
   await a.getByRole('button',{name:'Вложения',exact:true}).click();
   await a.locator('dialog.fp-attachments211[open]').getByText('Фото или видео',{exact:true}).waitFor();
   await a.locator('dialog.fp-attachments211[open]').getByText('Файл',{exact:true}).waitFor();
+  await a.locator('dialog.fp-attachments211[open]').getByText('Геопозиция',{exact:true}).waitFor();
+  await a.locator('dialog.fp-attachments211[open]').getByText('Список',{exact:true}).waitFor();
   await a.evaluate(()=>FPChecklist189.backDialog(document.querySelector('dialog.fp-attachments211[open]')));
   await a.getByRole('button',{name:'Эмодзи, стикеры и GIF',exact:true}).click();
   await a.locator('.fp-expression221').waitFor();
@@ -115,14 +117,15 @@ run(async({browser,newClient,origin,errors,temp})=>{
   await a.waitForFunction(()=>[...document.querySelectorAll('.fp-g230-sheet button')].some(x=>x.textContent==='Сохранить порядок'&&x.disabled));
   const reordered=(await call(a,'roles/list',{id})).roles;
   assert(reordered.find(r=>r.id==='admin').rank>reordered.find(r=>r.id===custom.id).rank);
-  await a.getByRole('button',{name:'Назад',exact:true}).last().click(); // close roles sheet
-  await a.getByRole('button',{name:'Меню группы',exact:true}).click();
+  await a.getByRole('dialog',{name:'Роли и разрешения',exact:true}).getByRole('button',{name:'Назад',exact:true}).click();
+  await a.getByRole('dialog',{name:'Меню группы',exact:true}).waitFor();
   await a.getByRole('button',{name:'Участники',exact:true}).click();
   await a.getByText('Member230',{exact:true}).click();
   await a.getByLabel('Роль').selectOption(custom.id);
   await a.getByRole('button',{name:'Назначить роль',exact:true}).click();
   await a.locator('.fp-g230-row').filter({has:a.getByText('Member230',{exact:true})}).getByText('@member230 · Хранитель',{exact:true}).waitFor();
-  await a.getByRole('button',{name:'Назад',exact:true}).last().click();
+  await a.getByRole('dialog',{name:'Участники',exact:true}).getByRole('button',{name:'Назад',exact:true}).click();
+  await a.getByRole('dialog',{name:'Меню группы',exact:true}).getByRole('button',{name:'Назад',exact:true}).click();
   assert.equal((await call(b,'info',{id})).group.me.roleId,custom.id);
   console.log('PASS 230 mobile role editor, preset and custom assignment; global group search');
   const aInfo=(await call(a,'info',{id})).group;

@@ -136,11 +136,11 @@ function installMessaging(ctx){
     const reader=mine&&read===1?sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=?').get(row.id):null;
     const readerMember=reader?byMember(g.id,reader.member_id):null;
     const readAt=readerMember&&!hiddenRead(readerMember.principal)?reader.read_at:null;
-    const canForward=forwardAllowed(g,m,row)&&canMember(g,m,'forward');
+    const canForward=!structured.kinds.has(row.kind)&&forwardAllowed(g,m,row)&&canMember(g,m,'forward');
     const replied=row.reply_id?msg(g,row.reply_id):null;
     const reply=replied&&replied.epoch>=m.history_floor&&!replied.deleted?replied.id:null;
     return {id:row.id,clientId:row.client_id,epoch:row.epoch,kind:row.kind,sealed:row.deleted?null:row.sealed,mine,author,
-      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,readAt};
+      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,readAt,structured:structured.descriptor(g,row)};
   }
   function forwardAllowed(g,m,row){
     if(row.deleted)return false;const author=byMember(g.id,row.sender);if(!author)return false;
@@ -169,6 +169,7 @@ function installMessaging(ctx){
     return {last:last?{id:last.id,kind:last.kind,created:last.created,edited:last.edited,authorName:publicSender(last,g,m).name,mine:last.sender===m.id}:null,unread,
       muted:!!sql('SELECT muted FROM group_mutes230 WHERE group_id=? AND member_id=?').get(g.id,m.id)?.muted};
   }
+  const structured=require('./groups230-structured').install({db,sql,route,tx,check,now,getMember,visible,allowCurrent,canMember,packed,uuid,byMember,publicSender,changed,notify,msg});
   route('identity/get',a=>{const i=identity(a.principal);return {identity:i?{publicKey:i.public_key,sealedPrivate:i.sealed_private}:null};});
   route('identity/register',(a,b)=>tx(()=>{
     pub(b.publicKey);packed(b.sealedPrivate,4096);
@@ -254,10 +255,11 @@ function installMessaging(ctx){
   route('thread/send',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),client=uuid(b.clientId),e=int(b.epoch);
     const existing=sql('SELECT * FROM group_messages230 WHERE group_id=? AND sender=? AND client_id=?').get(g.id,m.id,client);
-    if(existing){check(existing.epoch>=m.history_floor,'GROUP_HISTORY_FORBIDDEN',403);return {message:dto(g,m,existing),duplicate:true};}
+    if(existing){check(existing.epoch>=m.history_floor,'GROUP_HISTORY_FORBIDDEN',403);return {message:dto(g,m,existing),...structured.result(g,m,existing),duplicate:true};}
     const kind=b.kind;
     check(['text',...KIND,'location','checklist'].includes(kind),'GROUP_VALUE');
     allowCurrent(g,m,e,kind);packed(b.sealed,MAX_BODY);
+    const initial=structured.initial(g,m,kind,e,b.structured);
     const files=b.attachments??[];
     check(Array.isArray(files)&&files.length<=10&&new Set(files).size===files.length,'GROUP_VALUE');
     const reference=b.expressionRef===true;
@@ -269,6 +271,7 @@ function installMessaging(ctx){
     let reply=null,forwarded=null,forwardAuthor=null;
     if(b.replyId!=null)reply=visible(g,m,b.replyId).id;
     if(b.forward){
+      check(!structured.kinds.has(kind),'GROUP_FORWARD_TYPE',403);
       check(canMember(g,m,'forward'),'GROUP_FORBIDDEN',403);
       const src=findGroup(b.forward.groupId),sm=needMember(src,a),row=visible(src,sm,b.forward.messageId);
       check(row.kind===kind,'GROUP_FORWARD_TYPE');
@@ -286,11 +289,12 @@ function installMessaging(ctx){
     const id=Number(sql(`INSERT INTO group_messages230(group_id,client_id,sender,epoch,kind,sealed,anonymous,created,reply_id,forwarded,forward_author,change_seq)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(g.id,client,m.id,e,kind,b.sealed,m.anonymous&&canMember(g,m,'anonymous')?1:0,stamp,reply,forwarded,forwardAuthor,change).lastInsertRowid);
     for(const f of files)sql('UPDATE group_attachments230 SET message_id=? WHERE id=?').run(id,f);
-    notify(g.id);notifyMessage?.(g.id,id,m.id);return {message:dto(g,m,msg(g,id)),duplicate:false};
+    structured.write(g,id,kind,initial);
+    const created=msg(g,id);notify(g.id);notifyMessage?.(g.id,id,m.id);return {message:dto(g,m,created),...structured.result(g,m,created),duplicate:false};
   }));
   route('thread/edit',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
-    check(row.sender===m.id&&row.epoch===g.membership_revision,'GROUP_FORBIDDEN',403);
+    check(row.sender===m.id&&row.epoch===g.membership_revision&&!structured.kinds.has(row.kind),'GROUP_FORBIDDEN',403);
     allowCurrent(g,m,row.epoch,row.kind);packed(b.sealed,MAX_BODY);
     check(b.change===row.change_seq,'GROUP_MESSAGE_CONFLICT',409);
     sql('UPDATE group_messages230 SET sealed=?,edited=?,change_seq=? WHERE id=?').run(b.sealed,now(),seq(g),row.id);

@@ -36,7 +36,9 @@ async function exercise(source){
  const aria=(root,t)=>root.querySelectorAll('input,select,button').find(n=>n.attrs['aria-label']===t);
  const items=root=>root.querySelectorAll('input').filter(n=>n.attrs['aria-label']==='Пункт списка');
  const tick=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
- api.attachments('a',new N('input'));btn(dialogs()[0],'Список').click();
+ // Draft lifecycle is independent of the attachment popup, which now
+ // requires a real file input and position anchor (covered by browser tests).
+ api.create('a');
  let d=dialogs()[0],name=aria(d,'Название списка');name.value='Покупки';name.fire('input');
  items(d)[0].value='Хлеб';items(d)[0].fire('input');btn(d,'+ Добавить пункт').click();
  items(d)[1].value='Молоко';items(d)[1].fire('input');btn(d,'+ Добавить пункт').click();
