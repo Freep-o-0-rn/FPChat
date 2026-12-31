@@ -51,8 +51,10 @@
     return null;
   }
   function rememberPush218(value){
-    if(!value||!['open-chat','open-system'].includes(value.type))return null;
+    if(!value||!['open-chat','open-system','open-group230'].includes(value.type))return null;
     const room=value.type==='open-chat'?String(value.roomId||''):null;
+    const groupId=value.type==='open-group230'?String(value.groupId||''):null;
+    if(value.type==='open-group230'&&!/^[0-9a-f-]{36}$/i.test(groupId))return null;
     if(room&&!/^[A-Z0-9]{16}$/.test(room)||value.type==='open-chat'&&!room)return null;
     const eventId=Number(value.systemEventId),messageId=Number(value.messageId);
     if(value.type==='open-system'&&(!Number.isSafeInteger(eventId)||eventId<=0))return null;
@@ -60,7 +62,7 @@
     let roomDevice=null;try{roomDevice=room?json(ROOM+room,{}).deviceId:null;}catch{}
     if(value.recipient218&&value.recipient218!==read(ID)&&value.recipient218!==roomDevice)return null;
     if(!read(ID))return null;
-    const p={type:value.type,roomId:room,messageId:Number.isSafeInteger(messageId)&&messageId>0?messageId:null,
+    const p={type:value.type,roomId:room,...(groupId?{groupId}:{}),messageId:Number.isSafeInteger(messageId)&&messageId>0?messageId:null,
       systemEventId:Number.isSafeInteger(eventId)&&eventId>0?eventId:null,refType:value.refType||null,refId:value.refId||null,
       account:read(MARK),principal:read(ID),recipient218:value.recipient218||null,until:Date.now()+15*60000,nonce:crypto.randomUUID()};
     try{sessionStorage.setItem(PUSH218,JSON.stringify(p));return p;}catch{return null;}
@@ -72,11 +74,12 @@
     const url=new URL(location.href),recipient218=new URLSearchParams(url.hash.slice(1)).get('fpPushRecipient');
     const roomId=url.pathname.match(/^\/chat\/([A-Z0-9]{16})$/)?.[1];
     const systemEventId=url.searchParams.get('systemEvent');
-    const value=roomId&&url.searchParams.get('push')==='1'?{type:'open-chat',roomId,messageId:url.searchParams.get('messageId'),recipient218}:
+    const groupId=url.searchParams.get('group230');
+    const value=groupId?{type:'open-group230',groupId,messageId:url.searchParams.get('groupMessage230'),recipient218}:roomId&&url.searchParams.get('push')==='1'?{type:'open-chat',roomId,messageId:url.searchParams.get('messageId'),recipient218}:
       systemEventId?{type:'open-system',systemEventId,recipient218}:null;
     if(!value)return null;
     const old=readPush218();
-    if(old&&old.type===value.type&&old.roomId===(value.roomId||null)&&old.messageId===(Number(value.messageId)||null)&&old.systemEventId===(Number(value.systemEventId)||null))return old;
+    if(old&&old.type===value.type&&old.roomId===(value.roomId||null)&&(old.groupId||null)===(value.groupId||null)&&old.messageId===(Number(value.messageId)||null)&&old.systemEventId===(Number(value.systemEventId)||null))return old;
     return rememberPush218(value);
   }
   // The exclusive PIN document can accept the intent but cannot open
@@ -89,7 +92,7 @@
   }
   function cleanPushUrl218(){
     const url=new URL(location.href);
-    for(const key of ['push','messageId','systemEvent'])url.searchParams.delete(key);
+    for(const key of ['push','messageId','systemEvent','group230','groupMessage230'])url.searchParams.delete(key);
     if(new URLSearchParams(url.hash.slice(1)).has('fpPushRecipient'))url.hash='';
     history.replaceState(history.state,'',url.pathname+url.search+url.hash);
   }
@@ -100,7 +103,7 @@
   }
   async function api(path,body={},signal=null){
     if(['me','register','claim','accounts204/resume'].includes(path))body={...body,device218:deviceMetadata218()};
-    const long=path==='avatar-original206'||body.original206===true||typeof body.original206==='string'||typeof body.original206==='object';
+    const long=path==='groups230/attachment/upload'||path==='groups230/attachment/get'||path==='avatar-original206'||body.original206===true||typeof body.original206==='string'||typeof body.original206==='object';
     const controller=new AbortController(),cancel=()=>controller.abort();
     const timer=setTimeout(cancel,long?90000:20000);
     if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});

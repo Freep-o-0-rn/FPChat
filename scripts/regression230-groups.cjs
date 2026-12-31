@@ -4,6 +4,7 @@ const {createDb}=require('../src/db'),{installAccounts}=require('../src/accounts
 const {ensureGroups230}=require('../src/groups230');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'fpchat-230-')),password='test-group-password-230';
 process.env.FPCHAT_AUDIT_KEY_FILE=path.join(tmp,'audit.key');
+process.env.FPCHAT_UPLOAD_DIR=path.join(tmp,'uploads');
 const uuid=()=>crypto.randomUUID(),token=()=>crypto.randomBytes(32).toString('base64url'),hash=s=>crypto.createHash('sha256').update(s).digest('hex'),packed=()=>token().slice(0,16)+'.'+token();
 const DAY=86400000;
 async function fixture(enabled){
@@ -14,7 +15,9 @@ async function fixture(enabled){
   require('../src/username-server').ensureUsernameProfileSchema(db);
   require('../src/username-server').ensureUserPrivacySchema(db);
   const userBlocks=require('../src/user-blocks165').createUserBlocks165(db);
-  installAccounts({app,db,origin:'https://fpchat.ru',sockets:new Map(),userBlocks});
+  const accounts=installAccounts({app,db,origin:'https://fpchat.ru',sockets:new Map(),userBlocks});
+  app.use('/api',accounts.guard);
+  require('../src/system-events-server').installSystemEventsServer({app,db,canUseGroupPrincipal:accounts.canUseGroupPrincipal});
   const s=await new Promise(resolve=>{const server=app.listen(0,'127.0.0.1',()=>resolve(server));});
   const origin='http://127.0.0.1:'+s.address().port;
   async function request(route,body={},person=null,{foreign=false}={}){
@@ -27,7 +30,7 @@ async function fixture(enabled){
   async function deny(route,body,person,code,status){
     const x=await request('groups230/'+route,body,person);assert.equal(x.status,status,route+' '+JSON.stringify(x.body));assert.equal(x.body.code,code,route);
   }
-  return {db,request,ok,deny,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
+  return {db,origin,request,ok,deny,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
 }
 async function main(){
   const disabled=await fixture(false);
@@ -72,7 +75,7 @@ async function main(){
     const open=(await ok('create',{title:'Общая группа',type:'open'},a)).group;
     const closed=(await ok('create',{title:'Общая группа',type:'closed'},a)).group;
     const privateResult=await ok('create',{title:'Общая группа',type:'private'},a),priv=privateResult.group;
-    assert.equal(priv.history,'hidden');assert.equal(priv.messaging,false);
+    assert.equal(priv.history,'hidden');assert.equal(priv.messaging,true);
     const found=(await ok('search',as(g1,{q:'ОБЩАЯ'}),g1)).groups;
     assert.deepEqual(new Set(found.map(x=>x.id)),new Set([open.id,closed.id]));
     assert(found.every(x=>!('username' in x)&&!('history' in x)&&!('me' in x)));
@@ -101,6 +104,15 @@ async function main(){
     await ok('request/resolve',{requestId:r2.requestId,accept:true},a);
     const joined=await ok('info',as(g2,{id:closed.id}),g2);
     assert(joined.group.me.historyFloor>0);
+    // A guest UUID alone must never disclose or mark a group system event.
+    const eventId=db.prepare("SELECT id FROM system_events WHERE device_id=? AND ref_type='group230' ORDER BY id DESC").get(g2.principal).id;
+    const system=async (url,cookie=null,body=null)=>{const r=await fetch(f.origin+'/api/system/'+url,{method:body?'PATCH':'GET',headers:{origin:f.origin,'content-type':'application/json',...(cookie?{cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});assert.equal(r.status,200);return r.json();};
+    assert.equal((await system('events?deviceId='+g2.principal)).events.some(x=>x.refType==='group230'),false);
+    assert.equal((await system('state?deviceId='+g2.principal)).unread,0);
+    assert.equal((await system('events/read',null,{deviceId:g2.principal,ids:[eventId]})).updated,0);
+    assert((await system('events?deviceId='+g2.principal,g2.cookie)).events.some(x=>x.id===eventId));
+    assert.equal((await system('events/read',g2.cookie,{deviceId:g2.principal,ids:[eventId]})).updated,1);
+    console.log('PASS 230 guest group system events require verified ownership for list, counts and mark-read');
     const withdrawn=await ok('request',{id:closed.id},c);
     await ok('request/withdraw',{requestId:withdrawn.requestId},c);
     await deny('request/resolve',{requestId:withdrawn.requestId,accept:true},a,'GROUP_REQUEST_RESOLVED',409);
@@ -198,6 +210,79 @@ async function main(){
     await deny('link/preview',{code:privateLink.code},e,'GROUP_LINK_INVALID',404);
     assert.equal(db.prepare('SELECT count(*) n FROM rooms').get().n,1);
     console.log('PASS 230 owner transfer/password, protected delete, old invite revocation and no legacy room/message access created');
+    // Protocol boundary: server treats the opaque data as ciphertext. The
+    // browser regression establishes that these envelopes actually decrypt.
+    const cipher=(n=64)=>crypto.randomBytes(12).toString('base64url')+'.'+crypto.randomBytes(n).toString('base64url');
+    const identities=new Map();
+    for(const person of [a,b,c,d]){
+      const key=crypto.createECDH('prime256v1');key.generateKeys();
+      const publicKey=key.getPublicKey().toString('base64url');
+      const stored=await ok('identity/register',{publicKey,sealedPrivate:cipher(128)},person);
+      identities.set(person.principal,publicKey);assert.equal(stored.identity.publicKey,publicKey);
+      const pair=crypto.createECDH('prime256v1');pair.generateKeys();
+      const replacement=await ok('identity/register',{publicKey:pair.getPublicKey().toString('base64url'),sealedPrivate:cipher(128)},person);
+      assert.equal(replacement.identity.publicKey,publicKey);
+    }
+    const group=(await ok('create',{title:'Encrypted test',type:'open',history:'hidden'},a)).group;
+    async function publish(g,p,e){
+      const prep=await ok('crypto/prepare',{id:g,epoch:e},p);
+      return ok('crypto/publish',{id:g,epoch:e,envelopes:prep.recipients.map(r=>({...r,recipient:r.id,sealed:cipher(48)}))},p);
+    }
+    await publish(group.id,a,1);
+    const initial={id:group.id,clientId:uuid(),epoch:1,kind:'text',sealed:cipher()};
+    const before=(await ok('thread/send',initial,a)).message;
+    assert.equal((await ok('thread/send',initial,a)).duplicate,true);
+    await deny('thread/sync',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    await deny('crypto/prepare',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    const joined2=(await ok('join',{id:group.id},b)).group;
+    const rev=joined2.membershipRevision;
+    assert.equal(rev,2);
+    await deny('thread/send',{...initial,clientId:uuid()},a,'GROUP_EPOCH_CHANGED',409);
+    await deny('crypto/keys',{id:group.id,epochs:[1]},b,'GROUP_HISTORY_FORBIDDEN',403);
+    const prep=await ok('crypto/prepare',{id:group.id,epoch:rev},a);
+    await deny('crypto/publish',{id:group.id,epoch:rev,envelopes:[{recipient:prep.recipients[0].id,publicKey:prep.recipients[0].publicKey,sealed:cipher(48)}]},a,'GROUP_KEY_TARGET_CHANGED',409);
+    await publish(group.id,a,rev);
+    assert.equal((await ok('crypto/keys',{id:group.id,epochs:[rev]},b)).keys.length,1);
+    assert.equal((await ok('thread/sync',{id:group.id},b)).messages.length,0);
+    const next=(await ok('thread/send',{id:group.id,clientId:uuid(),epoch:rev,kind:'text',sealed:cipher()},b)).message;
+    await deny('thread/edit',{id:group.id,messageId:next.id,change:next.change,sealed:cipher()},a,'GROUP_FORBIDDEN',403);
+    await ok('thread/read',{id:group.id,ids:[next.id]},a);
+    assert.equal((await ok('thread/readers',{id:group.id,messageId:next.id},b)).readers.length,1);
+    await deny('thread/readers',{id:group.id,messageId:next.id},a,'GROUP_FORBIDDEN',403);
+    await ok('thread/react',{id:group.id,messageId:next.id,emoji:'🔥'},a);
+    assert((await ok('thread/sync',{id:group.id},b)).messages.find(r=>r.id===next.id).reactions.some(r=>r.emoji==='🔥'));
+    await deny('thread/message',{id:group.id,messageId:before.id},b,'GROUP_MESSAGE_NOT_FOUND',404);
+    await deny('thread/pin',{id:group.id,messageId:before.id},b,'GROUP_FORBIDDEN',403);
+    console.log('PASS 230 group message epoch, idempotency, hidden history, key recipient coverage, sender ownership, read and reaction boundaries');
+    // Media is encrypted, tied to the sender, group, client message and epoch.
+    const clientId=uuid(),media=await ok('attachment/upload',{id:group.id,epoch:rev,clientId,kind:'photo_video',sealed:cipher(128)},a);
+    await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},b,'GROUP_ATTACHMENT_NOT_FOUND',404);
+    await deny('thread/send',{id:group.id,epoch:rev,clientId,kind:'photo_video',sealed:cipher(),attachments:[media.attachmentId]},b,'GROUP_ATTACHMENT',409);
+    const mediaMsg=(await ok('thread/send',{id:group.id,epoch:rev,clientId,kind:'photo_video',sealed:cipher(),attachments:[media.attachmentId]},a)).message;
+    assert((await ok('attachment/get',{id:group.id,attachmentId:media.attachmentId},b)).sealed);
+    const ownerGroup=(await ok('info',{id:group.id},a)).group;
+    await ok('settings',{id:group.id,revision:ownerGroup.revision,patch:{rights:['text'],slowSeconds:30}},a);
+    await deny('attachment/upload',{id:group.id,epoch:rev,clientId:uuid(),kind:'files',sealed:cipher(128)},b,'GROUP_FORBIDDEN',403);
+    await deny('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher()},b,'GROUP_SLOW_MODE',429);
+    await ok('remove',{id:group.id,memberId:joined2.me.id},a);
+    await deny('crypto/keys',{id:group.id,epochs:[rev]},b,'GROUP_MEMBER_REQUIRED',403);
+    await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},b,'GROUP_MEMBER_REQUIRED',403);
+    await deny('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher()},a,'GROUP_EPOCH_CHANGED',409);
+    await publish(group.id,a,3);
+    await ok('thread/delete',{id:group.id,messageId:mediaMsg.id},a);
+    await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},a,'GROUP_ATTACHMENT_NOT_FOUND',404);
+    console.log('PASS 230 encrypted media ownership, slow mode, permissions, revocation, rotation and delete');
+    const visible=(await ok('create',{title:'Visible test',type:'open',history:'visible'},a)).group;
+    await publish(visible.id,a,1);
+    const vm=(await ok('thread/send',{id:visible.id,epoch:1,clientId:uuid(),kind:'text',sealed:cipher()},a)).message;
+    await ok('join',{id:visible.id},c);
+    const missing=await ok('crypto/keys',{id:visible.id,epochs:[1]},c);assert.deepEqual(missing.missing,[1]);
+    const state=await ok('thread/sync',{id:visible.id},a);assert(state.pendingEpochs.includes(1));
+    await publish(visible.id,a,1);
+    assert.equal((await ok('crypto/keys',{id:visible.id,epochs:[1]},c)).keys.length,1);
+    assert.equal((await ok('thread/sync',{id:visible.id},c)).messages[0].id,vm.id);
+    console.log('PASS 230 visible history requires active authorised key holder to grant old epoch');
+
   }finally{await f.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(tmp,{recursive:true,force:true}));

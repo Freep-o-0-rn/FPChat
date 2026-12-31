@@ -737,6 +737,7 @@ function showBackExitToast(){
   toast._timer=setTimeout(()=>{toast.classList.remove('show');},1800);
 }
 function handleAndroidBackNavigation(){
+  if(window.FPGroups230?.back())return true;
   if(window.FPMediaGallery217?.back())return true;
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
   if(window.FPLocation194?.back())return true;
@@ -841,7 +842,7 @@ async function flushChatList174(){
     await window.FPWork174.each([...chatRows174],([id,entry])=>{
       if(!wanted.has(id)){entry.row.remove();chatRows174.delete(id);}
     },{current:()=>revision===chatListRevision174});
-    els.empty?.classList.toggle('hidden',chats.length>0);
+    els.empty?.classList.toggle('hidden',chats.length>0||!!window.FPGroups230?.visibleCount(q));
     let previous=null;
     await window.FPWork174.each(chats,c=>{
       const draft=state.drafts[c.roomId];
@@ -855,6 +856,7 @@ async function flushChatList174(){
       previous=entry.row;
     },{current:()=>revision===chatListRevision174});
   }while(revision!==chatListRevision174);
+  window.FPGroups230?.renderRows();
 }
 window.FPChatList174=Object.freeze({render:renderChatList174,idle:()=>chatListRunning174||Promise.resolve(),snapshot:()=>({rows:chatRows174.size,revision:chatListRevision174})});
 function renderChats(){return window.FPChatList174.render();}
@@ -2100,11 +2102,13 @@ function sendStableClientState(visibleOverride=null,{force=false}={}){
   const visible=visibleOverride===null?document.visibilityState==='visible':Boolean(visibleOverride);
   const local206=state.chats.filter(c=>c.mode206==='private').map(c=>c.roomId).sort();
   const catalog206=ws.catalog206?state.chats.map(c=>c.roomId).sort():undefined;
-  const frame=JSON.stringify({type:'client:state',activeRoomId:state.roomId||null,visible,local206,catalog206});
+  const group230=window.FPGroups230?.activeId();
+  const frame=JSON.stringify({type:'client:state',activeRoomId:state.roomId||null,visible,local206,catalog206,...(group230?{group230}:{})});
   if(!force&&ws.lastClientState2011===frame)return true;
   try{ws.send(frame);ws.lastClientState2011=frame;return true;}catch{return false;}
 }
 function handleStableWsPayload(payload,deviceId){
+  if(window.FPGroups230?.ingest(payload))return Promise.resolve();
   if(window.FPLocation194?.ingest(payload))return Promise.resolve();
   if(window.FPChecklist189?.ingest(payload))return Promise.resolve();
   if(payload?.type==='read:changed216'||payload?.type==='read:privacy216'){window.FPRead216?.invalidate(payload);return Promise.resolve();}
@@ -2215,6 +2219,7 @@ function renderCreate(){
     <button id="createBtn" class="btn btn-primary">Создать ссылку</button>
     <div id="createOut" role="status" hidden></div>
   </section>`;
+  window.FPGroups230?.mountCreate();
   const output=byId('createOut'),create=byId('createBtn'),sync=byId('sync206'),nick=byId('nickCreate');
   nick.value=state.nick;
   nick.readOnly=!!localStorage.getItem('fpchat:account200');
@@ -2492,7 +2497,7 @@ async function registerServiceWorker(){if(!('serviceWorker' in navigator))return
 // One policy for the gesture and deferred version installation. A cold boot
 // has no active user interaction; once running, only the idle chat list qualifies.
 function isMainListRefreshSafe207(){
-  if(document.visibilityState!=='visible'||state.view!=='chats'||state.roomId||els.appRoot?.dataset.pane!=='list')return false;
+  if(document.visibilityState!=='visible'||state.view!=='chats'||state.roomId||window.FPGroups230?.isOpen()||els.appRoot?.dataset.pane!=='list')return false;
   if(els.sidebar?.classList.contains('open')||window.FPRoomContext170?.pending?.())return false;
   if(window.FPLayer173?.topLayer?.()&&window.FPLayer173.topLayer()!=='base')return false;
   if(els.search?.value?.trim()||document.activeElement?.closest?.('input,textarea,select,[contenteditable=true]'))return false;

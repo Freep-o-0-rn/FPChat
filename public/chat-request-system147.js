@@ -388,6 +388,12 @@
     message.textContent=kind==='invite'?(p.inviter||'Участник')+' приглашает вас в группу':
       kind==='request'?(p.name||'Пользователь')+' хочет вступить в группу':api().groupEventText230(event);
     root.append(heading,message);
+    function appendOpen(){
+      if(!p.groupId||!window.FPGroups230?.enabled()||root.querySelector('[data-open-group230]'))return;
+      const open=document.createElement('button');open.type='button';open.className='fp-system147-btn accept';open.textContent='Открыть группу';open.dataset.openGroup230='1';
+      open.onclick=async()=>{if(!root.isConnected||deviceId()!==principal)return;closeOverlay();await window.FPGroups230.open(p.groupId);};
+      root.append(open);
+    }
     if(kind){
       const labels={pending:'Ожидает решения',accepted:'Принято',rejected:'Отклонено',withdrawn:'Заявка отозвана',cancelled:'Отменено',expired:'Срок истёк'};
       const chip=document.createElement('div');root.append(chip);
@@ -403,7 +409,7 @@
             busy(actions,true);errorText(root,'');
             try{
               const data=await window.FPAccount200.api('groups230/'+kind+'/resolve',{principal,[kind+'Id']:ref,accept});
-              if(root.isConnected&&deviceId()===principal){setStatus(data.status);actions.remove();}
+              if(root.isConnected&&deviceId()===principal){setStatus(data.status);actions.remove();if(kind==='invite'&&data.status==='accepted')appendOpen();}
             }catch{
               if(root.isConnected&&deviceId()===principal){busy(actions,false);errorText(root,'Не удалось выполнить действие. Обновите системный чат или повторите.');}
             }
@@ -412,6 +418,7 @@
         }
       }
     }
+    if(['group230_request_accepted','group230_invite_accepted'].includes(event.type)||event.type==='group230_invite'&&states.invites?.[ref]==='accepted')appendOpen();
     const time=document.createElement('div');time.className='fp-system145-event-time';api().setEventTime(time,event.createdAt);root.append(time);
     return root;
   }

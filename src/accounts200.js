@@ -266,7 +266,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
         const reason=problem(req);
         if(reason)return res.status(403).json({ok:false,code:'ACCOUNT_ORIGIN',reason});
         check(req.is('application/json')&&req.body&&typeof req.body==='object','JSON_REQUIRED');
-        if(!['me','vault','claim','guest'].includes(path))limit('ip:'+req.ip,100);
+        if(path.startsWith('groups230/'))limit('groups230-ip:'+req.ip,1200);
+        else if(!['me','vault','claim','guest'].includes(path))limit('ip:'+req.ip,100);
         req.auditActor=current(req)?.account;
         if(privileged.has(path))staffGate(authorized(req));
         if(path==='claim'&&req.body.recovery)limit('claim:'+req.ip,40);
@@ -314,8 +315,10 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   require('./stickers221').installStickers221({app,db,post,authorized,current,check,staffGate,roles,audit});
   require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices,avatarProofs213});
   const profileCards=require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
-  // 230 phase 1: group administration is isolated from the legacy room transport.
-  require('./groups230').installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,enabled:process.env.FPCHAT_GROUPS230_DEV==='1'});
+  // Group transport and permissions are isolated from legacy rooms.
+  let notifyGroupMessage230=null;
+  require('./groups230').installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets,limit,
+    notifyGroupMessage:event=>notifyGroupMessage230?.(event),enabled:process.env.FPCHAT_GROUPS230_DEV==='1'});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
     const row=legacy.get(id);
@@ -1056,12 +1059,12 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   }
   function socket(req,id,ws){
     const account=principal.get(id);
-    if(!account)return true;
+    if(!account){ws.groupGuestVerified230=!!owns(req,id);return true;}
     const s=current(req);
     if(!sameSite(req)||s?.account!==account.id)return false;
     ws.session200=s.id;ws.expires200=s.expires;
     return true;
   }
-  return {guard,socket,privacy215};
+  return {guard,socket,privacy215,canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
 }
 module.exports={installAccounts};

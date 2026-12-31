@@ -55,7 +55,7 @@ const domainMigration195 = installDomainMigration195(app, domainMigrationConfig1
 const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
 const socketsByDevice = new Map();
 app.use(['/api/accounts200/register','/api/accounts200/avatar-photo201','/api/accounts200/room-avatar201'],express.json({limit:'24mb'}));
-app.use('/api/accounts200/stickers221/upload',express.json({limit:'12mb'}));
+app.use(['/api/accounts200/stickers221/upload','/api/accounts200/groups230/attachment/upload'],express.json({limit:'12mb'}));
 app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
 const accounts200 = require('./src/accounts200').installAccounts({
@@ -377,6 +377,8 @@ const fpNotification181 = createNotificationService181({
 });
 fpNotification181.installDeviceRoutes({ app, pushOff, onRegistered:pushOrigin195.registered });
 subscribeSystemEventInserted((event) => fpNotification181.sendPersonalSystemEvent(event));
+accounts200.setGroupNotifier230(event=>fpNotification181.sendGroupMessage230(event,(principal,groupId)=>
+  [...(socketsByDevice.get(principal)||[])].some(ws=>ws.readyState===WebSocket.OPEN&&ws.visible&&ws.activeGroup230===groupId)));
 
 app.get('/api/push/vapid-public-key', (req, res) => res.json(pushEnabled ? { enabled: true, publicKey: VAPID_PUBLIC_KEY } : { enabled: false }));
 app.post('/api/push/subscribe', (req, res) => {
@@ -1443,6 +1445,7 @@ wss.on('connection', (ws, req) => {
         if(room.status===ROOM_CLOSED)sendWsJson(ws,{type:'room:state',roomId:id,status:ROOM_CLOSED,closedAt:toIsoUtc(room.closed_at)});
       }
       ws.activeRoomId = typeof payload.activeRoomId === 'string' ? payload.activeRoomId.slice(0, 64) : null;
+      ws.activeGroup230 = typeof payload.group230==='string'&&/^[0-9a-f-]{36}$/i.test(payload.group230)?payload.group230:null;
       ws.visible = payload.visible === true;
       syncDevicePresence(ws.deviceId);
       return;
@@ -1634,7 +1637,8 @@ installUsernameServer({
 });
 installSystemEventsServer({
   app,
-  db
+  db,
+  canUseGroupPrincipal:accounts200.canUseGroupPrincipal
 });
 installStorageStats168({
   app,

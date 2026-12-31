@@ -1,7 +1,6 @@
 'use strict';
-// Group control plane, phase 1. Deliberately NOT connected to the legacy
-// rooms/participants/messages transport: its single room secret cannot enforce
-// hidden history or key rotation on membership changes. Only enabled in dev.
+// Groups have their own authenticated membership and epoch-based data plane.
+// Legacy rooms and their encryption are intentionally unchanged.
 const crypto=require('node:crypto');
 const {createSystemEventStore}=require('./system-events-server');
 const TYPES=['open','closed','private'];
@@ -32,6 +31,9 @@ function ensureGroups230(db){
       created INTEGER NOT NULL, updated INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS groups230_search ON groups230(state,kind,search_title,id);
+    CREATE TABLE IF NOT EXISTS group_avatars230(
+      group_id TEXT PRIMARY KEY REFERENCES groups230(id), jpeg TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS group_members230(
       id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups230(id),
       principal TEXT NOT NULL, guest INTEGER NOT NULL CHECK(guest IN (0,1)),
@@ -95,8 +97,8 @@ function ensureGroups230(db){
     CREATE INDEX IF NOT EXISTS group_audit230_expiry ON group_audit230(created);
   `);
 }
-function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,enabled=false,clock=Date.now}){
-  post('groups230/capabilities',()=>({enabled:!!enabled,messaging:false,phase:1,maxMembers:LIMIT}));
+function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets=new Map(),limit=null,notifyGroupMessage=null,enabled=false,clock=Date.now}){
+  post('groups230/capabilities',()=>({enabled:!!enabled,messaging:!!enabled,phase:enabled?2:1,maxMembers:LIMIT}));
   if(!enabled)return;
   ensureGroups230(db);
   const events=createSystemEventStore(db),cache=new Map();
@@ -173,7 +175,17 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     sql('INSERT INTO group_audit230(group_id,actor,action,subject,detail,created) VALUES(?,?,?,?,?,?)')
       .run(g.id,m?.id||null,action,subject,detail===null?null:json(detail),time);
   };
-  const touch=(g,change=false)=>sql('UPDATE groups230 SET revision=revision+1,membership_revision=membership_revision+?,updated=? WHERE id=?').run(change?1:0,now(),g.id);
+  function sendInvalidation(p,id,keys=false){
+    for(const ws of sockets.get(p)||[])if(ws.readyState===1&&(ws.session200||ws.groupGuestVerified230))try{ws.send(JSON.stringify({type:'group230:changed',groupId:id,keys:!!keys}));}catch{}
+  }
+  function notify(id,extra=null,keys=false){
+    // Only invalidations; access and ciphertext are checked again through the API.
+    queueMicrotask(()=>{if(!db.open)return;const g=sql("SELECT state FROM groups230 WHERE id=?").get(id);if(!g)return;
+      for(const m of activeMembers(id))sendInvalidation(m.principal,id,keys);
+      if(extra)sendInvalidation(extra,id,keys);
+    });
+  }
+  const touch=(g,change=false)=>{const result=sql('UPDATE groups230 SET revision=revision+1,membership_revision=membership_revision+?,updated=? WHERE id=?').run(change?1:0,now(),g.id);notify(g.id,null,change);return result;};
   const event=(p,g,action,ref,payload={})=>events.add({
     deviceId:p,eventType:'group230_'+action,refType:'group230',refId:ref,
     dedupeKey:'group230:'+action+':'+ref,payload:{groupId:g.id,title:g.title,...payload}
@@ -185,8 +197,8 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   }
   function publicDto(g,a,m=null){
     return {id:g.id,title:g.title,description:g.description,type:g.kind,count:count(g.id),
-      requests:!!g.requests,member:!!m,role:m?.role||null,
-      banned:banned(g,a),messaging:false};
+      requests:!!g.requests,member:!!m,role:m?.role||null,avatar:sql('SELECT jpeg FROM group_avatars230 WHERE group_id=?').get(g.id)?.jpeg||null,
+      banned:banned(g,a),messaging:true};
   }
   function fullDto(g,a,m){
     return {...publicDto(g,a,m),history:g.history,rights:arr(g.rights),slowSeconds:g.slow_seconds,
@@ -279,7 +291,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     sql("UPDATE group_invites230 SET status='cancelled',decided=? WHERE group_id=? AND (target=? OR inviter=?) AND status='pending'").run(now(),g.id,target.principal,target.id);
     sql("UPDATE group_requests230 SET status='cancelled',decided=? WHERE group_id=? AND principal=? AND status='pending'").run(now(),g.id,target.principal);
     touch(g,true);audit(g,m,action,target.id,action==='ban'?{until}:null);
-    event(target.principal,g,action,uuid(),{});
+    event(target.principal,g,action,uuid(),{});notify(g.id,target.principal);
   }
   function targetActor(p,guest){
     const a=accountFor(p);
@@ -294,7 +306,11 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   const route=(name,fn)=>post('groups230/'+name,(req,res,b)=>{
     check(!Array.isArray(b),'GROUP_VALUE');
     for(const key of ['id','memberId','contactId','requestId','inviteId','linkId'])if(Object.hasOwn(b,key))check(validID(b[key]),'GROUP_VALUE');
-    return fn(actor(req,b),b,req);
+    const a=actor(req,b);limit?.('groups230-principal:'+a.principal,240);return fn(a,b,req);
+  });
+  const messaging=require('./groups230-messaging').installMessaging({
+    db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,
+    notifyMessage:(groupId,messageId,sender)=>queueMicrotask(()=>{if(db.open)notifyGroupMessage?.({groupId,messageId,sender});})
   });
   route('create',(a,b)=>tx(()=>{
     check(a.account,'GROUP_REGISTERED_REQUIRED',403);
@@ -316,7 +332,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   });
   route('list',a=>{
     const rows=sql("SELECT g.* FROM groups230 g JOIN group_members230 m ON g.id=m.group_id WHERE m.principal=? AND m.active=1 AND g.state='active' ORDER BY g.updated DESC,g.id").all(a.principal);
-    return {groups:rows.filter(g=>!banned(g,a)).map(g=>publicDto(g,a,member(g.id,a.principal)))};
+    return {groups:rows.filter(g=>!banned(g,a)).map(g=>{const m=member(g.id,a.principal);return {...publicDto(g,a,m),...messaging.preview(g,m)};})};
   });
   route('info',(a,b)=>{
     const g=findGroup(b.id),m=mine(g,a);
@@ -329,6 +345,17 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     // principal IDs or administrative permissions to ordinary members.
     return {members:activeMembers(g.id).map(x=>({...memberDto(x),...(admin(m,'roles')?{rights:arr(x.rights)}:{})}))};
   });
+  route('avatar',(a,b)=>tx(()=>{
+    const g=findGroup(b.id),m=needMember(g,a);check(canMember(g,m,'info'),'GROUP_FORBIDDEN',403);
+    if(b.jpeg===null)sql('DELETE FROM group_avatars230 WHERE group_id=?').run(g.id);
+    else{
+      check(typeof b.jpeg==='string'&&b.jpeg.length<=90000&&/^[A-Za-z0-9+/]+={0,2}$/.test(b.jpeg),'GROUP_AVATAR');
+      const data=Buffer.from(b.jpeg,'base64');
+      check(data.length>=4&&data.length<=65536&&data.toString('base64')===b.jpeg&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217,'GROUP_AVATAR');
+      sql('INSERT INTO group_avatars230 VALUES(?,?) ON CONFLICT(group_id) DO UPDATE SET jpeg=excluded.jpeg').run(g.id,b.jpeg);
+    }
+    touch(g);audit(g,m,'avatar');return {revision:findGroup(g.id).revision};
+  }));
   route('settings',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a),p=b.patch;
     check(p&&typeof p==='object'&&!Array.isArray(p),'GROUP_VALUE');
@@ -532,13 +559,13 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
       sql('UPDATE group_links230 SET revoked=1 WHERE group_id=?').run(g.id);
       sql("UPDATE group_requests230 SET status='cancelled',decided=? WHERE group_id=? AND status='pending'").run(now(),g.id);
       sql("UPDATE group_invites230 SET status='cancelled',decided=? WHERE group_id=? AND status='pending'").run(now(),g.id);
-      audit(g,m,'delete');return {};
+      audit(g,m,'delete');notify(g.id);return {};
     });
   });
   // Physical retention as well as the 48-hour read boundary. No per-group
   // timers; tests may close a database before the periodic maintenance tick.
   const purge=setInterval(()=>{if(db.open)sql('DELETE FROM group_audit230 WHERE created<?').run(now()-AUDIT_AGE);},60000);
   purge.unref();
-  return {close:()=>clearInterval(purge)};
+  return {close:()=>{clearInterval(purge);messaging.close();}};
 }
 module.exports={ensureGroups230,installGroups230,ADMIN_RIGHTS,MEMBER_RIGHTS,DEFAULT_RIGHTS,LIMIT};

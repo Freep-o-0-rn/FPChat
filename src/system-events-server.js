@@ -59,7 +59,7 @@ function createSystemEventStore(db) {
   const list = db.prepare(`
     SELECT id, event_type, ref_type, ref_id, payload_json, read_at, created_at
     FROM system_events
-    WHERE device_id=?
+    WHERE device_id=? AND (?=1 OR COALESCE(ref_type,'')!='group230')
     ORDER BY created_at DESC, id DESC
     LIMIT ?
   `);
@@ -69,12 +69,12 @@ function createSystemEventStore(db) {
       SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END) AS unread,
       MAX(created_at) AS latest_at
     FROM system_events
-    WHERE device_id=?
+    WHERE device_id=? AND (?=1 OR COALESCE(ref_type,'')!='group230')
   `);
   const markRead = db.prepare(`
     UPDATE system_events
     SET read_at=COALESCE(read_at, datetime('now'))
-    WHERE device_id=? AND id IN (SELECT value FROM json_each(?))
+    WHERE device_id=? AND (?=1 OR COALESCE(ref_type,'')!='group230') AND id IN (SELECT value FROM json_each(?))
   `);
 
   return {
@@ -106,25 +106,25 @@ function createSystemEventStore(db) {
       }
       return { ok: true, inserted, id };
     },
-    list(deviceId, limit = 50) {
+    list(deviceId, limit = 50, includeGroups = true) {
       const device = safeDeviceId(deviceId);
       if (!device) return [];
       const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
-      return list.all(device, safeLimit);
+      return list.all(device, includeGroups?1:0, safeLimit);
     },
-    state(deviceId) {
+    state(deviceId, includeGroups = true) {
       const device = safeDeviceId(deviceId);
       if (!device) return { total: 0, unread: 0, latest_at: null };
-      return state.get(device) || { total: 0, unread: 0, latest_at: null };
+      return state.get(device, includeGroups?1:0) || { total: 0, unread: 0, latest_at: null };
     },
-    markRead(deviceId, ids) {
+    markRead(deviceId, ids, includeGroups = true) {
       const device = safeDeviceId(deviceId);
       const cleanIds = Array.from(new Set((Array.isArray(ids) ? ids : [])
         .map((id) => Number(id))
         .filter((id) => Number.isInteger(id) && id > 0)))
         .slice(0, 100);
       if (!device || cleanIds.length === 0) return { changes: 0 };
-      const result = markRead.run(device, JSON.stringify(cleanIds));
+      const result = markRead.run(device, includeGroups?1:0, JSON.stringify(cleanIds));
       return { changes: Number(result.changes || 0) };
     }
   };
@@ -135,7 +135,7 @@ function parsePayload(value) {
   try { return JSON.parse(value); } catch { return null; }
 }
 
-function installSystemEventsServer({ app, db }) {
+function installSystemEventsServer({ app, db, canUseGroupPrincipal=()=>false }) {
   if (!app || !db) throw new Error('system events dependencies are missing');
   if (app.__fpSystemEvents144Installed) return;
   app.__fpSystemEvents144Installed = true;
@@ -145,7 +145,7 @@ function installSystemEventsServer({ app, db }) {
   app.get('/api/system/state', (req, res) => {
     const deviceId = safeDeviceId(req.query?.deviceId);
     if (!deviceId) return res.status(400).json({ ok: false, code: 'DEVICE_ID_REQUIRED' });
-    const row = store.state(deviceId);
+    const row = store.state(deviceId, canUseGroupPrincipal(req,deviceId));
     return res.json({
       ok: true,
       hasEvents: Number(row.total || 0) > 0,
@@ -158,7 +158,7 @@ function installSystemEventsServer({ app, db }) {
   app.get('/api/system/events', (req, res) => {
     const deviceId = safeDeviceId(req.query?.deviceId);
     if (!deviceId) return res.status(400).json({ ok: false, code: 'DEVICE_ID_REQUIRED' });
-    const rows = store.list(deviceId, req.query?.limit).map((row) => ({
+    const rows = store.list(deviceId, req.query?.limit, canUseGroupPrincipal(req,deviceId)).map((row) => ({
       id: Number(row.id),
       type: row.event_type,
       refType: row.ref_type || null,
@@ -173,7 +173,7 @@ function installSystemEventsServer({ app, db }) {
   app.patch('/api/system/events/read', (req, res) => {
     const deviceId = safeDeviceId(req.body?.deviceId);
     if (!deviceId) return res.status(400).json({ ok: false, code: 'DEVICE_ID_REQUIRED' });
-    const result = store.markRead(deviceId, req.body?.ids);
+    const result = store.markRead(deviceId, req.body?.ids, canUseGroupPrincipal(req,deviceId));
     return res.json({ ok: true, updated: result.changes });
   });
 }

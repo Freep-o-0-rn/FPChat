@@ -263,6 +263,9 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       payload: durablePayload
     };
 
+    // Legacy guest subscriptions are not cryptographically bound. Do not leak
+    // group metadata to those endpoints; verified guests still have system cards.
+    if(durableEvent.refType==='group230'&&!db.prepare('SELECT 1 FROM accounts200 WHERE principal=?').get(deviceId))return false;
     const sub = deviceQ.byDevice.get(deviceId);
     if (!sub || !sub.notify_system_events) return false;
     const claim = deviceQ.claimSystem.run(systemEventId, deviceId);
@@ -294,6 +297,30 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
     }
   }
 
+  // Group pushes deliberately carry no decrypted content, sender, or invite key.
+  // They do not create a system-chat message. Recheck durable membership after
+  // the sending transaction, and apply each group's mute setting.
+  async function sendGroupMessage230({groupId,messageId,sender},visibleGroup=()=>false){
+    if(!pushEnabled)return;
+    try{
+      const row=db.prepare(`SELECT x.id,g.title FROM group_messages230 x JOIN groups230 g ON g.id=x.group_id
+        WHERE x.id=? AND x.group_id=? AND x.sender=? AND x.deleted=0 AND g.state='active'`).get(messageId,groupId,sender);
+      if(!row)return;
+      const recipients=db.prepare(`SELECT m.principal FROM group_members230 m
+        JOIN group_messages230 x ON x.group_id=m.group_id
+        LEFT JOIN group_mutes230 u ON u.group_id=m.group_id AND u.member_id=m.id
+        WHERE x.id=? AND m.active=1 AND EXISTS(SELECT 1 FROM accounts200 a WHERE a.principal=m.principal) AND m.id!=? AND m.history_floor<=x.epoch AND COALESCE(u.muted,0)=0`).all(messageId,sender);
+      await Promise.allSettled(recipients.map(async({principal})=>{
+        if(visibleGroup(principal,groupId))return;
+        const sub=deviceQ.byDevice.get(principal);if(!sub)return;
+        const payload=JSON.stringify({type:'group',category:'message',target:'group',groupId,messageId,recipient218:principal,
+          title:sub.hide_sender?'FPChat':row.title,body:'Новое сообщение в группе',url:'/?group230='+encodeURIComponent(groupId)+'&groupMessage230='+messageId});
+        try{await webpush.sendNotification({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}},payload);}
+        catch(e){if([404,410].includes(e?.statusCode))deviceQ.deleteById.run(sub.id,sub.endpoint);}
+      }));
+    }catch(e){console.warn('Group push unavailable:',e?.code||e?.name);}
+  }
+
   return Object.freeze({
     installDeviceRoutes,
     registerDevice,
@@ -302,6 +329,7 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
     sendRoomMessage,
     sendRoomSystemEvent,
     sendPersonalSystemEvent,
+    sendGroupMessage230,
     owner: 'NotificationService181'
   });
 }

@@ -36,7 +36,7 @@ run(async({newClient,origin,errors})=>{
   assert.deepEqual((await call(b,'list')).groups.map(g=>g.id),[group.id]);
   root=await open(b);
   await card('Private invite 230').getByText('Принято',{exact:true}).waitFor();
-  assert.equal(await card('Private invite 230').getByRole('button').count(),0);
+  assert.equal(await card('Private invite 230').getByRole('button',{name:'Принять'}).count(),0);
   console.log('PASS 230 system chat invitation accept/reject and persistence after reopening');
   const closed=(await call(a,'create',{title:'Closed application 230',type:'closed'})).group;
   await call(b,'request',{id:closed.id});
