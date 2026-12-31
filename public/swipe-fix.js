@@ -16,7 +16,7 @@
   let swipe = null;
 
   const isMobile = () => window.matchMedia("(max-width: 900px)").matches;
-  const chatIsOpen = () => Boolean(document.querySelector(".chat-view") && document.getElementById("messages"));
+  const chatIsOpen = () => Boolean(document.querySelector(".chat-view") && document.getElementById("messages")||document.querySelector(".fp-g230-shell[data-group-chat230]"));
   const modernSettingsRoot = () => document.querySelector('.fp-settings131');
   const sectionBackRoot209=()=>{
     try{return ['contacts','create','join','restore'].includes(state.view)&&!state.roomId?document.getElementById('contentPane')?.firstElementChild:null;}catch{return null;}
@@ -203,7 +203,7 @@
     const { app, list, content } = chatBackElements();
     if (!app || !content) return false;
 
-    chatBackCommitInFlight = true;
+    const sourceRoot=content.firstElementChild;chatBackCommitInFlight = true;
     const token = ++chatBackVisualToken;
     app.classList.add('fp-chat-back-anim');
     content.style.transform = 'translate3d(105%,0,0)';
@@ -215,7 +215,7 @@
       finished = true;
       chatBackCommitInFlight = false;
       clearChatBackVisual();
-      runExistingChatListExit();
+      if(content.firstElementChild===sourceRoot)runExistingChatListExit();
     };
     content.addEventListener('transitionend', finish, { once: true });
     setTimeout(finish, 260);
@@ -260,12 +260,13 @@
     if(dialog)return route192('checklist','modal',dialog,()=>window.FPChecklist189?.backDialog(dialog),dialog.querySelector('.fp-checklist-panel189')||dialog);
     // These are the existing modal roots, including unsupported surfaces:
     // if an unrelated modal is on top, never close a lower registered one.
-    const modalSelector='.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
+    const modalSelector='.fp-g230-modal,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay,.media-preview-overlay,.message-delete-overlay,.message-pin-overlay,.fp-pins114-screen,.fp-pins114-action-overlay,.fp-pins114-delete-overlay,.fp-room-media191,.fp-system145-overlay,.destructive-modal-overlay,[aria-modal="true"]';
     const nodes=[...document.querySelectorAll(modalSelector)].filter(visible192);
     const roots=nodes.filter(n=>!nodes.some(parent=>parent!==n&&parent.contains(n)));
     const ranked=roots.map((root,index)=>({root,index,z:Number(getComputedStyle(root).zIndex)||0})).sort((x,y)=>x.z-y.z||x.index-y.index);
     const root=ranked.at(-1)?.root;
     if(root){
+      if(root.matches('.fp-g230-modal'))return route192('group-sheet','modal',root,()=>window.FPGroups230?.backModal(),root.querySelector('.fp-g230-sheet')||root);
       if(root.matches('.fp221-modal'))return route192('expressions-modal','modal',root,()=>window.FPExpressions221?.closeModal(),root.querySelector('.fp221-dialog')||root);
       if(root.matches('.fp-read216-overlay'))return route192('read216','modal',root,()=>window.FPRead216?.back(),root.querySelector('.fp-read216-sheet')||root);
       if(root.matches('.fp-forward214-overlay'))return route192('forward214','modal',root,()=>window.FPForward214?.back(),root.querySelector('.fp-fwd214-panel')||root);
@@ -280,6 +281,7 @@
       if(root.matches('.fp-scheduled193-overlay'))return route192('scheduled','modal',root,()=>window.FPScheduled193?.close(),root.querySelector('.fp-scheduled193-panel')||root);
       return null; // existing system-chat and other unrelated modal behavior stays unchanged
     }
+    const groupPage=lastVisible192('.fp-g230-shell:not([data-group-chat230])');if(groupPage&&top==='modal')return route192('group-page','modal',groupPage,()=>window.FPGroups230?.back());
     if(top==='modal'||top==='viewer')return null;
     const context=lastVisible192('.message-context-root');
     if(context){
@@ -631,7 +633,7 @@
     if (current.mode === "chat") {
       if (!chatIsOpen()) return;
       document.activeElement?.blur?.();
-      if (!commitChatBackVisual()) runExistingChatListExit();
+      if(window.FPGroups230?.backExpressions()){resetChatBackVisual(false);return;}if (!commitChatBackVisual()) runExistingChatListExit();
       return;
     }
 

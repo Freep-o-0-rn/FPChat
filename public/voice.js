@@ -357,7 +357,7 @@
     const current = Math.max(0, Math.min(duration || Infinity, Number(currentTime) || 0));
     const time = root.querySelector('.fp-voice-time');
     const entry = voiceMessages.get(String(root.dataset.messageId || ''));
-    const waveform = entry?.waveform || defaultWaveform(root.dataset.messageId || 'voice');
+    const waveform = root._groupVoice230?.waveform || entry?.waveform || defaultWaveform(root.dataset.messageId || 'voice');
     drawWaveform(root.querySelector('.fp-voice-waveform'), waveform, duration > 0 ? current / duration : 0);
     if (time) time.textContent = duration > 0 ? `${formatDuration(current)} / ${formatDuration(duration)}` : formatDuration(current);
   }
@@ -398,6 +398,24 @@
     canvas.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); });
   }
 
+  function createVoicePlayer230(messageId,duration){
+    const root = document.createElement('div');
+    root.className = 'fp-voice-player';
+    root.dataset.messageId = String(messageId);
+    root.dataset.duration = String(duration);
+    root.innerHTML = `
+      <button type="button" class="fp-voice-play" aria-label="Воспроизвести голосовое">${PLAY_SVG}</button>
+      <div class="fp-voice-main">
+        <canvas class="fp-voice-waveform" aria-label="Перемотка голосового сообщения"></canvas>
+        <div class="fp-voice-footer">
+          <span class="fp-voice-time">0:00 / ${formatDuration(duration)}</span>
+          <button type="button" class="fp-voice-speed">${speedLabel(playbackSpeed())}</button>
+        </div>
+      </div>`;
+
+    return root;
+  }
+
   function decorateVoiceMessage(messageId) {
     const entry = voiceMessages.get(String(messageId));
     const messageEl = findMessageElement(messageId);
@@ -416,19 +434,7 @@
     bubble.querySelector('.message-text')?.remove();
 
     const duration = Math.max(0, Number(entry.media?.duration_seconds || 0) || 0);
-    const root = document.createElement('div');
-    root.className = 'fp-voice-player';
-    root.dataset.messageId = String(messageId);
-    root.dataset.duration = String(duration);
-    root.innerHTML = `
-      <button type="button" class="fp-voice-play" aria-label="Воспроизвести голосовое">${PLAY_SVG}</button>
-      <div class="fp-voice-main">
-        <canvas class="fp-voice-waveform" aria-label="Перемотка голосового сообщения"></canvas>
-        <div class="fp-voice-footer">
-          <span class="fp-voice-time">0:00 / ${formatDuration(duration)}</span>
-          <button type="button" class="fp-voice-speed">${speedLabel(playbackSpeed())}</button>
-        </div>
-      </div>`;
+    const root=createVoicePlayer230(messageId,duration);
 
     meta.before(root);
     messageEl.dataset.fpVoiceDecorated = '1';
@@ -589,7 +595,7 @@
     setPlayIcon(button, 'loading');
 
     try {
-      const loaded = await loadVoiceUrl(messageId);
+      const group=root._groupVoice230;if(group&&!group.current())return;const loaded = group?{url:group.url,duration:group.duration}:await loadVoiceUrl(messageId);
       if (generation !== playbackGeneration || !root.isConnected) return;
       const audio = new Audio(loaded.url);
       audio.preload = 'metadata';
@@ -797,27 +803,28 @@
     bar.classList.remove('fp-voice-cancel-arming', 'fp-voice-lock-arming');
   }
 
+  const groupVoice230=new WeakMap();
   function syncComposer(form) {
     if (!form?.isConnected) return;
-    const input = form.querySelector('#msgInput');
-    const send = form.querySelector('#sendBtn');
+    const input = form.querySelector('#msgInput,#groupMsgInput230');
+    const send = form.querySelector('#sendBtn,#groupSendBtn230');
     if (!input || !send) return;
-    const empty = !String(input.value || '').trim()&&form.dataset.forward214!=='1';
-    send.disabled = empty;
+    const group=groupVoice230.get(form);const empty = !String(input.value || '').trim()&&form.dataset.forward214!=='1'&&!group?.hasFiles();
+    send.disabled = empty||!!group&&!group.canSend();
     const mic = form.querySelector('.fp-voice-record-btn');
     if (!mic) return;
-    const view = form.closest('.chat-view');
+    const view = form.closest('.chat-view,.fp-g230-shell[data-group-chat230]');
     const closed = view?.classList.contains('room-closed') === true;
     const editing = view?.classList.contains('fp-editing-message') === true;
     const currentBusy = Boolean(recordingState || uploadInFlight || previewState);
     form.classList.toggle('fp-voice-mic-mode', empty && !editing && !closed && !currentBusy);
-    mic.disabled = editing || closed || currentBusy || !empty;
+    mic.disabled = editing || closed || currentBusy || !empty || !!group&&!group.canRecord();
   }
 
   function mountComposerVoiceUi177(form) {
     if (!form) return false;
-    const send = form.querySelector('#sendBtn');
-    const input = form.querySelector('#msgInput');
+    const send = form.querySelector('#sendBtn,#groupSendBtn230');
+    const input = form.querySelector('#msgInput,#groupMsgInput230');
     if (!send || !input) return false;
 
     const mic = document.createElement('button');
@@ -951,8 +958,9 @@
 
   async function beginPressRecording(event, form, mic) {
     if (pendingPress || recordingState || uploadInFlight || previewState) return;
-    const roomId = currentRoomId();
-    const deviceId = roomDeviceId(roomId);
+    const group=groupVoice230.get(form);if(group&&(!group.current()||!group.canRecord()))return;
+    const roomId = group?'group230:'+group.id:currentRoomId();
+    const deviceId = group?'group230':roomDeviceId(roomId);
     if (!roomId || !deviceId) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       alert('Запись голосовых сообщений не поддерживается этим браузером.');
@@ -988,7 +996,7 @@
       return;
     }
 
-    if (pendingPress !== session || session.released || session.cancelled || currentRoomId() !== roomId) {
+    if (pendingPress !== session || session.released || session.cancelled || (group?!group.current():currentRoomId() !== roomId)) {
       releaseMicrophoneStream182(stream);
       if (pendingPress === session) pendingPress = null;
       syncComposer(form);
@@ -1008,7 +1016,7 @@
     }
 
     const rec = {
-      roomId,
+      group,roomId,
       deviceId,
       form,
       mic,
@@ -1052,7 +1060,7 @@
     }
 
     startLiveAnalyser(rec);
-    startLocalActivity(roomId, 'recording_audio');
+    if(!group)startLocalActivity(roomId, 'recording_audio');
     setRecordingUi(rec, 'hold', false);
     rec.timer = setInterval(() => setRecordingUi(rec, rec.locked ? 'locked' : 'hold', false), 100);
     rec.maxTimer = setTimeout(() => stopRecording(rec.locked ? 'preview' : 'send'), MAX_RECORDING_MS);
@@ -1239,6 +1247,7 @@
   }
 
   function dispatchReadyVoice177(data) {
+    if(data.group){if(!data.group.current()||uploadInFlight)return false;uploadInFlight=true;syncComposer(data.form);return Promise.resolve().then(()=>data.group.send(data)).catch(()=>false).finally(()=>{uploadInFlight=false;syncComposer(data.form);});}
     const manager = window.FPSendManager177;
     if (!manager?.dispatch) return false;
     return manager.dispatch(() => uploadAndSendVoice(data));
@@ -1259,7 +1268,8 @@
     setRecordingUi(rec, 'off', false);
 
     const durationMs = Math.max(0, performance.now() - rec.startedAt);
-    stopLocalActivity('recording_audio');
+    if(!rec.group)stopLocalActivity('recording_audio');
+    if(rec.group&&!rec.group.current())return;
     if (rec.finalAction === 'cancel' || durationMs < MIN_RECORDING_MS || !rec.chunks.length) {
       syncComposer(rec.form);
       return;
@@ -1279,7 +1289,7 @@
     if (!waveform.length) waveform = defaultWaveform(`${durationMs}:${blob.size}`);
 
     const data = {
-      roomId: rec.roomId,
+      group:rec.group,roomId: rec.roomId,
       deviceId: rec.deviceId,
       form: rec.form,
       blob,
@@ -1288,13 +1298,14 @@
       waveform
     };
 
+    if(rec.group&&!rec.group.current())return;
     if (rec.finalAction === 'preview') {
       showPreview(data);
       return;
     }
 
     const sent = await dispatchReadyVoice177(data);
-    if (!sent) {
+    if (!sent&&(!data.group||data.group.current())) {
       showPreview(data);
       alert('Не удалось отправить голосовое сообщение. Запись сохранена в предпросмотре — можно повторить отправку.');
     }
@@ -1484,7 +1495,23 @@
   lastRoomId = currentRoomId();
   if (lastRoomId) void refreshVoiceSnapshot(lastRoomId);
 
+  function groupPlayer230(data){
+    const messageId='group230:'+data.attachmentId,duration=Math.max(0,Math.min(3600,Number(data.duration)||0)),root=createVoicePlayer230(messageId,duration);
+    root._groupVoice230={...data,duration,waveform:Array.isArray(data.waveform)?normalizeWaveform(data.waveform,WAVEFORM_POINTS):null};
+    root.dataset.groupVoice230=data.groupId;
+    const play=root.querySelector('.fp-voice-play'),speed=root.querySelector('.fp-voice-speed'),canvas=root.querySelector('.fp-voice-waveform');
+    play.onclick=e=>{e.preventDefault();e.stopPropagation();if(data.current())void toggleVoicePlayback(messageId,root);};
+    speed.onclick=e=>{e.preventDefault();e.stopPropagation();cyclePlaybackSpeed();};
+    bindWaveformSeek(canvas,()=>Number(root.dataset.duration)||0,(ratio,seconds)=>{root.dataset.pendingSeek=String(ratio);if(activePlayback?.messageId===messageId){try{activePlayback.audio.currentTime=ratio*seconds;}catch{}}renderPlayerProgress(root,ratio*seconds,seconds);});
+    requestAnimationFrame(()=>{if(root.isConnected)renderPlayerProgress(root,0,duration);});
+    if(!root._groupVoice230.waveform?.length)void extractWaveformFromBlob(data.blob).then(waveform=>{if(root.isConnected&&data.current()&&waveform.length){root._groupVoice230.waveform=waveform;renderPlayerProgress(root,activePlayback?.root===root?activePlayback.audio.currentTime:0,Number(root.dataset.duration)||0);}});
+    return root;
+  }
+
   window.FPVoice = {
+    groupPlayer:groupPlayer230,stopGroupPlayback(groupId){if(activePlayback?.root?._groupVoice230?.groupId===groupId)stopActivePlayback(false);},releaseGroupPlayer(root){if(activePlayback?.root===root)stopActivePlayback(false);},
+    mountGroup(form,adapter){groupVoice230.set(form,adapter);ensureComposer(form);syncComposer(form);},
+    unmountGroup(form){if(!form)return;if(pendingPress?.form===form){pendingPress.cancelled=true;pendingPress.released=true;pendingPress=null;}if(recordingState?.form===form)stopRecording('cancel');if(previewState?.form===form)clearPreview(false);unmountComposer(form);groupVoice230.delete(form);},
     isMigrationBusy: () => Boolean(pendingPress || recordingState || uploadInFlight || previewState),
     // Build 175: programmatic text changes use the same UI owner as native input.
     // Do not dispatch synthetic input: that would also run typing/draft handlers.

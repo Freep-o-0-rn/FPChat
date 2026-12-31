@@ -41,11 +41,11 @@
       z-index: 12;
     }
 
-    #sendForm.fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-cancel-ui125 {
+    :is(#sendForm,#groupSendForm230).fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-cancel-ui125 {
       display: flex;
     }
 
-    #sendForm.fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-record-hint {
+    :is(#sendForm,#groupSendForm230).fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-record-hint {
       visibility: hidden !important;
       flex: 0 0 0 !important;
       width: 0 !important;
@@ -58,7 +58,7 @@
     }
 
     /* Keep the live red waveform inside its own visual zone and away from the right touch area. */
-    #sendForm.fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-live-waveform {
+    :is(#sendForm,#groupSendForm230).fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-live-waveform {
       flex: 1 1 0 !important;
       width: auto !important;
       min-width: 28px !important;
@@ -117,7 +117,7 @@
         padding-right: 8px;
         gap: 4px;
       }
-      #sendForm.fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-live-waveform {
+      :is(#sendForm,#groupSendForm230).fp-voice-recording:not(.fp-voice-locked):not(.fp-voice-processing) .fp-voice-live-waveform {
         margin-right: 46px !important;
         min-width: 24px !important;
       }
@@ -143,7 +143,7 @@
     return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
   }
 
-  function ensureUi(form = document.getElementById('sendForm')) {
+  function ensureUi(form = document.getElementById('sendForm')||document.getElementById('groupSendForm230')) {
     const bar = form?.querySelector('.fp-voice-recording-bar');
     if (!bar) return null;
     let ui = bar.querySelector('.fp-voice-cancel-ui125');
@@ -165,9 +165,9 @@
    * stop this synthetic event before app.js' normal input handler so drafts,
    * rendering and scroll behaviour are untouched.
    */
-  function syncVoiceComposerState(form = document.getElementById('sendForm')) {
+  function syncVoiceComposerState(form = document.getElementById('sendForm')||document.getElementById('groupSendForm230')) {
     if (!form?.isConnected) return;
-    const input = form.querySelector('#msgInput');
+    const input = form.querySelector(':is(#msgInput,#groupMsgInput230)');
     const mic = form.querySelector('.fp-voice-record-btn');
     if (!input || !mic) return;
 
@@ -176,7 +176,7 @@
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  function scheduleVoiceComposerSync(form = document.getElementById('sendForm')) {
+  function scheduleVoiceComposerSync(form = document.getElementById('sendForm')||document.getElementById('groupSendForm230')) {
     if (!form) return;
     const previous = composerSyncTimers.get(form);
     previous?.forEach((timer) => clearTimeout(timer));
@@ -203,7 +203,7 @@
   function begin(event) {
     const mic = event.target?.closest?.('.fp-voice-record-btn');
     if (!mic) return;
-    const form = mic.closest('#sendForm');
+    const form = mic.closest(':is(#sendForm,#groupSendForm230)');
     if (!form) return;
     ensureUi(form);
     gesture = {
@@ -266,9 +266,9 @@
         for (const node of record.addedNodes || []) {
           if (node.nodeType !== 1) continue;
           if (
-            node.id === 'sendForm' ||
+            ['sendForm','groupSendForm230'].includes(node.id) ||
             node.matches?.('.fp-voice-record-btn') ||
-            node.querySelector?.('#sendForm, .fp-voice-record-btn')
+            node.querySelector?.(':is(#sendForm,#groupSendForm230), .fp-voice-record-btn')
           ) {
             composerChanged = true;
             break;

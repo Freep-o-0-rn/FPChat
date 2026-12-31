@@ -38,7 +38,7 @@ exports.run = async function run(task,{engine='chromium',hostname='127.0.0.1'}={
       server.once('error', reject);
       server.once('exit', code => {clearTimeout(timer);reject(Error(`Server exited: ${code}`));});
     });
-    browser = engine==='webkit' ? await playwright.webkit.launch({headless:true}) : await playwright.chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined, args:['--no-sandbox','--disable-dev-shm-usage']});
+    browser = engine==='webkit' ? await playwright.webkit.launch({headless:true}) : await playwright.chromium.launch({headless:true, executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined, args:['--no-sandbox','--disable-dev-shm-usage',...(process.env.FPCHAT_TEST_FAKE_MIC==='1'?['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']:[])]});
     const errors = [];
     const origin = `http://${hostname}:${port}`;
     const newClient = async (prepare) => {

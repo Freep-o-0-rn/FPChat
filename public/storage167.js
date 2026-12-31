@@ -179,6 +179,46 @@
     }
   }
 
+  // Synthetic cache keys are never fetched or exposed through the fetch
+  // wrapper. Only authenticated group attachment reads can use this API.
+  function groupInfo230(value){
+    try{const url=new URL(typeof value==='string'?value:value.url,location.href);const match=url.pathname.match(/^\/__fpchat_cache230\/([a-f0-9-]{36})\/(image|video|audio|file|gif|sticker)$/i);
+      if(url.origin!==location.origin||!match||url.search||url.hash)return null;
+      return {url:url.href,publicId:match[1],kind:match[2].toLowerCase(),endpoint:'blob',request:new Request(url.href)};
+    }catch{return null;}
+  }
+  async function groupCipher230({attachmentId,kind,authorize,download,current}){
+    const info=groupInfo230('/__fpchat_cache230/'+attachmentId+'/'+normalizeKind(kind));
+    const live=()=>Boolean(current?.())&&!cacheClearing();
+    if(!live())throw Error('GROUP_MEDIA_CANCELLED');
+    let cache=null,cached=null;
+    if(info&&cacheSupported())try{
+      cache=await caches.open(CACHE_NAME);
+      if(isExpired(metaMap()[info.url])){await cache.delete(info.request);const meta=metaMap();delete meta[info.url];safeJsonWrite(META_KEY,meta);}
+      else cached=await cache.match(info.request);
+    }catch{}
+    if(!live())throw Error('GROUP_MEDIA_CANCELLED');
+    if(cached){
+      // The server checks membership, history floor, attachment and message
+      // deletion every time. Never return local ciphertext on auth failure.
+      await authorize();
+      if(!live())throw Error('GROUP_MEDIA_CANCELLED');
+      const sealed=await cached.text();
+      if(!live())throw Error('GROUP_MEDIA_CANCELLED');
+      recordCacheEntry(info,cached.headers.get('content-length'),{kind:info.kind});
+      return sealed;
+    }
+    const sealed=await download();
+    if(!live())throw Error('GROUP_MEDIA_CANCELLED');
+    if(cache&&typeof sealed==='string')try{
+      const bytes=new TextEncoder().encode(sealed).byteLength;
+      if(live())await cache.put(info.request,new Response(sealed,{headers:{'content-type':'application/octet-stream','content-length':String(bytes)}}));
+      if(live())recordCacheEntry(info,bytes,{kind:info.kind});
+    }catch{}
+    if(!live())throw Error('GROUP_MEDIA_CANCELLED');
+    return sealed;
+  }
+
   function metaMap() {
     return safeJsonRead(META_KEY, {});
   }
@@ -246,7 +286,7 @@
     const cache = await caches.open(CACHE_NAME);
     const requests = await cache.keys(), entries = [], initial = metaMap(), scannedAt = Date.now();
     for (const request of requests) {
-      const url = request.url, info = requestInfo(url);
+      const url = request.url, info = requestInfo(url)||groupInfo230(url);
       if (!info) continue; // Only encrypted chat media, never provider responses.
       const saved = initial[url] || {};
       const indexed = mediaIndex.get(info.publicId);
@@ -266,7 +306,7 @@
           bytesVerified = true;
         } catch {}
       }
-      const kind = mergeKind(saved.kind, indexed?.kind), stamp = Number(saved.cachedAt || 0) || scannedAt;
+      const kind = mergeKind(saved.kind, info.kind||indexed?.kind), stamp = Number(saved.cachedAt || 0) || scannedAt;
       entries.push({request, url, publicId:info.publicId, endpoint:info.endpoint, kind, bytes, bytesVerified,
         cachedAt: stamp, lastAccessAt: Number(saved.lastAccessAt || stamp)});
     }
@@ -496,6 +536,7 @@
   const API = Object.freeze({
     cacheName: CACHE_NAME,
     getStats,
+    groupCipher230,
     clearCache,
     cleanupExpired,
     getRetentionDays,

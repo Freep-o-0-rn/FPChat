@@ -46,18 +46,18 @@
 
       /* iOS already reserves its keyboard/input-assistant region. Keeping the
          home-indicator safe area here as well creates an extra dark strip. */
-      html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .composer {
+      html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer {
         padding-bottom: 8px !important;
       }
 
-      html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .new-messages-pill {
+      html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport :is(.chat-view,.fp-g230-shell[data-group-chat230]) .new-messages-pill {
         bottom: calc(72px + var(--fp-media212-dock-space, 0px)) !important;
       }
 
       /* Avoid a transition from visually stretching the composer while the
          keyboard itself animates. Textarea height animation stays untouched. */
-      html.fp-keyboard-opening #appRoot.fpchat-mobile-chat-viewport .chat-view .composer,
-      html.fp-keyboard-closing #appRoot.fpchat-mobile-chat-viewport .chat-view .composer {
+      html.fp-keyboard-opening #appRoot.fpchat-mobile-chat-viewport :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer,
+      html.fp-keyboard-closing #appRoot.fpchat-mobile-chat-viewport :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer {
         transition: none !important;
       }
     }
@@ -94,8 +94,7 @@
 
   const chatIsOpen = () => Boolean(
     mobileQuery.matches
-    && document.querySelector('.chat-view')
-    && document.getElementById('messages')
+    && (document.querySelector('.chat-view')&&document.getElementById('messages')||document.querySelector('.fp-g230-shell[data-group-chat230]'))
   );
 
   function setTransitionClass(opening) {

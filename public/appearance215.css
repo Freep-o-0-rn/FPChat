@@ -9,13 +9,13 @@ html,body{background-color:var(--fp-surface215)}
   body #appRoot .chat-list-top{padding-top:12px}
   body #appRoot #sidebar{padding-top:env(safe-area-inset-top,0px)}
 }
-body #appRoot #messages > .bubble-wrap.msg > .bubble,body .message-context-copy > .bubble{border-radius:calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) max(2px,calc(var(--fp-radius215) - 8px))}
-body #appRoot #messages > .bubble-wrap.msg.mine > .bubble,body .message-context-copy.mine > .bubble{border-radius:calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) max(2px,calc(var(--fp-radius215) - 8px)) calc(var(--fp-radius215) - 2px)}
+body #appRoot #messages > .bubble-wrap.msg > .bubble,body #appRoot .fp-g230-message > .fp-g230-bubble,body .message-context-copy > .bubble{border-radius:calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) max(2px,calc(var(--fp-radius215) - 8px))}
+body #appRoot #messages > .bubble-wrap.msg.mine > .bubble,body #appRoot .fp-g230-message.mine > .fp-g230-bubble,body .message-context-copy.mine > .bubble{border-radius:calc(var(--fp-radius215) - 2px) calc(var(--fp-radius215) - 2px) max(2px,calc(var(--fp-radius215) - 8px)) calc(var(--fp-radius215) - 2px)}
 body :is(.fp-settings131-card,.fp-settings131-group,.p-card206,.fp-profile144-sheet,.fp-fwd214-panel,.fp-fwd214-bar,.fp-fwd214-btn:not(.fp-fwd214-icon),.message-context-menu,.message-delete-dialog,.media-preview-sheet,.fp-loc-dialog194:not(.fp-loc-fullscreen194) .fp-loc-panel194,.fp-checklist-panel189,.destructive-modal){border-radius:var(--fp-radius215)}
 body .fp-settings131 .fp-settings131-card,body .fp-settings131 .fp-settings131-group{--p-round:var(--fp-radius215)}
-body #messages .bubble .message-text,body .message-context-copy .bubble .message-text{font-size:var(--fp-font215);line-height:1.36}
+body #messages .bubble .message-text,body #appRoot .fp-g230-bubble .message-text,body .message-context-copy .bubble .message-text{font-size:var(--fp-font215);line-height:1.36}
 body #messages .fp-checklist189 .fp-checklist-item189,body #messages .fp-checklist189 .fp-checklist-title189{font-size:var(--fp-font215)}
-body #appRoot #msgInput{font-size:max(16px,var(--fp-font215));line-height:1.36}
+body #appRoot :is(#msgInput,#groupMsgInput230){font-size:max(16px,var(--fp-font215));line-height:1.36}
 body #appRoot .content.chat-content{background-image:var(--fp-wallpaper215);background-color:var(--g202-bg);background-position:center;background-size:cover;background-repeat:no-repeat}
 :root[data-fp-wallpaper215=gradient],.fp-wallpaper215-preview[data-paper=gradient]{--fp-wallpaper215:radial-gradient(ellipse at 80% 12%,#a7c7e2,transparent 65%),linear-gradient(145deg,#e7edf7,#a6c3dc)}
 :root[data-theme=dark][data-fp-wallpaper215=gradient],:root[data-theme=dark] .fp-wallpaper215-preview[data-paper=gradient]{--fp-wallpaper215:radial-gradient(ellipse at 80% 12%,#385779,transparent 64%),linear-gradient(145deg,#0e1829,#1a304b)}

@@ -5,7 +5,7 @@
 .fp-expression221-button svg{width:22px;height:22px;flex-shrink:0}
 /* Build 222: one uninterrupted glass panel; back remains independent.
    Use the existing theme tokens and keep the viewport/safe-area owners. */
-body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 {
   --fp222-back:46px;
   --fp222-avatar:40px;
   --fp222-control:42px;
@@ -13,8 +13,8 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {
   min-height:68px;padding:7px max(10px,env(safe-area-inset-right,0px)) 7px max(10px,env(safe-area-inset-left,0px));
   background:transparent;border:0;border-radius:0;box-shadow:none;
 }
-body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > #backMob,
-body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-glass {
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 > :is(#backMob,#groupBack230),
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 > .fp-header222-glass {
   box-sizing:border-box;
   background-color:color-mix(in srgb,var(--g202-surface,var(--panel)) 84%,transparent);
   background-image:linear-gradient(145deg,color-mix(in srgb,var(--g202-link,var(--accent)) 13%,transparent),var(--g202-glint,transparent) 36%,transparent 78%);
@@ -24,15 +24,15 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-gl
   backdrop-filter:blur(14px) saturate(1.12);
   color:var(--g202-text,var(--text));
 }
-body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > #backMob {
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 > :is(#backMob,#groupBack230) {
   display:inline-flex;align-items:center;justify-content:center;flex:0 0 var(--fp222-back);
   width:var(--fp222-back);height:var(--fp222-back);padding:0;border-radius:50%;
   position:relative;inset:auto;transform:none;
 }
-body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > #backMob > svg {
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 > :is(#backMob,#groupBack230) > svg {
   width:23px;height:23px;flex:none;
 }
-body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-glass {
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 > .fp-header222-glass {
   display:flex;align-items:center;justify-content:space-between;gap:5px;
   flex:1 1 0;min-width:0;min-height:52px;padding:4px 6px 4px 7px;border-radius:999px;
 }
@@ -78,14 +78,14 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-gl
 #appRoot .chat-header.fp-header222 #reloadBtn.fp-refresh-error206 {color:var(--danger,#d66)}
 #appRoot .chat-header.fp-header222 .chat-header-actions > button:hover,
 #appRoot .chat-header.fp-header222 .chat-header-actions > button:focus-visible {background:var(--g202-active,var(--panel))}
-#appRoot .chat-header.fp-header222 #backMob:focus-visible,
+#appRoot .chat-header.fp-header222 :is(#backMob,#groupBack230):focus-visible,
 #appRoot .chat-header.fp-header222 .p-header206:focus-visible {outline:2px solid var(--g202-link,var(--accent));outline-offset:2px}
 @media(max-width:900px){
-  body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {min-height:58px;padding-block:5px}
+  body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 {min-height:58px;padding-block:5px}
 }
 @media(max-width:350px){
-  body #appRoot[data-pane] .chat-view .chat-header.fp-header222 {--fp222-back:44px;--fp222-avatar:34px;--fp222-control:39px;gap:7px;padding-inline:max(7px,env(safe-area-inset-left,0px)) max(7px,env(safe-area-inset-right,0px))}
-  body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-glass {gap:2px;padding-inline:5px 3px}
+  body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 {--fp222-back:44px;--fp222-avatar:34px;--fp222-control:39px;gap:7px;padding-inline:max(7px,env(safe-area-inset-left,0px)) max(7px,env(safe-area-inset-right,0px))}
+  body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header.fp-header222 > .fp-header222-glass {gap:2px;padding-inline:5px 3px}
   #appRoot .chat-header.fp-header222 .fp-header222-glass > .p-header-box206 {padding-left:calc(var(--fp222-avatar) + 6px)}
   #appRoot .chat-header.fp-header222 #roomInfo191 {font-size:15px}
 }
@@ -156,8 +156,8 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-gl
 
 /* 223: only the expression keyboard owns these local offsets. The regular
    chat composer and the global safe-area/viewport calculations stay intact. */
-#appRoot .chat-view.fp-expression221-open .composer {padding-bottom:6px;gap:9px}
-#appRoot .chat-view.fp-expression221-open:not(.fp223-keyboard-handoff) #sendForm.fp-voice-mic-mode .fp-voice-record-btn {display:none!important}
+#appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]).fp-expression221-open .composer {padding-bottom:6px;gap:9px}
+#appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]).fp-expression221-open:not(.fp223-keyboard-handoff) :is(#sendForm,#groupSendForm230).fp-voice-mic-mode .fp-voice-record-btn {display:none!important}
 #appRoot .composer .fp-expression221-expand {flex:0 0 46px;width:46px;height:46px;align-self:flex-end}
 #appRoot .composer:not(.fp-voice-mic-mode) .fp-expression221-expand {flex:0 0 34px;width:34px;height:34px;min-width:34px;padding:4px;align-self:center}
 #appRoot .fp-expression221 {height:clamp(238px,calc(36dvh + 28px),368px);max-height:calc(var(--fpchat-visible-height,100dvh) - 108px);padding-bottom:0;animation:none}
@@ -249,3 +249,5 @@ body #appRoot[data-pane] .chat-view .chat-header.fp-header222 > .fp-header222-gl
 #appRoot .fp2262-gif-image .media-thumb{object-fit:contain}
 #appRoot .fp2262-gif-message .fp223-gif-status{position:absolute;inset:0;display:grid;place-items:center}
 :is(#appRoot .fp2262-gif-message,body .message-context-copy.fp2262-gif-message) [hidden]{display:none!important}
+
+#appRoot .fp-expression221-full :is(.fp-g230-pin,.fp-g230-error,.fp-g230-reply,.fp-g230-pending){display:none!important}

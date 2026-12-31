@@ -136,10 +136,16 @@ function installMessaging(ctx){
     const reader=mine&&read===1?sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=?').get(row.id):null;
     const readerMember=reader?byMember(g.id,reader.member_id):null;
     const readAt=readerMember&&!hiddenRead(readerMember.principal)?reader.read_at:null;
+    const canForward=forwardAllowed(g,m,row)&&canMember(g,m,'forward');
     const replied=row.reply_id?msg(g,row.reply_id):null;
     const reply=replied&&replied.epoch>=m.history_floor&&!replied.deleted?replied.id:null;
     return {id:row.id,clientId:row.client_id,epoch:row.epoch,kind:row.kind,sealed:row.deleted?null:row.sealed,mine,author,
-      created:row.created,edited:row.edited,deleted:!!row.deleted,replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,readAt};
+      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,readAt};
+  }
+  function forwardAllowed(g,m,row){
+    if(row.deleted)return false;const author=byMember(g.id,row.sender);if(!author)return false;
+    const original=row.forward_author||author.principal;if(author.id===m.id&&original===m.principal)return true;
+    try{const policy=require('./forward-privacy215').store(db);return (author.id===m.id||!policy.blocked(author.principal))&&(original===m.principal||!policy.blocked(original));}catch{return false;}
   }
   function hiddenRead(p){
     // Reuse the existing account/device privacy policy; if unavailable fail closed.
@@ -149,6 +155,7 @@ function installMessaging(ctx){
       if(row)return !!row.hidden;
       if(key.startsWith('account:')){
         const a=key.slice(8);
+        if(sql('SELECT hidden FROM read_privacy216 WHERE owner_key=?').get('device:'+p)?.hidden===1)return true;
         return !!sql(`SELECT 1 FROM read_privacy216 WHERE hidden=1 AND owner_key IN (
           SELECT 'device:'||principal FROM accounts200 WHERE id=? UNION ALL SELECT 'device:'||principal FROM account_guests200 WHERE account=?) LIMIT 1`).get(a,a);
       }
@@ -228,7 +235,18 @@ function installMessaging(ctx){
       JOIN group_members230 m ON m.id=r.recipient WHERE r.group_id=? AND x.recipient=? AND m.active=1 AND m.history_floor<=r.epoch
       ORDER BY r.epoch DESC LIMIT 4`).all(g.id,m.id).map(x=>x.epoch);
     const pin=t.pin_message?msg(g,t.pin_message):null;
-    return {group:fullDto(g,a,m),messages:selected.map(r=>dto(g,m,r)),change:next,more,
+    // Refresh just the visible single-reader receipts when the existing
+    // always-show setting requests them, without fetching the history again.
+    const readPolicy=[];
+    if(b.readPolicyIds!==undefined){
+      check(Array.isArray(b.readPolicyIds)&&b.readPolicyIds.length<=50,'GROUP_VALUE');
+      for(const id of new Set(b.readPolicyIds)){
+        const r=msg(g,int(id));if(!r||r.sender!==m.id||r.deleted||r.epoch<m.history_floor)continue;
+        const readers=sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=? LIMIT 2').all(r.id),reader=readers.length===1?readers[0]:null,member=reader?byMember(g.id,reader.member_id):null;
+        readPolicy.push({id:r.id,readAt:member&&!hiddenRead(member.principal)?reader.read_at:null});
+      }
+    }
+    return {group:fullDto(g,a,m),messages:selected.map(r=>dto(g,m,r)),change:next,more,readPolicy,
       pin:pin&&pin.epoch>=m.history_floor&&!pin.deleted?pin.id:null,pendingEpochs:pending,
       epochReady:!!envelope(g.id,g.membership_revision,m.id),preview:preview(g,m)};
   }));
@@ -242,7 +260,8 @@ function installMessaging(ctx){
     allowCurrent(g,m,e,kind);packed(b.sealed,MAX_BODY);
     const files=b.attachments??[];
     check(Array.isArray(files)&&files.length<=10&&new Set(files).size===files.length,'GROUP_VALUE');
-    check(KIND.includes(kind)?files.length>0:files.length===0,'GROUP_ATTACHMENT');
+    const reference=b.expressionRef===true;
+    check(reference?kind==='gif_sticker'&&files.length===0:KIND.includes(kind)?files.length>0:files.length===0,'GROUP_ATTACHMENT');
     for(const file of files){
       const f=sql('SELECT * FROM group_attachments230 WHERE id=?').get(uuid(file));
       check(f&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&f.kind===kind,'GROUP_ATTACHMENT',409);
@@ -254,10 +273,9 @@ function installMessaging(ctx){
       const src=findGroup(b.forward.groupId),sm=needMember(src,a),row=visible(src,sm,b.forward.messageId);
       check(row.kind===kind,'GROUP_FORWARD_TYPE');
       const author=byMember(src.id,row.sender);
-      check(author&&(author.id===sm.id||!require('./forward-privacy215').store(db).blocked(author.principal)),'GROUP_FORWARD_FORBIDDEN',403);
+      check(forwardAllowed(src,sm,row)&&canMember(src,sm,'forward'),'GROUP_FORWARD_FORBIDDEN',403);
       // Preserve original author when forwarding an already forwarded message.
       forwardAuthor=row.forward_author||author.principal;
-      check(forwardAuthor===a.principal||!require('./forward-privacy215').store(db).blocked(forwardAuthor),'GROUP_FORWARD_FORBIDDEN',403);
       forwarded=row.forwarded||publicSender(row,src,sm).name;
     }
     if(!canMember(g,m,'bypass_slow')&&g.slow_seconds>0){
@@ -342,6 +360,8 @@ function installMessaging(ctx){
     const f=sql('SELECT * FROM group_attachments230 WHERE id=? AND group_id=?').get(id,g.id);
     check(f&&f.message_id&&f.epoch>=m.history_floor,'GROUP_ATTACHMENT_NOT_FOUND',404);
     visible(g,m,f.message_id);
+    // A cached encrypted copy is usable only after this same access check.
+    if(b.authorizeOnly===true){check(fs.existsSync(fileName(id)),'GROUP_ATTACHMENT_NOT_FOUND',404);return {authorized:true};}
     let sealed;try{sealed=fs.readFileSync(fileName(id),'utf8');}catch{check(false,'GROUP_ATTACHMENT_NOT_FOUND',404);}
     return {sealed};
   });

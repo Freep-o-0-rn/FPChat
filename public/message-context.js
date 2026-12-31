@@ -29,7 +29,7 @@
   }
 
   function getMessageElement(target) {
-    return target?.closest?.('.bubble-wrap.msg') || null;
+    return target?.closest?.('.bubble-wrap.msg,.fp-g230-message:not(.message-context-copy)[data-message230]') || null;
   }
 
   function getMessageId(messageEl) {
@@ -639,6 +639,13 @@
     const menu = document.createElement('div');
     menu.className = 'message-context-menu';
     menu.setAttribute('role', 'menu');
+    if(stateForMenu.group230){
+      for(const action of stateForMenu.group230.actions){
+        const b=buildMenuButton(action.icon,action.label,()=>{closeContext();return action.run();},action.cls);
+        if(action.eligible){b.hidden=true;void action.eligible().then(ok=>{if(b.isConnected)b.hidden=!ok;}).catch(()=>{});}
+        menu.append(b);
+      }return menu;
+    }
     menu.appendChild(buildMenuButton('↩', 'Ответить', replyToSelectedMessage));
     if(!stateForMenu.original.dataset.expression221&&stateForMenu.mediaKind!=='gif')menu.appendChild(buildMenuButton('⧉', 'Копировать', copySelectedContent));
     if (stateForMenu.mediaKind === 'image' && stateForMenu.mediaIndex != null) {
@@ -680,12 +687,13 @@
     try { hideMenu?.(); } catch {}
     const focused=document.activeElement;if(focused?.closest?.('.composer')&&focused.matches('input,textarea,[contenteditable=true]'))focused.blur();
 
-    const messageId = getMessageId(messageEl);
+    const isGroup=messageEl.matches('.fp-g230-message'),group=isGroup?window.FPGroups230?.contextDescriptor(messageEl,sourceTarget):null;if(isGroup&&!group)return;
+    const messageId = group?String(group.messageId):getMessageId(messageEl);
     if (!messageId) return;
-    const mediaIndex = getMediaIndex(sourceTarget, messageEl);
+    const mediaIndex = group?null:getMediaIndex(sourceTarget, messageEl);
     const mediaKind = getMediaKindFromDom(messageEl, mediaIndex);
-    const text = getMessageText(messageEl, messageId);
-    const messagesBox = document.getElementById('messages');
+    const text = group?group.text:getMessageText(messageEl, messageId);
+    const messagesBox = group?group.feed:document.getElementById('messages');
     const background = messagesBox ? { box: messagesBox } : null;
     const sourceRect = getOriginalMessageRect(messageEl);
     const boxRect = messagesBox?.getBoundingClientRect?.() || { left: 0, width: window.innerWidth };
@@ -705,9 +713,9 @@
     cluster.style.marginLeft = `${left}px`;
 
     const clone = makeContextClone(messageEl, mediaIndex);
-    syncReceiptPreview217(messageEl,clone);
+    if(group){root.dataset.fpGroup230=group.id;clone.classList.remove('has-next-by-author','continuation');}else syncReceiptPreview217(messageEl,clone);
     const nextState = {
-      root,
+      group230:group,root,
       scroll,
       stage,
       cluster,
@@ -752,6 +760,7 @@
     root.querySelector('.message-context-backdrop')?.addEventListener('click', () => closeContext());
     clone.addEventListener('click', (event) => {
       event.stopPropagation();
+      if(group){const tile=event.target.closest('[data-attachment230]');if(tile){closeContext();void group.openMedia(tile.dataset.attachment230);}return;}
       const tile = event.target.closest('.media-tile');
       if (!tile) return;
       const index = Number(tile.dataset.mediaIndex);
@@ -759,9 +768,9 @@
       void openViewerFromContext(index);
     });
 
-    if (mediaKind === 'image' && mediaIndex != null) {
+    if (!group&&mediaKind === 'image' && mediaIndex != null) {
       void fetchOriginalMediaBlob(messageId, mediaIndex).catch(() => {});
-    } else if (messageEl.querySelector('.media-grid')) {
+    } else if (!group&&messageEl.querySelector('.media-grid')) {
       void ensureMessageMedia(messageId);
     }
 
@@ -808,7 +817,7 @@
     for(const n of [scroll,clone,menu,...cluster.children])observer.observe(n);
     const changes=new MutationObserver(()=>{for(const child of cluster.children)observer.observe(child);schedule();});
     changes.observe(cluster,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
-    const receiptChanges=new MutationObserver(()=>syncReceiptPreview217(c.original,clone));
+    const receiptChanges=new MutationObserver(()=>{if(!c.group230)syncReceiptPreview217(c.original,clone);});
     receiptChanges.observe(c.original,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-status','hidden']});
     window.visualViewport?.addEventListener('resize',schedule);
     window.visualViewport?.addEventListener('scroll',schedule);
@@ -819,7 +828,7 @@
 
   document.addEventListener('contextmenu', (event) => {
     if(contextState&&event.target?.closest?.('.message-context-root')){event.preventDefault();event.stopImmediatePropagation();return;}
-    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line')) return;
+    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line,.fp-g230-reaction,.fp-g230-author-avatar,.fp-g230-author-line,.fp-g230-receipt,.fp-g230-read-time')) return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;
     event.preventDefault();
@@ -829,7 +838,7 @@
 
   document.addEventListener('touchstart', (event) => {
     if (contextState || event.touches?.length !== 1) return;
-    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line')) return;
+    if (event.target?.closest?.('.fp-reaction-pill188,.fp-checklist189,.fp-checklist-edit-toggle189,.fp-location194,.fp-read216-trigger,.fp-read216-line,.fp-g230-reaction,.fp-g230-author-avatar,.fp-g230-author-line,.fp-g230-receipt,.fp-g230-read-time')) return;
     if(window.FPGesture135&&FPGesture135.currentLayer(event,event.target)!=='chat')return;
     const messageEl = getMessageElement(event.target);
     if (!messageEl) return;
@@ -920,7 +929,7 @@
   });
 
   // Back/Escape must remain responsive during the action-only guard.
-  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,back:()=>{if(!contextState)return false;closeContext();return true;}});
+  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,openGroup:node=>openContext(node,node),closeGroup:id=>{if(contextState?.group230?.id!==id)return false;closeContext();return true;},back:()=>{if(!contextState)return false;closeContext();return true;}});
 
   window.FPDOM173?.on?.('chat', 'unmounted', () => {
     closeContextBoundary178();

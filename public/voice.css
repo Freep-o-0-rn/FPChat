@@ -27,8 +27,8 @@
   stroke-linejoin: round;
 }
 
-#sendForm.fp-voice-mic-mode #sendBtn { display: none !important; }
-#sendForm.fp-voice-mic-mode .fp-voice-record-btn { display: inline-flex; }
+:is(#sendForm,#groupSendForm230).fp-voice-mic-mode :is(#sendBtn,#groupSendBtn230) { display: none !important; }
+:is(#sendForm,#groupSendForm230).fp-voice-mic-mode .fp-voice-record-btn { display: inline-flex; }
 
 .fp-voice-recording-bar,
 .fp-voice-preview-bar {
@@ -49,7 +49,7 @@
   user-select: none;
 }
 
-#sendForm.fp-voice-recording {
+:is(#sendForm,#groupSendForm230).fp-voice-recording {
   position: relative;
   overflow: visible;
 }
@@ -62,14 +62,14 @@
 .fp-voice-recording-bar.hidden,
 .fp-voice-preview-bar.hidden { display: none !important; }
 
-#sendForm.fp-voice-recording .composer-attach,
-#sendForm.fp-voice-recording .composer-input-wrap,
-#sendForm.fp-voice-recording #sendBtn,
-#sendForm.fp-voice-recording .fp-voice-record-btn,
-#sendForm.fp-voice-previewing .composer-attach,
-#sendForm.fp-voice-previewing .composer-input-wrap,
-#sendForm.fp-voice-previewing #sendBtn,
-#sendForm.fp-voice-previewing .fp-voice-record-btn {
+:is(#sendForm,#groupSendForm230).fp-voice-recording .composer-attach,
+:is(#sendForm,#groupSendForm230).fp-voice-recording .composer-input-wrap,
+:is(#sendForm,#groupSendForm230).fp-voice-recording :is(#sendBtn,#groupSendBtn230),
+:is(#sendForm,#groupSendForm230).fp-voice-recording .fp-voice-record-btn,
+:is(#sendForm,#groupSendForm230).fp-voice-previewing .composer-attach,
+:is(#sendForm,#groupSendForm230).fp-voice-previewing .composer-input-wrap,
+:is(#sendForm,#groupSendForm230).fp-voice-previewing :is(#sendBtn,#groupSendBtn230),
+:is(#sendForm,#groupSendForm230).fp-voice-previewing .fp-voice-record-btn {
   display: none !important;
 }
 
@@ -175,20 +175,20 @@
 .fp-voice-record-stop,
 .fp-voice-record-send { display: none; }
 
-#sendForm.fp-voice-locked .fp-voice-record-delete,
-#sendForm.fp-voice-locked .fp-voice-record-stop,
-#sendForm.fp-voice-locked .fp-voice-record-send { display: inline-flex; }
+:is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-delete,
+:is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-stop,
+:is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-send { display: inline-flex; }
 
-#sendForm.fp-voice-locked .fp-voice-record-hint,
-#sendForm.fp-voice-locked .fp-voice-lock-cue { display: none; }
+:is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-hint,
+:is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-lock-cue { display: none; }
 
-#sendForm.fp-voice-processing .fp-voice-record-delete,
-#sendForm.fp-voice-processing .fp-voice-record-stop,
-#sendForm.fp-voice-processing .fp-voice-record-send,
-#sendForm.fp-voice-preview-sending .fp-voice-preview-delete,
-#sendForm.fp-voice-preview-sending .fp-voice-preview-send,
-#sendForm.fp-voice-preview-sending .fp-voice-preview-play,
-#sendForm.fp-voice-preview-sending .fp-voice-speed {
+:is(#sendForm,#groupSendForm230).fp-voice-processing .fp-voice-record-delete,
+:is(#sendForm,#groupSendForm230).fp-voice-processing .fp-voice-record-stop,
+:is(#sendForm,#groupSendForm230).fp-voice-processing .fp-voice-record-send,
+:is(#sendForm,#groupSendForm230).fp-voice-preview-sending .fp-voice-preview-delete,
+:is(#sendForm,#groupSendForm230).fp-voice-preview-sending .fp-voice-preview-send,
+:is(#sendForm,#groupSendForm230).fp-voice-preview-sending .fp-voice-preview-play,
+:is(#sendForm,#groupSendForm230).fp-voice-preview-sending .fp-voice-speed {
   opacity: .45;
   pointer-events: none;
 }
@@ -342,10 +342,10 @@
     height: 38px;
     flex-basis: 38px;
   }
-  #sendForm.fp-voice-locked .fp-voice-record-status {
+  :is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-status {
     gap: 5px;
   }
-  #sendForm.fp-voice-locked .fp-voice-live-waveform {
+  :is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-live-waveform {
     min-width: 24px;
   }
 }
@@ -354,8 +354,8 @@
   .fp-voice-message .bubble { max-width: 86vw; }
   .fp-voice-player { width: min(310px, 75vw); }
   .fp-voice-record-hint { max-width: 92px; }
-  #sendForm.fp-voice-locked .fp-voice-record-dot { display: none; }
-  #sendForm.fp-voice-locked .fp-voice-record-time { min-width: 30px; }
+  :is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-dot { display: none; }
+  :is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-record-time { min-width: 30px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

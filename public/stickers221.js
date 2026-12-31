@@ -64,16 +64,19 @@ function rendition(i,size='sm',type='gif'){return renditions(i,size,type)[0]?.ur
 const emotions=[['❤️','любовь'],['👍','согласие'],['👎','не нравится'],['🎉','праздник'],['😂','смех'],['😲','удивление'],['😢','грусть'],['😡','злость']];
 const emojis=[['Лица и эмоции','😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😋 😜 🤪 😎 🤓 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 😢 😭 😤 😠 😡 🤬 🤯 😳 🥺 😱 😨 😰 😴 🤔 🤭 🤫 🤗 🙄 😬 🤥 🤢 🤮 🤧 😷 🤒 🫠 🫡 💀 👻 🤡 💩'],['Жесты','👍 👎 👏 🙌 🤝 🤞 ✌️ 👌 🤌 👋 🤙 💪 🙏 🤟 🤘 ✊ 👊 🤛 🤜 ☝️ 👈 👉 👆 👇 🫶 🖐️ 🖖'],['Сердца','❤️ 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❤️‍🔥 💕 💞 💓 💗 💖 💘 💝'],['Животные','🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🦄 🐔 🐧 🐦 🦉 🐺 🐢 🦋 🐝 🐈 🐕'],['Еда','🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🍍 🥑 🍆 🍅 🍕 🍔 🍟 🌭 🍿 🍩 🍪 🎂 ☕ 🍵 🧃'],['Предметы','🎉 🎊 🎁 🎈 🎵 🎮 🎯 ⚽ 🏆 🚀 🚗 ✈️ 🌍 🔥 ⭐ 🌈 ☀️ 🌙 ❄️ ⚡ 💡 📱 💻 📷']];
 const tones=['','🏻','🏼','🏽','🏾','🏿'];
-const live=a=>a===active&&a.form.isConnected&&isRoomViewCurrent170(a.view);
-function insert(a,value){if(!live(a))return;const input=a.form.querySelector('#msgInput');const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;input.setRangeText(value,start,end,'end');input.dispatchEvent(new Event('input',{bubbles:true}));push('emoji-recent',value);}
-function erase(a){if(!live(a))return;const input=a.form.querySelector('#msgInput'),end=input.selectionEnd??0,start=input.selectionStart??end;if(start!==end)input.setRangeText('',start,end,'end');else if(start>0){const prefix=input.value.slice(0,start);const segments=typeof Intl.Segmenter==='function'?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(prefix)]:Array.from(prefix).map(segment=>({segment}));input.setRangeText('',start-(segments.at(-1)?.segment.length||1),start,'end');}input.dispatchEvent(new Event('input',{bubbles:true}));}
+const viewCurrent221=view=>view?.group230?view.group230.current():isRoomViewCurrent170(view);
+const input221=form=>form.querySelector('#msgInput,#groupMsgInput230');
+const live=a=>a===active&&a.form.isConnected&&viewCurrent221(a.view);
+function insert(a,value){if(!live(a))return;const input=input221(a.form);const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;input.setRangeText(value,start,end,'end');input.dispatchEvent(new Event('input',{bubbles:true}));push('emoji-recent',value);}
+function erase(a){if(!live(a))return;const input=input221(a.form),end=input.selectionEnd??0,start=input.selectionStart??end;if(start!==end)input.setRangeText('',start,end,'end');else if(start>0){const prefix=input.value.slice(0,start);const segments=typeof Intl.Segmenter==='function'?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(prefix)]:Array.from(prefix).map(segment=>({segment}));input.setRangeText('',start-(segments.at(-1)?.segment.length||1),start,'end');}input.dispatchEvent(new Event('input',{bubbles:true}));}
 const mark=async(item,kind,remove=false)=>{if(account())try{await api('mark',{id:item.id,kind,remove});}catch(e){throw e;}else{const list=arr(kind+'-ids').filter(id=>id!==item.id);if(!remove)list.unshift(item.id);write(scoped(kind+'-ids'),list.slice(0,100));}};
 function clearPanel(a){
   clearTimeout(a?.timer);a?.controller?.abort();a?.observer?.disconnect();a?.pagination?.disconnect();
   if(a){a.pagination=null;a.observer=null;a.mineGrid=null;a.mineLoading=false;}
   if(a?.body){a.body.querySelectorAll('img').forEach(img=>img.removeAttribute('src'));a.body.querySelectorAll('video[data-src]').forEach(releaseVideo226);a.body.replaceChildren();}
 }
-function pinIfAtBottom(){
+function pinIfAtBottom(view=active?.view){
+  if(view?.group230)return view.group230.pin?.();
   const box=document.getElementById('messages'),scroll=window.FPScroll173;
   if(!box||!scroll?.requestBottom||scroll.positionState?.mode()==='READ_HISTORY'||scroll.positionState?.interacting())return;
   if(typeof isMessagesAtBottom==='function'&&isMessagesAtBottom(box))return ()=>requestAnimationFrame(()=>{
@@ -101,7 +104,7 @@ function back(){
   if(['viewer','modal','context','selection','voice'].includes(window.FPLayer173?.topLayer?.()))return false;if(active.handoff){return close();}if(active.full){mode(active,false);return true;}return close();}
 function keyboard(a){
   if(!live(a)||a.handoff)return;
-  const input=a.form.querySelector('#msgInput'),pin=pinIfAtBottom();
+  const input=input221(a.form),pin=pinIfAtBottom();
   if(!input)return close();
   if(!matchMedia('(max-width:900px)').matches){close();input.focus({preventScroll:true});pin?.();return;}
   // Retain only the compact keyboard slot during the trusted focus gesture.
@@ -134,11 +137,11 @@ function bind(form,view){
   // must not independently close the native keyboard before the click.
   toggleBtn.addEventListener('pointerdown',e=>{if(e.button===0)e.preventDefault();});
   toggleBtn.onclick=e=>{e.preventDefault();e.stopPropagation();toggle({form,view});};
-  form.querySelector('#msgInput')?.addEventListener('focus',()=>{if(active?.form===form&&!active.handoff)keyboard(active);});
+  input221(form)?.addEventListener('focus',()=>{if(active?.form===form&&!active.handoff)keyboard(active);});
 }
 function open(form,view){
-  if(!isRoomViewCurrent170(view)||form.closest('.fp-editing-message,.room-closed')||form.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing'))return;
-  close();const pin=pinIfAtBottom(),toggle=form.querySelector('.composer-emoji'),input=form.querySelector('#msgInput');
+  if(!viewCurrent221(view)||form.closest('.fp-editing-message,.room-closed')||form.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing'))return;
+  close();const pin=pinIfAtBottom(view),toggle=form.querySelector('.composer-emoji'),input=input221(form);
   const panel=el('section','fp-expression221'),body=el('div','fp-expression221-body'),top=el('div','fp-expression221-top'),switcher=el('div','fp-expression221-switch'),foot=el('footer','fp-expression221-foot');
   const a={identity:localKey(),form,view,panel,top,body,foot,switcher,toggle,tab:'emoji',scroll:{},q:'',sub:'all',tone:'',full:false,controller:null,gen:0};
   a.expand=btn('Развернуть на весь экран',()=>mode(a,!a.full),'up');a.expand.classList.add('fp-expression221-expand');form.append(a.expand);
@@ -339,14 +342,18 @@ async function refresh(a){
 }
 async function sendLocal(a,item){
   if(!live(a)||a.sending)return;a.sending=true;try{const r=await fetch(item.url,{cache:'no-store',credentials:'same-origin',signal:a.view.context?.signal});if(!r.ok){if(r.status===404&&item.kind==='gif'){refreshPersonalGIF2261();throw Error('GIF_UNAVAILABLE');}throw Error('ASSET');}const blob=await r.blob();if(!live(a))return;
-    const file=new File([blob],item.name||'sticker',{type:item.mime||blob.type});await openMediaPreviewFromFiles([file]);if(!live(a)||mediaPreviewState?.items[0]?.file!==file)throw Error('ROOM_CHANGED');
+    const file=new File([blob],item.name||'sticker',{type:item.mime||blob.type});
+    if(a.view.group230){await a.view.group230.sendLocal(file,code(item.kind,item.id,item.pack||''));if(live(a)){if(a.full)mode(a,false);void mark(item,'recent').catch(()=>{});}return;}
+    await openMediaPreviewFromFiles([file]);if(!live(a)||mediaPreviewState?.items[0]?.file!==file)throw Error('ROOM_CHANGED');
     mediaPreviewState.caption=code(item.kind,item.id,item.pack||'');const input=document.querySelector('#mediaPreviewRoot .media-caption');if(input)input.value='';
     if(a.full)mode(a,false);await sendMediaFromPreview(document.getElementById('mediaPreviewRoot'));void mark(item,'recent').catch(()=>{});
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
 }
 async function sendExternal(a,slug,item){
   if(!live(a)||a.sending||!window.FPMessagePreview225.validProviderSlug(slug))return;
-  a.sending=true;try{const view=a.view,persisted=STORAGE.get(STORAGE.roomState(view.roomId)),f=renditions(item,'hd')[0],text=code('klipy',slug,'',dimensions227(f?.width,f?.height));if(!persisted?.deviceId||!view.key)throw Error('ROOM');
+  a.sending=true;try{const view=a.view;
+    if(view.group230){const f=renditions(item,'hd')[0];await view.group230.sendExternal(code('klipy',slug,'',dimensions227(f?.width,f?.height)));if(live(a)){push('klipy-recent',slug);if(a.full)mode(a,false);}return;}
+    const persisted=STORAGE.get(STORAGE.roomState(view.roomId)),f=renditions(item,'hd')[0],text=code('klipy',slug,'',dimensions227(f?.width,f?.height));if(!persisted?.deviceId||!view.key)throw Error('ROOM');
     const submit=async()=>{const connected=await ensureWsConnected(persisted.deviceId);if(!connected||!live(a)||state.ws?.deviceId!==persisted.deviceId)throw Error('ROOM_CHANGED');const enc=await encryptText(text,view.key);if(!live(a))return;const id=crypto.randomUUID(),at=new Date().toISOString(),replyToMessageId=ensureDraftState(view.roomId).replyTo?.messageId||null;const temp={id,client_message_id:id,...enc,created_at:at,reply_to_message_id:replyToMessageId,sender_name:state.nick,sender_device_id:persisted.deviceId,status:'sending',type:'text',media:[]};appendDateSeparatorIfNeeded(document.getElementById('messages'),at);appendMessage(document.getElementById('messages'),temp,text,true,true);upsertRoomMessage(view.roomId,temp,{text,unread:0});if(!queuePendingTextSend({type:'message:send',roomId:view.roomId,clientMessageId:id,...enc,notificationPreview:window.FPMessagePreview225.pushPreview(text),replyToMessageId},{deviceId:persisted.deviceId}))throw Error('QUEUE');push('klipy-recent',slug);if(a.full)mode(a,false);};
     await window.FPSendManager177.dispatch(submit);
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
@@ -373,7 +380,7 @@ async function openPack(id){
 }
 async function openManager(tab='mine'){
   const m=showModal('Стикеры и GIF'),navigation=el('div','fp-expression221-toolbar');m.body.append(navigation);for(const [id,name] of [['mine','Мои наборы'],['added','Добавленные'],['gifs','Мои GIF'],['favorite','Избранное'],['catalog','Каталог']])navigation.append(btn(name,()=>{if(id!==tab)openManager(id);}));
-  const setting=el('label','fp221-toggle','Автоматическое воспроизведение');const check=el('input');check.type='checkbox';check.checked=autoplay();check.onchange=()=>{write(scoped('autoplay'),check.checked);for(const update of mountedAnimations)void update();m.root.querySelectorAll('video[data-src]').forEach(syncPickerAnimation);if(active)refresh(active);};setting.append(check);m.body.append(setting);
+  const setting=el('label','fp221-toggle','Автоматическое воспроизведение');const check=el('input');check.type='checkbox';check.checked=autoplay();check.onchange=()=>{write(scoped('autoplay'),check.checked);window.dispatchEvent(new Event('fpchat:expressions-settings-changed'));for(const update of mountedAnimations)void update();m.root.querySelectorAll('video[data-src]').forEach(syncPickerAnimation);if(active)refresh(active);};setting.append(check);m.body.append(setting);
   const search=el('input');search.type='search';search.placeholder='Поиск наборов';const sort=el('select');for(const [value,label] of [['popular','Популярные'],['new','Новые']]){const o=el('option','',label);o.value=value;sort.append(o);}if(tab==='catalog')m.body.append(search,sort);
   const list=el('div','fp221-list');m.body.append(list);
   let seq=0,controller=null;
@@ -525,7 +532,7 @@ async function editor(file,kind,pack,legacyVideo=false){
 // no provider content, URL or response is stored by FPChat.
 let externalQueue=null;
 function lookupExternal(view,slug){
-  if(!isRoomViewCurrent170(view))return Promise.reject(Error('ROOM_CHANGED'));
+  if(!viewCurrent221(view))return Promise.reject(Error('ROOM_CHANGED'));
   if(!externalQueue||externalQueue.token!==view.token||externalQueue.identity!==localKey()){
     externalQueue={token:view.token,identity:localKey(),view,entries:new Map(),timer:null};
   }
@@ -539,7 +546,7 @@ function flushExternal(q){
   for(let offset=0;offset<pending.length;offset+=24){
     const batch=pending.slice(offset,offset+24);batch.forEach(([,entry])=>entry.started=true);
     const fail=e=>batch.forEach(([,entry])=>entry.reject(e));
-    if(q.identity!==localKey()||!isRoomViewCurrent170(q.view)){fail(Error('ROOM_CHANGED'));batch.forEach(([id])=>q.entries.delete(id));continue;}
+    if(q.identity!==localKey()||!viewCurrent221(q.view)){fail(Error('ROOM_CHANGED'));batch.forEach(([id])=>q.entries.delete(id));continue;}
     void requestGIF('items',{slugs:batch.map(([id])=>id).join(',')},q.view.context?.signal).then(async data=>{
       const items=resultItems(data),found=new Map(items.map(item=>[item.slug,item])),missing=[];
       // Never map an ambiguous multi-item response by index. A legacy alias
@@ -553,7 +560,7 @@ function flushExternal(q){
       // Only unmatched references get one fallback, sequentially and
       // deduplicated for this room generation. No persistent provider cache.
       for(const [id,entry] of missing){
-        if(q.identity!==localKey()||!isRoomViewCurrent170(q.view)){entry.reject(Error('ROOM_CHANGED'));continue;}
+        if(q.identity!==localKey()||!viewCurrent221(q.view)){entry.reject(Error('ROOM_CHANGED'));continue;}
         try{
           const one=resultItems(await requestGIF('items',{slugs:id},q.view.context?.signal));
           if(one.length===1&&rendition(one[0],'hd'))entry.resolve(one[0]);
@@ -570,7 +577,7 @@ function trackAnimation(row,view,element,update,stop){
   let disposed=false;
   const obs=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
     if(!disposed)void update(entries.some(e=>e.isIntersecting));
-  },{root:document.getElementById('messages')}):null;
+  },{root:view.group230?.feed||document.getElementById('messages')}):null;
   let group=animationRows.get(row);
   if(!group){group=new Set();animationRows.set(row,group);}
   const dispose=()=>{if(disposed)return;disposed=true;obs?.disconnect();stop();mountedAnimations.delete(update);view.context?.signal?.removeEventListener('abort',dispose);group.delete(dispose);if(!group.size)animationRows.delete(row);};
@@ -600,7 +607,7 @@ function decorateExternal(row,view,p){
   frame.append(img,action,status);label.replaceChildren(frame);row.querySelector('.meta')?.prepend(el('small','fp223-gif-credit','KLIPY'));
   let visible=false,disposed=false,loading=false,manual=false,failed=false,item=null,sourceURL=null,singleRetry=false;
   const failedURLs=new Set();
-  const admitted=()=>!disposed&&row.isConnected&&isRoomViewCurrent170(view)&&visible&&!document.hidden&&(autoloadGIF()||manual);
+  const admitted=()=>!disposed&&row.isConnected&&viewCurrent221(view)&&visible&&!document.hidden&&(autoloadGIF()||manual);
   const setSource=url=>{
     if(url){if(sourceURL!==url){sourceURL=url;img.hidden=true;img.src=url;}}
     else{sourceURL=null;img.hidden=true;if(img.hasAttribute('src'))img.removeAttribute('src');}
@@ -617,7 +624,7 @@ function decorateExternal(row,view,p){
   };
   const update=async(next)=>{
     if(typeof next==='boolean')visible=next;
-    if(disposed||!row.isConnected||!isRoomViewCurrent170(view))return;
+    if(disposed||!row.isConnected||!viewCurrent221(view))return;
     if(!autoloadGIF()&&!manual){setSource(null);showAction('Загрузить GIF');return;}
     if(!visible||document.hidden){
       setSource(null);
@@ -635,7 +642,7 @@ function decorateExternal(row,view,p){
       }
       catch{failed=true;}
       finally{loading=false;}
-      if(disposed||!row.isConnected||!isRoomViewCurrent170(view))return;
+      if(disposed||!row.isConnected||!viewCurrent221(view))return;
       if(!item){showError();return;}
       return update();
     }
@@ -795,7 +802,7 @@ async function moderation(){
     m.body.append(el('h3','','Журнал'));for(const log of d.log)m.body.append(el('p','',new Date(log.created).toLocaleString()+' · '+log.action+' · '+(log.reason||'—')));
   }catch(e){m.status.textContent=error(e);}
 }
-window.FPExpressions221=Object.freeze({moderation,bind,header,updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,saveSentGIFs228,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
+window.FPExpressions221=Object.freeze({moderation,bind,header,closeGroup(form){if(active?.form===form){close();closeModal();}},groupPanelOpen:form=>active?.form===form,decorateGroup(row,view,text){const p=parse(text);if(p?.kind==='klipy'&&viewCurrent221(view)){row.classList.add('fp-expression221-message');decorateExternal(row,view,p);}},disposeGroup(row){for(const dispose of animationRows.get(row)||[])dispose();},updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,saveSentGIFs228,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
 window.addEventListener('fpchat:room-context-ended',()=>{close();closeModal();});
 window.addEventListener('fpchat:boot-ready',()=>{const url=new URL(location.href),id=url.searchParams.get('stickerPack');if(id&&/^[a-f0-9-]{36}$/i.test(id)){url.searchParams.delete('stickerPack');history.replaceState(history.state,'',url.href);openPack(id);}}, {once:true});
 window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;gifImport2271?.notice.remove();close();closeModal();});

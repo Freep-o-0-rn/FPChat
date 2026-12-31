@@ -120,7 +120,7 @@
     if(!deviceId)throw new Error('Нет доступа к чату');
     return {roomId,view,deviceId};
   }
-  function current(ctx){return isRoomViewCurrent170(ctx.view);}
+  function current(ctx){return ctx.group230?ctx.group230.current():isRoomViewCurrent170(ctx.view);}
   function endpoint(ctx,id){return '/api/rooms/'+encodeURIComponent(ctx.roomId)+(id?'/messages/'+id+'/checklist':'/checklists');}
   async function api(ctx,id,method='GET',body){
     const url=endpoint(ctx,id)+(method==='GET'?'?deviceId='+encodeURIComponent(ctx.deviceId):'');
@@ -307,8 +307,8 @@
     draft.dialog=dialog;
     syncDraftDock();
   }
-  function attachments(roomId,input,fileInput,anchor){
-    let ctx;try{ctx=context(roomId);}catch{return;}
+  function attachments(roomId,input,fileInput,anchor,group230=null){
+    let ctx;try{ctx=group230?{group230,view:{context:{signal:group230.signal}}}:context(roomId);}catch{return;}
     const existing=document.querySelector('dialog.fp-attachments211[open]');
     if(existing){backDialogs192.get(existing)?.();return;}
     if(!input||!fileInput||!anchor)return;
@@ -317,10 +317,10 @@
         const b=button(label,()=>{if(!current(ctx))return;close();action();});
         b.classList.add('fp-attachment211-row');b.prepend(window.FPFiles211.icon(icon));panel.append(b);
       };
-      choose('Фото или видео','photo',()=>input.click());
-      choose('Файл','file',()=>fileInput.click());
-      if(window.FPLocation194)choose('Геопозиция','location',()=>window.FPLocation194.create(roomId));
-      choose('Список','list',()=>create(roomId));
+      if(!group230||group230.allowed('photo_video'))choose('Фото или видео','photo',()=>input.click());
+      if(!group230||group230.allowed('files'))choose('Файл','file',()=>fileInput.click());
+      if(group230){if(group230.location)choose('Геопозиция','location',group230.location);if(group230.checklist)choose('Список','list',group230.checklist);}
+      else{if(window.FPLocation194)choose('Геопозиция','location',()=>window.FPLocation194.create(roomId));choose('Список','list',()=>create(roomId));}
     },{compactAnchor:anchor});
   }
   function editItem(rec,item,text){

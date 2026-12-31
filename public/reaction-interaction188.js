@@ -421,6 +421,13 @@
   }
 
   function decorateContext(contextState, { clone, sourceRect, closeContext } = {}) {
+    const group=contextState.group230;
+    if(group){if(!group.reactions.length||!clone)return false;ensureStyle();const strip=document.createElement('div');strip.className=QUICK_CLASS;strip.setAttribute('role','group');strip.setAttribute('aria-label','Быстрые реакции');contextState.cluster.insertBefore(strip,clone);
+      const catalog=group.reactions.map(value=>({id:value,value,type:'emoji',enabled:true}));
+      const select=(reaction,activation={})=>{void group.react(reaction.value);if(activation.fromMousePointer)setTimeout(()=>closeContext?.(),0);else closeContext?.();};
+      for(const reaction of catalog.slice(0,6)){const button=document.createElement('button');button.type='button';button.className='fp-reaction-quick-button188';button.textContent=reaction.value;button.setAttribute('aria-label','Реакция '+reaction.value);button.setAttribute('aria-pressed',String(group.mine===reaction.value));bindDesktopActivation(button,(_event,fromMousePointer)=>select(reaction,{fromMousePointer}));strip.append(button);}
+      window.FPReactionPicker188?.attach({strip,clone,catalog,getMineIds:()=>new Set(group.mine?[group.mine]:[]),onSelect:select});return true;
+    }
     const manager = window.FPReactionManager188;
     const roomId = String(state?.roomId || '').trim();
     const messageId = numericId(contextState?.messageId);

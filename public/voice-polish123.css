@@ -130,8 +130,8 @@
   transition: transform .04s linear;
 }
 
-#sendForm.fp-voice-locked .fp-voice-lock-track123,
-#sendForm.fp-voice-processing .fp-voice-lock-track123 {
+:is(#sendForm,#groupSendForm230).fp-voice-locked .fp-voice-lock-track123,
+:is(#sendForm,#groupSendForm230).fp-voice-processing .fp-voice-lock-track123 {
   display: none;
 }
 

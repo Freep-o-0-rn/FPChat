@@ -22,7 +22,7 @@
       const raw = typeof input === 'string' ? input : String(input?.url || '');
       const url = new URL(raw, window.location.href);
       const method = String(init?.method || input?.method || 'GET').toUpperCase();
-      return method === 'GET' && url.origin === window.location.origin && MEDIA_PATH_RE.test(`${url.pathname}${url.search}`)
+      return url.origin === window.location.origin && (method === 'GET' && MEDIA_PATH_RE.test(`${url.pathname}${url.search}`)||method==='POST'&&url.pathname==='/api/accounts200/groups230/attachment/get')
         ? { url, signal: init?.signal || input?.signal || null }
         : null;
     } catch {
@@ -82,7 +82,7 @@
       try {
         const raw = typeof request === 'string' ? request : String(request?.url || '');
         const url = new URL(raw, window.location.href);
-        isMedia = url.origin === window.location.origin && MEDIA_PATH_RE.test(`${url.pathname}${url.search}`);
+        isMedia = url.origin === window.location.origin && (MEDIA_PATH_RE.test(`${url.pathname}${url.search}`)||url.pathname.startsWith('/__fpchat_cache230/'));
       } catch {}
 
       if (!isMedia) return basePut.call(this, request, response);

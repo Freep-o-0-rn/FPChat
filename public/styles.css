@@ -59,15 +59,15 @@
 :root[data-theme='light'] .composer-attach{background:rgba(0,0,0,.05);border:1px solid rgba(0,0,0,.08)}
 .composer-emoji:hover{color:var(--text);background:rgba(120,130,145,.12)}
 .composer-input-wrap{flex:1;min-width:0;display:flex;align-items:flex-end;gap:6px;border-radius:22px;min-height:42px;padding:9px 8px 9px 14px;background:var(--composer-input-bg,#eef2f6);box-shadow:0 1px 4px rgba(0,0,0,.08)}
-.composer-input-wrap textarea,.composer #msgInput{flex:1;min-width:0;min-height:22px;height:22px;max-height:calc(22px * 4);resize:none;border:0;outline:none;background:transparent;color:var(--text);font:inherit;line-height:22px;padding:0;margin:0;overflow-y:hidden;box-sizing:border-box;transition:height .14s ease}
+.composer-input-wrap textarea,.composer :is(#msgInput,#groupMsgInput230){flex:1;min-width:0;min-height:22px;height:22px;max-height:calc(22px * 4);resize:none;border:0;outline:none;background:transparent;color:var(--text);font:inherit;line-height:22px;padding:0;margin:0;overflow-y:hidden;box-sizing:border-box;transition:height .14s ease}
 .composer-input-wrap textarea::placeholder{color:color-mix(in srgb,var(--muted) 85%,var(--text) 15%)}
 .composer-emoji{width:28px;height:28px;margin-bottom:-3px;background:transparent;color:var(--muted);font-size:17px}
 .composer-send{background:var(--accent,#3390ec);color:#fff;font-size:17px;box-shadow:0 2px 8px rgba(51,144,236,.25)}
 .composer-send:disabled{background:rgba(120,130,145,.35);color:rgba(255,255,255,.7);box-shadow:none;cursor:default}
-.composer #msgInput::-webkit-scrollbar{width:6px}
-.composer #msgInput::-webkit-scrollbar-thumb{border-radius:999px;background:rgba(120,130,145,.65)}
-.composer #msgInput::-webkit-scrollbar-track{background:transparent}
-.composer #msgInput{scrollbar-width:thin}
+.composer :is(#msgInput,#groupMsgInput230)::-webkit-scrollbar{width:6px}
+.composer :is(#msgInput,#groupMsgInput230)::-webkit-scrollbar-thumb{border-radius:999px;background:rgba(120,130,145,.65)}
+.composer :is(#msgInput,#groupMsgInput230)::-webkit-scrollbar-track{background:transparent}
+.composer :is(#msgInput,#groupMsgInput230){scrollbar-width:thin}
 .sidebar-overlay{display:none}
 .sidebar-close{display:none}
 .context-menu{position:fixed;background:var(--panel);border:1px solid rgba(0,0,0,.14);border-radius:12px;overflow:hidden;z-index:30;min-width:220px;box-shadow:0 12px 28px rgba(0,0,0,.18)}.context-item{width:100%;padding:12px 14px;text-align:left;border:0;background:transparent;color:var(--text);cursor:pointer}.context-item[data-sep='1']{border-top:1px solid rgba(0,0,0,.08)}.context-item:hover{background:var(--accent-soft)}.context-item.danger{color:var(--danger)}.context-item.danger:hover{background:var(--danger-soft)}

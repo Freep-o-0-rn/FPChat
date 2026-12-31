@@ -150,7 +150,7 @@ body:has(#appRoot) {
   background: var(--g202-scene);
   padding: 0;
 }
-body #appRoot[data-pane] .chat-view .chat-header {
+body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header {
   background: var(--g202-chrome);
   min-height: 68px;
   padding: 8px 14px;
@@ -158,12 +158,13 @@ body #appRoot[data-pane] .chat-view .chat-header {
   border-radius: 0;
   box-shadow: none;
 }
-#appRoot .chat-view .messages {
+#appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]) .messages {
   padding: 10px clamp(10px, 2vw, 18px);
 }
 #appRoot #newMessagesPill.hidden { display: none; }
 #messages > .bubble-wrap.msg.mine { padding-right: 0; padding-left: 0; }
 #messages > .bubble-wrap.msg > .bubble,
+#appRoot .fp-g230-message > .fp-g230-bubble,
 body .message-context-copy > .bubble {
   background-color: var(--g202-in);
   background-image: linear-gradient(155deg,var(--g202-bubble-glow),transparent 70%);
@@ -172,6 +173,7 @@ body .message-context-copy > .bubble {
   box-shadow: inset 0 0 0 1px var(--g202-in-edge), var(--g202-bubble-shadow);
 }
 #messages > .bubble-wrap.msg.mine > .bubble,
+#appRoot .fp-g230-message.mine > .fp-g230-bubble,
 body .message-context-copy.mine > .bubble {
   background-color: var(--g202-out);
   border-radius: 16px 16px 10px 16px;
@@ -247,7 +249,7 @@ body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-t
 #messages .media-tile { border-radius: 12px; }
 
 /* 211: more breathing room without changing the keyboard/recording owner. */
-#appRoot .chat-view .composer{gap:9px;padding:10px 18px 14px}
+#appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer{gap:9px;padding:10px 18px 14px}
 #appRoot .composer .composer-send{width:46px;height:46px;flex:0 0 46px;font-size:20px;box-shadow:0 2px 6px rgba(35,108,184,.16)}
 #appRoot .composer .composer-send svg{width:24px;height:24px}
 #appRoot .composer .composer-send:disabled{box-shadow:none}
@@ -267,24 +269,24 @@ body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-t
     --g202-composer-bottom: max(26px, calc(16px + env(safe-area-inset-bottom, 0px)));
   }
   html.fp-keyboard-open #appRoot { --g202-composer-bottom: 8px; }
-  #appRoot .chat-view .composer {
+  #appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer {
     padding: 10px max(16px, calc(6px + env(safe-area-inset-right, 0px))) var(--g202-composer-bottom) max(16px, calc(6px + env(safe-area-inset-left, 0px)));
   }
-  #appRoot .chat-view .new-messages-pill { bottom: calc(64px + var(--g202-composer-bottom) + var(--fp-media212-dock-space, 0px)); }
+  #appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]) .new-messages-pill { bottom: calc(64px + var(--g202-composer-bottom) + var(--fp-media212-dock-space, 0px)); }
   #appRoot .content.chat-content { border-left: 0; }
-  body #appRoot[data-pane] .chat-view .chat-header {
+  body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header {
     min-height: 58px;
     padding: 8px max(10px,env(safe-area-inset-right)) 8px max(52px,calc(44px + env(safe-area-inset-left)));
     border-radius: 0 0 16px 16px;
   }
-  body #appRoot[data-pane] .chat-view .chat-header #backMob {
+  body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header :is(#backMob,#groupBack230) {
     left: max(4px,env(safe-area-inset-left));
     top: 50%;
     transform: translateY(-50%);
     width: 44px;
     height: 44px;
   }
-  #appRoot .chat-view .messages {
+  #appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]) .messages {
     padding-inline: max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right));
   }
   #messages > .bubble-wrap.msg[data-message-type=text] > .bubble { max-width: 85%; }
@@ -312,8 +314,8 @@ body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-t
   box-shadow: inset 0 0 0 1px var(--g202-in-edge), var(--g202-bubble-shadow);
   border-radius: 23px;
 }
-#appRoot .composer #msgInput { background: transparent; color: var(--g202-text); }
-#appRoot .composer #msgInput::placeholder { color: var(--g202-muted); }
+#appRoot .composer :is(#msgInput,#groupMsgInput230) { background: transparent; color: var(--g202-text); }
+#appRoot .composer :is(#msgInput,#groupMsgInput230)::placeholder { color: var(--g202-muted); }
 #appRoot .composer-attach { background: var(--g202-surface); border-color: var(--g202-edge); color: var(--g202-muted); }
 #appRoot .composer-emoji { color: var(--g202-muted); }
 #appRoot .composer :is(.composer-attach,.composer-emoji) svg,

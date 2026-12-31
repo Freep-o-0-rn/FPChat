@@ -233,7 +233,7 @@
     savePosition(id, current, duration);
   }
 
-  function ensureLockTrack(form = document.getElementById('sendForm')) {
+  function ensureLockTrack(form = document.getElementById('sendForm')||document.getElementById('groupSendForm230')) {
     const bar = form?.querySelector('.fp-voice-recording-bar');
     if (!bar || bar.querySelector('.fp-voice-lock-track123')) return;
     const track = document.createElement('span');
@@ -253,7 +253,7 @@
   function beginGesture(event) {
     const mic = event.target?.closest?.('.fp-voice-record-btn');
     if (!mic) return;
-    const form = mic.closest('#sendForm');
+    const form = mic.closest(':is(#sendForm,#groupSendForm230)');
     if (!form) return;
     ensureLockTrack(form);
     gesture = {
@@ -415,7 +415,7 @@
     beginGesture(event);
     const canvas = event.target?.closest?.('.fp-voice-waveform');
     const root = canvas?.closest?.('.fp-voice-player');
-    if (root) {
+    if (root&&!root.dataset.groupVoice230) {
       const id = String(root.dataset.messageId || '');
       activeVoiceId = id || activeVoiceId;
       seekGesture = { pointerId: event.pointerId, root };
@@ -447,7 +447,7 @@
     const button = event.target?.closest?.('.fp-voice-play');
     if (!button) return;
     const root = button.closest('.fp-voice-player');
-    if (!root) return;
+    if (!root||root.dataset.groupVoice230) return;
     const id = String(root.dataset.messageId || '');
     if (!id) return;
     activeVoiceId = id;
@@ -476,7 +476,7 @@
         if (node.nodeType !== 1) continue;
         if (node.matches?.('.fp-voice-player')) addedPlayers.add(node);
         node.querySelectorAll?.('.fp-voice-player').forEach((root) => addedPlayers.add(root));
-        if (node.matches?.('#sendForm') || node.querySelector?.('#sendForm')) ensureLockTrack(node.matches?.('#sendForm') ? node : node.querySelector('#sendForm'));
+        if (node.matches?.(':is(#sendForm,#groupSendForm230)') || node.querySelector?.(':is(#sendForm,#groupSendForm230)')) ensureLockTrack(node.matches?.(':is(#sendForm,#groupSendForm230)') ? node : node.querySelector(':is(#sendForm,#groupSendForm230)'));
       }
       for (const node of record.removedNodes || []) {
         if (node.nodeType !== 1) continue;

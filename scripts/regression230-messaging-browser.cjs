@@ -1,8 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {run}=require('./browser-harness174.cjs'),wizard=require('./account-registration-steps.cjs');
-process.env.FPCHAT_GROUPS230_DEV='1';
-run(async({newClient,origin,errors,temp})=>{
+process.env.FPCHAT_GROUPS230_DEV='1';process.env.FPCHAT_TEST_FAKE_MIC='1';
+run(async({browser,newClient,origin,errors,temp})=>{
   async function registered(name,username){
     const p=await newClient(x=>x.setViewportSize({width:390,height:844}));
     await p.goto(origin+'/account?mode=register');await wizard.fill(p,name,username,'demo456','Какая была первая игра?','тестовая фраза');
@@ -23,8 +23,53 @@ run(async({newClient,origin,errors,temp})=>{
   await a.getByLabel('Тип группы').selectOption('open');
   await a.locator('.fp-g230-create-flow').getByRole('button',{name:'Создать',exact:true}).click();
   await a.locator('.fp-g230-identity').getByText('Группа 230',{exact:true}).waitFor({timeout:30000});
-  await a.locator('.fp-g230-composer button[aria-label="Отправить"]').waitFor();
+  await a.locator('.fp-g230-composer .fp-voice-record-btn').waitFor();
+  await a.waitForFunction(()=>document.querySelector('.fp-g230-composer')?.dataset.groupReady230==='1');
+  await a.getByRole('button',{name:'Вложения',exact:true}).click();
+  await a.locator('dialog.fp-attachments211[open]').getByText('Фото или видео',{exact:true}).waitFor();
+  await a.locator('dialog.fp-attachments211[open]').getByText('Файл',{exact:true}).waitFor();
+  await a.evaluate(()=>FPChecklist189.backDialog(document.querySelector('dialog.fp-attachments211[open]')));
+  await a.getByRole('button',{name:'Эмодзи, стикеры и GIF',exact:true}).click();
+  await a.locator('.fp-expression221').waitFor();
+  await a.locator('.fp-expression221-grid.emoji button').first().click();
+  assert((await a.locator('#groupMsgInput230').inputValue()).length>0);
+  await a.evaluate(()=>FPExpressions221.back());
+  await a.locator('#groupMsgInput230').fill('');
+  await a.locator('.fp-g230-composer .fp-voice-record-btn').waitFor();
+  console.log('PASS 230 shared attachment menu, emoji keyboard and mic/send mode');
+  // Use the same recorder on Chromium's fake media device. On real devices
+  // grant permission normally; this test never uses the host microphone.
+  if(browser.browserType().name()==='chromium'){
+    const mic=a.locator('.fp-g230-composer .fp-voice-record-btn');const box=await mic.boundingBox();
+    await a.mouse.move(box.x+box.width/2,box.y+box.height/2);await a.mouse.down();
+    await a.locator('.fp-g230-composer.fp-voice-recording').waitFor();await a.waitForTimeout(1200);await a.mouse.up();
+    await a.locator('.fp-g230-feed .fp-voice-player').waitFor({timeout:30000});
+    await a.locator('.fp-g230-feed .fp-voice-speed').click();
+    assert.notEqual(await a.locator('.fp-g230-feed .fp-voice-speed').textContent(),'1×');
+    console.log('PASS 230 recorded encrypted voice using shared recorder, player and playback speed');
+  }
+
   const id=await a.evaluate(()=>FPGroups230.activeId());
+  const startTime=await a.evaluate(()=>performance.timeOrigin);
+  async function touch(p,selector,points,end='touchend',hold=0){
+    await p.evaluate(async({selector,points,end,hold})=>{const node=document.querySelector(selector);if(!node)throw Error('Missing touch target '+selector);
+      const fire=(name,[x,y])=>{const t={identifier:1,target:node,clientX:x,clientY:y,pageX:x,pageY:y};const e=new Event(name,{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:/touch(end|cancel)/.test(name)?[]:[t]},changedTouches:{value:[t]}});node.dispatchEvent(e);};
+      fire('touchstart',points[0]);if(hold)await new Promise(r=>setTimeout(r,hold));for(const point of points.slice(1))fire('touchmove',point);fire(end,points.at(-1));
+    },{selector,points,end,hold});
+  }
+  await touch(a,'.fp-g230-feed',[[12,400],[42,401]],'touchcancel');
+  assert.equal(await a.evaluate(()=>FPGroups230.activeId()),id);
+  await a.locator('.fp-g230-identity').click();await a.getByRole('tab',{name:'Участники'}).waitFor();
+  await touch(a,'.fp-g230-sheet-body',[[12,400],[152,402]]);
+  await a.locator('.fp-g230-profile-modal').waitFor({state:'detached'});
+  assert.equal(await a.evaluate(()=>FPGroups230.activeId()),id);
+  await touch(a,'.fp-g230-feed',[[12,400],[152,402]]);
+  await a.waitForFunction(()=>!FPGroups230.activeId());
+  assert.equal(await a.evaluate(()=>performance.timeOrigin),startTime);
+  await a.evaluate(id=>FPGroups230.open(id),id);
+  await a.waitForFunction(()=>document.querySelector('.fp-g230-composer')?.dataset.groupReady230==='1');
+  console.log('PASS 230 shared edge-back, gesture cancellation and no reload');
+
   assert((await call(b,'invitations')).invitations.some(x=>x.groupId===id));
   await a.locator('.fp-g230-identity').click();
   await a.getByRole('tab',{name:'Участники'}).waitFor();
@@ -86,9 +131,57 @@ run(async({newClient,origin,errors,temp})=>{
   // Explicit refresh in test for deterministic timing, WebSocket invalidations
   // also refresh the receiving group in normal use.
   await a.getByRole('button',{name:'Обновить',exact:true}).click();
-  await a.waitForFunction(()=>!document.querySelector('.fp-g230-composer button[aria-label="Отправить"]').disabled);
+  await a.waitForFunction(()=>document.querySelector('.fp-g230-composer')?.dataset.groupReady230==="1");
   await send(a,'secret-after-join-230');
   await b.locator('.fp-g230-feed').getByText('secret-after-join-230',{exact:true}).waitFor({timeout:20000});
+  // Shared appearance controls apply while the group is already mounted.
+  await b.evaluate(()=>{FPAppearance215.applyTheme('light');FPAppearance215.set({font:22,radius:8,wallpaper:'geometry',alwaysRead:true});});
+  const visual=await b.evaluate(()=>{const bubble=document.querySelector('.fp-g230-bubble'),text=bubble.querySelector('.message-text'),overlay=document.querySelector('.fp-g230-embedded');return {font:getComputedStyle(text).fontSize,radius:getComputedStyle(bubble).borderTopLeftRadius,overlay:getComputedStyle(overlay).backgroundColor,wall:getComputedStyle(document.querySelector('#contentPane')).backgroundImage,viewport:document.querySelector('#appRoot').classList.contains('fpchat-mobile-chat-viewport')};});
+  assert.equal(visual.font,'22px');assert.equal(visual.radius,'6px');assert.equal(visual.overlay,'rgba(0, 0, 0, 0)');assert(visual.wall.includes('repeating-linear-gradient'));assert(visual.viewport);
+  await b.evaluate(()=>{FPAppearance215.applyTheme('dark');FPAppearance215.set({font:16,radius:18,wallpaper:'default',alwaysRead:false});});
+  // Touch hold uses the existing context owner rather than a group-only sheet.
+  await touch(b,'.fp-g230-message:not(.mine) .message-text',[[160,400]],'touchend',520);
+  await b.locator('.message-context-root[data-fp-group230] .message-context-copy').waitFor();
+  await b.evaluate(()=>FPMessageContext216.back());
+  await b.waitForTimeout(450);
+  await touch(b,'.fp-g230-message:not(.mine) .message-text',[[200,400],[125,402]]);
+  await b.locator('.reply-composer-bar:not([hidden])').waitFor();
+  await b.getByRole('button',{name:'Отменить ответ'}).click();
+  console.log('PASS 230 shared appearance, viewport, touch Long Press and swipe reply');
+  // Change the ordinary account settings after a group message already exists.
+  const policy=async(p,endpoint,field,value)=>p.evaluate(async({endpoint,field,value})=>{
+    const response=await fetch(endpoint,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:localStorage.getItem('fpchat:device-id'),[field]:value})});
+    const data=await response.json();if(!response.ok||data[field]!==value)throw Error('Privacy update failed '+response.status);return data[field];
+  },{endpoint,field,value});
+  const secretA=a.locator('.fp-g230-message').filter({has:a.getByText('secret-after-join-230',{exact:true})});
+  const secretB=b.locator('.fp-g230-message').filter({has:b.getByText('secret-after-join-230',{exact:true})});
+  const secretId=Number(await secretA.getAttribute('data-message230'));
+  await a.evaluate(()=>FPAppearance215.set({alwaysRead:true}));
+  await secretA.locator('.fp-g230-read-time').filter({hasText:'Прочитано в'}).waitFor({timeout:20000});
+  assert.equal(await policy(b,'/api/profile/read-privacy216','hideReadTime',true),true);
+  await a.getByRole('button',{name:'Обновить',exact:true}).click();
+  await secretA.locator('.fp-g230-read-time').filter({hasText:'Прочитали: 1'}).waitFor({timeout:20000});
+  assert((await call(a,'thread/readers',{id,messageId:secretId})).readers.every(r=>r.at===null));
+  await policy(b,'/api/profile/read-privacy216','hideReadTime',false);
+  await a.getByRole('button',{name:'Обновить',exact:true}).click();
+  await secretA.locator('.fp-g230-read-time').filter({hasText:'Прочитано в'}).waitFor({timeout:20000});
+  await a.evaluate(()=>FPAppearance215.set({alwaysRead:false}));
+  assert.equal((await call(b,'thread/message',{id,messageId:secretId})).message.canForward,true);
+  await policy(a,'/api/profile/messages215','blockForwarding',true);
+  assert.equal((await call(b,'thread/message',{id,messageId:secretId})).message.canForward,false);
+  await secretB.click({button:'right'});
+  const contextForward=b.locator('.message-context-root[data-fp-group230] button').filter({hasText:'Переслать'});
+  await contextForward.waitFor({state:'attached'});
+  await b.waitForTimeout(500);
+  assert.equal(await contextForward.isVisible(),false);
+  await b.evaluate(()=>FPMessageContext216.back());
+  await policy(a,'/api/profile/messages215','blockForwarding',false);
+  await secretB.click({button:'right'});
+  await contextForward.waitFor({state:'visible'});
+  await b.evaluate(()=>FPMessageContext216.back());
+  console.log('PASS 230 existing account privacy toggles update group read time and forwarding');
+
+
   await send(b,'reply-from-member-230');
   await a.locator('.fp-g230-feed').getByText('reply-from-member-230',{exact:true}).waitFor({timeout:20000});
   await send(b,'consecutive-member-230');
@@ -99,7 +192,8 @@ run(async({newClient,origin,errors,temp})=>{
   await a.getByRole('dialog',{name:'Профиль @member230',exact:true}).waitFor();
   await a.getByRole('dialog',{name:'Профиль @member230',exact:true}).getByRole('button',{name:'Закрыть',exact:true}).click();
   await b.locator('.fp-g230-message').filter({has:b.getByText('secret-after-join-230',{exact:true})}).click({button:'right'});
-  await b.getByRole('button',{name:'🔥',exact:true}).click();
+  await b.locator('.message-context-root[data-fp-group230] .message-context-copy').waitFor();
+  await b.getByRole('button',{name:'Реакция 🔥',exact:true}).click();
   await a.locator('.fp-g230-reaction [data-reaction-member230][title="Member230"]:not([hidden])').waitFor({timeout:20000});
   console.log('PASS 230 same-author grouping, online count, shared profile and reaction avatars');
   const DB=require('better-sqlite3'),db=new DB(path.join(temp,'test.sqlite'),{readonly:true});
@@ -111,9 +205,18 @@ run(async({newClient,origin,errors,temp})=>{
   console.log('PASS 230 actual browser group creation, open admission, hidden history, rotating envelope keys, encrypted bidirectional messages');
   // Attach a real image, verify encrypted data reaches disk and recipient loads it.
   const png=await a.evaluate(()=>{const c=document.createElement('canvas');c.width=24;c.height=24;c.getContext('2d').fillRect(0,0,24,24);return c.toDataURL('image/png').split(',')[1];});
-  await a.locator('.fp-g230-composer input[type="file"]').setInputFiles({name:'test230.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await b.evaluate(()=>FPStorage167.setAutoload('image',false));
+  await a.locator('#groupMediaInput230').setInputFiles({name:'test230.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await a.getByRole('button',{name:'Отправить',exact:true}).click();
+  await b.locator('.fp-g230-media button').filter({hasText:'test230.png'}).waitFor({timeout:30000});
+  assert.equal(await b.locator('.fp-g230-media img').count(),0);
+  await b.evaluate(()=>FPStorage167.setAutoload('image',true));
   await b.locator('.fp-g230-media img').waitFor({timeout:30000});
+  const attachmentId=await b.locator('.fp-g230-media').getAttribute('data-attachment230');
+  const storage=await b.evaluate(async attachmentId=>{const cache=await caches.open(FPStorage167.cacheName),keys=await cache.keys(),key=keys.find(x=>x.url.includes('/__fpchat_cache230/'+attachmentId+'/'));const sealed=key?await (await cache.match(key)).text():'';return {key:!!key,cipher:sealed.includes('.'),stats:await FPStorage167.getStats()};},attachmentId);
+  assert(storage.key&&storage.cipher&&storage.stats.categories.image.bytes>0);
+  console.log('PASS 230 common photo autoload and encrypted cache accounting');
+
   await b.locator('.fp-g230-media img').click();
   const viewer=b.locator('#mediaViewerRoot .fp-gallery134');
   await viewer.locator('[data-slot=current] img').waitFor({timeout:30000});
@@ -130,13 +233,18 @@ run(async({newClient,origin,errors,temp})=>{
   const disk=fs.readdirSync(path.join(temp,'uploads','groups230'));
   assert(disk.length>0);assert.notEqual(fs.readFileSync(path.join(temp,'uploads','groups230',disk[0]),'utf8'),Buffer.from(png,'base64').toString('utf8'));
   console.log('PASS 230 protected image attachment upload, decrypt and display');
+  const cacheClear=await b.evaluate(async()=>{const result=await FPStorage167.clearCache(['image']);return {result,stats:await FPStorage167.getStats()};});
+  assert(cacheClear.result.deleted>0);assert.equal(cacheClear.stats.categories.image.count,0);
+  // Cache deletion is local only; the group server still permits the attachment.
+  assert((await call(b,'attachment/get',{id,attachmentId,authorizeOnly:true})).authorized);
+
   const member=(await call(a,'members',{id})).members.find(m=>m.name==='Member230');assert(member);
   await call(a,'remove',{id,memberId:member.id});
   await assert.rejects(call(b,'thread/sync',{id}),/GROUP_MEMBER_REQUIRED/);
-  await assert.rejects(call(b,'attachment/get',{id,attachmentId:'13db76d2-2edd-43ac-8e00-6aa8abce6461'}),/GROUP_MEMBER_REQUIRED/);
+  await assert.rejects(call(b,'attachment/get',{id,attachmentId,authorizeOnly:true}),/GROUP_MEMBER_REQUIRED/);
   await b.waitForFunction(()=>!FPGroups230.activeId(),{},{timeout:20000});
   await a.getByRole('button',{name:'Обновить',exact:true}).click();
-  await a.waitForFunction(()=>!document.querySelector('.fp-g230-composer button[aria-label="Отправить"]').disabled);
+  await a.waitForFunction(()=>document.querySelector('.fp-g230-composer')?.dataset.groupReady230==="1");
   await send(a,'after-removal-230');
   console.log('PASS 230 revocation removes group screen, rejects history and media, new epoch sends');
   // The registered identity is sealed by the existing account key rather than

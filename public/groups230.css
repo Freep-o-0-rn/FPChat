@@ -4,9 +4,9 @@
 .fp-g230-shell{position:relative;width:min(850px,100%);height:min(850px,100%);display:flex;flex-direction:column;background:var(--g202-scene);border:1px solid var(--g202-line);border-radius:24px;overflow:hidden;box-shadow:var(--g202-shadow)}
 .fp-g230-head{display:flex;align-items:center;gap:9px;flex:none;padding:10px 12px;background:var(--g202-glass);border-bottom:1px solid var(--g202-edge);min-height:58px}
 .fp-g230-head>strong{flex:1;font-size:17px}
-.fp-g230-overlay button,.fp-g230-list-row,.fp-g230-top,.fp-g230-create-entry{font-family:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+.fp-g230-overlay button:not(.composer button),.fp-g230-list-row,.fp-g230-top,.fp-g230-create-entry{font-family:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .fp-g230-overlay button:focus-visible,.fp-g230-list-row:focus-visible{outline:2px solid var(--g202-link);outline-offset:2px}
-.fp-g230-overlay button:disabled{opacity:.46;cursor:default}
+.fp-g230-overlay button:not(.composer button):disabled{opacity:.46;cursor:default}
 .fp-g230-round,.fp-g230-top{border:1px solid var(--g202-edge);background:var(--g202-glass);color:var(--g202-text);border-radius:50%;width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;padding:0;cursor:pointer}
 .fp-g230-round svg,.fp-g230-top svg,.fp-g230-create-entry svg{width:23px;height:23px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .fp-g230-round.primary,.fp-g230-btn.primary{background:var(--g202-primary);color:white;border-color:transparent}
@@ -31,7 +31,7 @@
 .fp-g230-section{border:1px solid var(--g202-edge);border-radius:17px;background:var(--g202-glass);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .fp-g230-section h3,.fp-g230-section h2,.fp-g230-sheet-body h2{margin:0;font-size:16px}
 .fp-g230-field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--g202-muted)}
-.fp-g230-field input,.fp-g230-field select,.fp-g230-input textarea{width:100%;min-width:0;border:1px solid var(--g202-edge);background:var(--g202-field);color:var(--g202-text);border-radius:12px;font-size:16px;padding:10px;outline:none;font-family:inherit}
+.fp-g230-field input,.fp-g230-field select{width:100%;min-width:0;border:1px solid var(--g202-edge);background:var(--g202-field);color:var(--g202-text);border-radius:12px;font-size:16px;padding:10px;outline:none;font-family:inherit}
 .fp-g230-check{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:5px 0}
 .fp-g230-check input{appearance:none;width:39px;height:23px;border-radius:18px;flex:0 0 39px;border:1px solid var(--g202-line);background:var(--g202-field);position:relative;cursor:pointer}
 .fp-g230-check input:after{content:'';position:absolute;top:2px;left:2px;width:17px;height:17px;background:#c3d0df;border-radius:50%}
@@ -65,15 +65,10 @@
 .fp-g230-reactions{display:flex;gap:4px;flex-wrap:wrap}
 .fp-g230-reaction{border:1px solid var(--g202-edge);border-radius:20px;background:var(--g202-glass);padding:3px 8px;font-size:13px;color:var(--g202-text)}
 .fp-g230-reaction.own{background:var(--g202-active);border-color:var(--g202-link)}
-.fp-g230-composer{display:flex;align-items:flex-end;gap:8px;flex:none;padding:8px 12px max(14px,env(safe-area-inset-bottom,0px));background:var(--g202-glass)}
-.fp-g230-composer .fp-g230-round{width:43px;height:43px;flex-basis:43px}
-.fp-g230-input{display:flex;align-items:flex-end;flex:1;min-width:0;border:1px solid var(--g202-edge);border-radius:24px;background:var(--g202-field);overflow:hidden}
-.fp-g230-input textarea{resize:none;min-height:42px;max-height:120px;line-height:22px;flex:1;border:0;background:transparent;padding:10px 12px}
-.fp-g230-input .fp-g230-round{border:0;background:transparent;width:37px;flex-basis:37px}
 .fp-g230-pending,.fp-g230-reply{flex:none;background:var(--g202-glass);padding:8px 12px;border-top:1px solid var(--g202-edge);max-height:140px;overflow:auto}
 .fp-g230-reply,.fp-g230-pending-file{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .fp-g230-pending-file span,.fp-g230-reply span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.fp-g230-modal{position:absolute;z-index:2;inset:0;background:#10182773;display:flex;justify-content:center;align-items:center;padding:12px;backdrop-filter:blur(6px)}
+.fp-g230-modal{position:absolute;z-index:30;inset:0;background:#10182773;display:flex;justify-content:center;align-items:center;padding:12px;backdrop-filter:blur(6px)}
 .fp-g230-sheet{width:min(100%,480px);max-height:90%;display:flex;flex-direction:column;overflow:hidden;border-radius:20px;border:1px solid var(--g202-line);background:var(--g202-base);box-shadow:var(--g202-shadow)}
 .fp-g230-sheet .fp-g230-head{flex:none}
 .fp-g230-emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
@@ -86,7 +81,6 @@
   .fp-g230-head .fp-g230-round{width:40px;height:40px;flex-basis:40px}
   .fp-g230-modal{align-items:flex-end;padding:8px 8px max(8px,env(safe-area-inset-bottom,0px))}
   .fp-g230-sheet{max-height:calc(100% - env(safe-area-inset-top,0px));border-radius:20px}
-  .fp-g230-composer{padding-bottom:max(24px,calc(14px + env(safe-area-inset-bottom,0px)))}
   .fp-g230-message{max-width:84%}
   .fp-g230-directory{padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}
 }
@@ -99,7 +93,7 @@
 .fp-g230-header-group{min-width:0;flex:1;display:flex;align-items:center;gap:4px;border:1px solid var(--g202-edge);border-radius:28px;background:var(--g202-glass);padding:3px 7px}
 .fp-g230-header-group .fp-g230-identity{background:transparent;border:0;min-width:0;padding:3px 4px}
 .fp-g230-header-group .fp-g230-round{background:transparent;border:0;flex-basis:38px;width:38px;height:38px}
-.fp-g230-embedded .fp-g230-composer{padding-bottom:var(--g202-composer-bottom,14px)}
+
 .fp-g230-list-row.active{background:var(--g202-active)!important}
 .fp-g230-author-line{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .fp-g230-author-line>.fp-g230-avatar{width:26px;height:26px;flex-basis:26px;font-size:11px}
@@ -172,3 +166,28 @@ button.fp-g230-author-line{border:0;background:transparent;padding:0;text-align:
 .fp-g230-create-chooser .modes206 button{flex-direction:row;justify-content:flex-start;gap:14px;text-align:left;padding:13px 15px}
 .fp-g230-create-chooser:not(.fp-g230-chosen) .modes206 button[aria-pressed=true]{border-color:transparent;background:var(--composer-input-bg);color:var(--text)}
 .fp-g230-create-chooser:not(.fp-g230-chosen)>:is(#chatOptions206,#privateOptions206,label[for=nickCreate],#nickCreate,#createBtn,#createOut){display:none!important}
+
+/* The group conversation shares FPChat's existing chat chrome and composer. */
+.fp-g230-shell[data-group-chat230]{background:transparent}
+.fp-g230-shell[data-group-chat230] .fp-g230-identity{background:none;border:0;padding:0;min-height:var(--fp222-avatar)}
+.fp-g230-shell[data-group-chat230] .fp-g230-identity .fp-g230-avatar{width:var(--fp222-avatar);height:var(--fp222-avatar);flex-basis:var(--fp222-avatar)}
+.fp-g230-shell[data-group-chat230] .fp-g230-identity strong{font-size:16px;line-height:1.2}
+.fp-g230-shell[data-group-chat230] .fp-g230-identity small{font-size:12px;line-height:1.2}
+.fp-g230-shell[data-group-chat230] .fp-g230-feed{touch-action:pan-y;overflow-x:hidden}
+.fp-g230-shell[data-group-chat230] .fp-g230-bubble{max-width:100%;min-width:0}
+.message-context-copy.fp-g230-message{max-width:100%;width:fit-content;min-width:0}
+.message-context-copy.fp-g230-message.mine{margin-left:auto}
+.message-context-copy.fp-g230-message:not(.mine){max-width:100%}
+
+#contentPane > .fp-g230-embedded:has(>.fp-g230-shell[data-group-chat230]){background:transparent}
+.fp-g230-shell[data-group-chat230] .chat-header button svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.fp-g230-shell[data-group-chat230] .fp-g230-feed{flex:1 1 auto;height:auto;gap:0;padding-block:10px}
+.fp-g230-feed > .fp-g230-message{margin-block:4px;position:relative;flex-shrink:0}
+.fp-g230-feed > .fp-g230-message.continuation{margin-top:0}
+.fp-g230-bubble{border:0}
+.fp-g230-message.swiping .bubble{transition:none}
+.fp-g230-message.swipe-reset .bubble{transition:transform .18s ease}
+.fp-g230-message .fp-g230-meta{font-size:12px}
+.fp-g230-feed .fp-g230-message.mine .fp-g230-bubble{margin-left:auto}
+.fp-g230-shell[data-group-chat230] .reply-composer-bar{flex-shrink:0}
+.fp-g230-feed .date-sep{flex-shrink:0}

@@ -56,9 +56,36 @@ function fingerprint(text) {
   return hash.toString(16).padStart(16, '0');
 }
 
+// Build 230 adds an explicit group transport/current-view adapter to exactly
+// two recorder functions. Keep the historical legacy hashes, and independently
+// guard the new adapter source. Removing only these reviewed adapter lines
+// must reproduce the legacy implementation byte for byte.
+function legacyProjection230(name,source){
+  const edits={
+    beginPressRecording:[
+      ["    const group=groupVoice230.get(form);if(group&&(!group.current()||!group.canRecord()))return;\n",""],
+      ["group?'group230:'+group.id:currentRoomId()","currentRoomId()"],
+      ["group?'group230':roomDeviceId(roomId)","roomDeviceId(roomId)"],
+      ["(group?!group.current():currentRoomId() !== roomId)","currentRoomId() !== roomId"],
+      ["      group,roomId,","      roomId,"],
+      ["if(!group)startLocalActivity","startLocalActivity"]
+    ],
+    finalizeRecording:[
+      ["if(!rec.group)stopLocalActivity","stopLocalActivity"],
+      ["    if(rec.group&&!rec.group.current())return;\n",""],
+      ["      group:rec.group,roomId: rec.roomId,","      roomId: rec.roomId,"],
+      ["    if(rec.group&&!rec.group.current())return;\n",""],
+      ["if (!sent&&(!data.group||data.group.current()))","if (!sent)"]
+    ]
+  }[name]||[];
+  for(const [adapter,legacy] of edits){assert(source.includes(adapter),'Build 230 adapter changed: '+name);source=source.replace(adapter,legacy);}
+  return source;
+}
+const GROUP_ADAPTER230=Object.freeze({beginPressRecording:'039c8376111c2d4a',finalizeRecording:'2d45264f70ff9ae9'});
+for(const [name,expected] of Object.entries(GROUP_ADAPTER230))assert.equal(fingerprint(sourceOf(name)),expected,'Build 230 group adapter changed: '+name);
 for (const [name, expected] of Object.entries(BASELINE)) {
   assert.equal(
-    fingerprint(sourceOf(name)),
+    fingerprint(legacyProjection230(name,sourceOf(name))),
     expected,
     name + ' changed: Build 177 forbids rewriting the existing voice-recording path'
   );

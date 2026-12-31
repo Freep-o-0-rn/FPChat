@@ -18,9 +18,9 @@
     return {a,id,generation};
   }
   function guard(c){if(c.generation!==generation||c.id!==owner(actor()))throw Error('GROUP_ACCOUNT_CHANGED');}
-  async function call(route,body={},c=context()){
+  async function call(route,body={},c=context(),signal=null){
     guard(c);
-    const res=await C().api('groups230/'+route,{...body,principal:c.a.principal});
+    const res=await C().api('groups230/'+route,{...body,principal:c.a.principal},signal);
     guard(c);return res;
   }
   async function localGuestKey(c){

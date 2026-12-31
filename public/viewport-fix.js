@@ -51,7 +51,7 @@
           overflow: hidden !important;
         }
 
-        #appRoot.${MANAGED_CLASS} .chat-view {
+        #appRoot.${MANAGED_CLASS} :is(.chat-view,.fp-g230-shell[data-group-chat230]) {
           height: 100% !important;
           min-height: 0 !important;
           overflow: hidden !important;
@@ -59,7 +59,7 @@
           flex-direction: column !important;
         }
 
-        #appRoot.${MANAGED_CLASS} .chat-view .chat-header {
+        #appRoot.${MANAGED_CLASS} :is(.chat-view,.fp-g230-shell[data-group-chat230]) .chat-header {
           position: relative !important;
           top: auto !important;
           flex: 0 0 auto !important;
@@ -67,7 +67,7 @@
           background: var(--panel);
         }
 
-        #appRoot.${MANAGED_CLASS} .chat-view .messages {
+        #appRoot.${MANAGED_CLASS} :is(.chat-view,.fp-g230-shell[data-group-chat230]) .messages {
           flex: 1 1 auto !important;
           min-height: 0 !important;
           overflow-x: hidden !important;
@@ -75,8 +75,8 @@
           -webkit-overflow-scrolling: touch;
         }
 
-        #appRoot.${MANAGED_CLASS} .chat-view .composer,
-        #appRoot.${MANAGED_CLASS} .chat-view #closedRoomBar {
+        #appRoot.${MANAGED_CLASS} :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer,
+        #appRoot.${MANAGED_CLASS} :is(.chat-view,.fp-g230-shell[data-group-chat230]) #closedRoomBar {
           flex: 0 0 auto !important;
         }
       }
@@ -88,8 +88,7 @@
     return Boolean(
       MOBILE_QUERY.matches &&
       app.dataset.pane === 'content' &&
-      document.querySelector('.chat-view') &&
-      document.getElementById('messages')
+      (document.querySelector('.chat-view')&&document.getElementById('messages')||document.querySelector('.fp-g230-shell[data-group-chat230]'))
     );
   }
 
