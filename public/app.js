@@ -598,7 +598,7 @@ function leaveActiveChat(){window.FPRead216?.leave();++chatOpenToken;if(!state.r
 function getSessionDeviceId(){if(state.roomId){const device=STORAGE.get(STORAGE.roomState(state.roomId))?.deviceId;if(device)return device;}const current=String(localStorage.getItem(STORAGE.deviceId)||'').trim(),pairs=getLocalRoomDevicePairs();const held=state.ws?.deviceId||stableWsDesiredDeviceId;if(held&&(held===current||pairs.some(p=>p.deviceId===held)))return held;return current||pairs[0]?.deviceId||'';}
 function hasKnownSessionRooms(){return Boolean(state.roomId||getLocalRoomDevicePairs().length);}
 function startAppSessionSync({resume=false}={}){if(document.visibilityState!=='visible'||!hasKnownSessionRooms())return;const deviceId=getSessionDeviceId();if(!deviceId)return;updateAppSyncWatchdog();if(!resume&&state.ws?.readyState===WebSocket.OPEN&&state.ws.deviceId===deviceId){sendStableClientState();return Promise.resolve(true);}return reconcileKnownChats(deviceId);}
-function setView(v){const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();queuePendingAppUpdate207();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
+function setView(v){window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();queuePendingAppUpdate207();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
 function isMobileViewport(){return window.matchMedia('(max-width: 900px)').matches;}
 function isBackGestureBlockedTarget(target){
   if(!target)return true;
@@ -678,6 +678,12 @@ function setupChatBackSwipe(chatView){
   };
   chatView.addEventListener('touchend',endSwipe,{passive:true});
   chatView.addEventListener('touchcancel',endSwipe,{passive:true});
+}
+// Reuse the ordinary chat content pane for group conversation navigation.
+function openGroupPane230(){
+  leaveActiveChat();closeMobileMenu();state.view='chats';setActiveNav('chats');
+  showContentPane();els.content.classList.add('chat-content');els.appRoot?.classList.add('mobile-chat');
+  els.content.replaceChildren();return els.content;
 }
 function showChatsList(){leaveActiveChat();closeMobileMenu();els.appRoot?.classList.remove('mobile-chat');renderChats();setView('chats');sendClientState();}
 function removeBrokenChat(roomId){
@@ -851,7 +857,10 @@ async function flushChatList174(){
       if(!entry){entry={row:createChatRow174(c),signature:null};chatRows174.set(c.roomId,entry);}
       if(entry.signature!==signature){updateChatRow174(entry.row,c);entry.signature=signature;}
       // Only this renderer's rows participate in ordering; system chat keeps its own row.
-      const next=previous?previous.nextElementSibling:els.rows.querySelector('[data-room-id]');
+      entry.row.dataset.chatOrder=String(new Date(c.lastActivity).getTime()||0);
+      entry.row.dataset.favoriteOrder=favorites.includes(c.roomId)?'1':'0';
+      let next=previous?previous.nextElementSibling:els.rows.querySelector('[data-room-id]');
+      while(next&&!next.hasAttribute('data-room-id'))next=next.nextElementSibling;
       if(next!==entry.row)els.rows.insertBefore(entry.row,next||null);
       previous=entry.row;
     },{current:()=>revision===chatListRevision174});
@@ -910,6 +919,7 @@ function isRoomViewCurrent170(view){
     &&(!view.context||window.FPRoomContext170?.isCurrent?.(view.context)));
 }
 async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
+  window.FPGroups230?.leaveView?.();
   ++chatOpenToken;
   chatViewReadyRoomId=null;
   state.roomId=roomId;
@@ -1049,7 +1059,9 @@ async function joinByInviteText(text){
   }finally{if(navigation)contexts.cancelTransition(navigation,'invite-finished');}
 }
 async function openChat(roomId){
+  if(window.FPGroups230?.isOpen())showChatsList();
   closeMobileMenu();
+  const openingToken=++chatOpenToken;
   const persisted=STORAGE.get(STORAGE.roomState(roomId));
   if(!persisted?.secret||!persisted?.deviceId){
     alert('Нет доступа к этому чату. Восстановите доступ по recovery-коду или invite-ссылке.');
@@ -1057,16 +1069,18 @@ async function openChat(roomId){
     return;
   }
   const deviceId=persisted.deviceId;
-  let res;
+  let res,key;
   try{
-    state.secret=persisted.secret;
-    state.key=await deriveKey(state.secret);
+    key=await deriveKey(persisted.secret);
+    if(openingToken!==chatOpenToken)return;
     res=await fetch(`/api/rooms/${roomId}/join`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayName:state.nick,deviceId})});
   }catch{
+    if(openingToken!==chatOpenToken)return;
     alert('Не удалось подключиться к чату. Проверьте соединение.');
     setView('chats');
     return;
   }
+  if(openingToken!==chatOpenToken)return;
   if([500,502,503].includes(res.status)){
     alert('Не удалось подключиться к чату. Проверьте соединение.');
     setView('chats');
@@ -1086,12 +1100,13 @@ async function openChat(roomId){
     return;
   }
   const data=await res.json().catch(()=>null);
+  if(openingToken!==chatOpenToken)return;
   if(!data||!Array.isArray(data.messages)){
     alert('Не удалось загрузить чат.');
     setView('chats');
     return;
   }
-  await openChatWithJoinData(roomId,persisted.secret,deviceId,data);
+  await openChatWithJoinData(roomId,persisted.secret,deviceId,data,key);
 }
 function deliveryIcon(s){if(s==='read')return "<span style='color:#3390ec'>✓✓</span>"; if(s==='delivered')return "<span style='color:#9aa0a6'>✓✓</span>"; if(s==='sent')return '✓'; return '⏳';}
 function isMessagesAtBottom(box=document.getElementById('messages')){if(!box)return true;if(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)return false;return box.scrollTop+box.clientHeight>=box.scrollHeight-40;}

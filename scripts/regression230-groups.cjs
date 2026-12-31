@@ -15,7 +15,8 @@ async function fixture(enabled){
   require('../src/username-server').ensureUsernameProfileSchema(db);
   require('../src/username-server').ensureUserPrivacySchema(db);
   const userBlocks=require('../src/user-blocks165').createUserBlocks165(db);
-  const accounts=installAccounts({app,db,origin:'https://fpchat.ru',sockets:new Map(),userBlocks});
+  const sockets=new Map();
+  const accounts=installAccounts({app,db,origin:'https://fpchat.ru',sockets,userBlocks});
   app.use('/api',accounts.guard);
   require('../src/system-events-server').installSystemEventsServer({app,db,canUseGroupPrincipal:accounts.canUseGroupPrincipal});
   const s=await new Promise(resolve=>{const server=app.listen(0,'127.0.0.1',()=>resolve(server));});
@@ -30,7 +31,7 @@ async function fixture(enabled){
   async function deny(route,body,person,code,status){
     const x=await request('groups230/'+route,body,person);assert.equal(x.status,status,route+' '+JSON.stringify(x.body));assert.equal(x.body.code,code,route);
   }
-  return {db,origin,request,ok,deny,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
+  return {db,origin,request,ok,deny,sockets,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
 }
 async function main(){
   const disabled=await fixture(false);
@@ -90,6 +91,23 @@ async function main(){
     assert.equal((await ok('join',as(g1,{id:open.id}),g1)).group.count,2);
     assert.equal(db.prepare('SELECT count(*) n FROM rooms').get().n,1);
     console.log('PASS 230 three discovery/admission types, duplicate title, no private leakage, account sessions, verified guests and legacy room unchanged');
+    // Group presence is a viewer-specific count, not the raw number of sockets.
+    const live={readyState:1,visible:true,session200:'session',expires200:now+DAY,send(){}};
+    f.sockets.set(a.principal,new Set([live,{...live}]));
+    f.sockets.set(g1.principal,new Set([{readyState:1,visible:true,send(){}}]));
+    assert.equal((await ok('info',{id:open.id},a)).group.online,1);
+    f.sockets.set(g1.principal,new Set([{readyState:1,visible:true,groupGuestVerified230:true,send(){}}]));
+    assert.equal((await ok('info',{id:open.id},a)).group.online,2);
+    db.prepare('INSERT INTO user_privacy_settings(device_id,show_online_status) VALUES(?,0)').run(g1.principal);
+    assert.equal((await ok('info',{id:open.id},a)).group.online,1);
+    db.prepare('UPDATE user_privacy_settings SET show_online_status=1 WHERE device_id=?').run(g1.principal);
+    db.prepare('INSERT INTO chat_request_blocks(blocker_device_id,blocked_device_id) VALUES(?,?)').run(g1.principal,a.principal);
+    assert.equal((await ok('info',{id:open.id},a)).group.online,1);
+    db.prepare('DELETE FROM chat_request_blocks WHERE blocker_device_id=? AND blocked_device_id=?').run(g1.principal,a.principal);
+    assert.equal(Object.hasOwn((await ok('info',{id:open.id},d)).group,'online'),false);
+    f.sockets.clear();
+    console.log('PASS 230 viewer-filtered online count, deduplicated sockets, verified guests and hidden/block privacy');
+
 
     const pending=await ok('request',as(g1,{id:closed.id}),g1);
     assert.equal((await ok('request',as(g1,{id:closed.id}),g1)).requestId,pending.requestId);
@@ -135,14 +153,51 @@ async function main(){
     let members=(await ok('members',{id:priv.id},a)).members;
     assert(!JSON.stringify(members).includes(b.principal));assert(!JSON.stringify(members).includes(b.account));
     const bm=members.find(x=>x.name==='Admin'),cm=members.find(x=>x.name==='Member');
-    await ok('role',{id:priv.id,memberId:bm.id,role:'admin',rights:['roles','anonymous','invite','approve']},a);
-    await deny('role',{id:priv.id,memberId:cm.id,role:'admin',rights:['ban']},b,'GROUP_FORBIDDEN',403);
+    const roleRevision=async(person,id=priv.id)=>(await ok('info',{id},person)).group.revision;
+    const changeRole=async(person,action,patch,id=priv.id)=>ok('roles/'+action,{id,revision:await roleRevision(person,id),...patch},person);
+    const assign=async(person,memberId,roleId,id=priv.id)=>ok('role',{id,memberId,roleId,revision:await roleRevision(person,id)},person);
+    const original=await ok('roles/list',{id:priv.id},a);
+    assert.equal(Object.keys(original.presets).length,11);
+    await changeRole(a,'preset',{preset:'undead'});
+    const preset=await ok('roles/list',{id:priv.id},a);
+    assert.equal(preset.roles[0].name,'Король-лич');
+    assert.deepEqual(preset.roles.map(r=>r.rights),original.roles.map(r=>r.rights));
+    const {roleId:lead}=await changeRole(a,'create',{name:'Старший некромант',color:'#557799',rights:['roles','anonymous','invite','approve','text','react','forward'],showLabel:true});
+    await assign(a,bm.id,lead);
+    const {roleId:junior}=await changeRole(b,'create',{name:'Помощник',rights:['approve'],color:'#225577'});
+    await deny('roles/create',{id:priv.id,revision:await roleRevision(b),name:'Эскалация',rights:['ban']},b,'GROUP_FORBIDDEN',403);
+    await deny('role',{id:priv.id,memberId:cm.id,roleId:'admin',revision:await roleRevision(b)},b,'GROUP_FORBIDDEN',403);
     await ok('anonymous',{id:priv.id,enabled:true},b);
-    await deny('role',{id:priv.id,memberId:bm.id,role:'admin',rights:['ban']},b,'GROUP_FORBIDDEN',403);
-    await ok('role',{id:priv.id,memberId:cm.id,role:'admin',rights:['approve']},b);
+    await deny('role',{id:priv.id,memberId:bm.id,roleId:junior,revision:await roleRevision(b)},b,'GROUP_FORBIDDEN',403);
+    await assign(b,cm.id,junior);
+    // An elevated lower role may have a capability absent from a delegated
+    // moderator. Removing the owner's restriction must not delegate it.
+    const {roleId:restrictedRole}=await changeRole(a,'create',{name:'Ограниченный',rights:['ban']});
+    await changeRole(a,'update',{roleId:lead,rights:['roles','restrict','anonymous','invite','approve','text','react','forward']});
+    const currentOrder=(await ok('roles/list',{id:priv.id},a)).roles.filter(r=>!['owner','guest'].includes(r.id)).map(r=>r.id);
+    await changeRole(a,'reorder',{roleIds:[lead,...currentOrder.filter(x=>x!==lead)]});
+    await assign(a,cm.id,restrictedRole);
+    await ok('restrict',{id:priv.id,memberId:cm.id,denied:['ban'],until:null},a);
+    await deny('restrict',{id:priv.id,memberId:cm.id,denied:[],until:null},b,'GROUP_FORBIDDEN',403);
+    await deny('restrict',{id:priv.id,memberId:cm.id,denied:['ban'],until:Date.now()+60000},b,'GROUP_FORBIDDEN',403);
+    await ok('restrict',{id:priv.id,memberId:cm.id,denied:[],until:null},a);
+    await assign(b,cm.id,junior);
+    await changeRole(a,'delete',{roleId:restrictedRole});
+    await deny('roles/delete',{id:priv.id,roleId:junior,revision:await roleRevision(b)},b,'GROUP_ROLE_IN_USE',409);
+    await deny('roles/update',{id:priv.id,roleId:lead,revision:await roleRevision(b),rights:[]},b,'GROUP_FORBIDDEN',403);
+    await deny('roles/reorder',{id:priv.id,roleIds:[],revision:await roleRevision(b)},b,'GROUP_FORBIDDEN',403);
+    await deny('role',{id:priv.id,memberId:cm.id,roleId:'member',revision:1},a,'GROUP_REVISION_CONFLICT',409);
     await deny('links',{id:priv.id},b,'GROUP_FORBIDDEN',403);
+    const ordering=(await ok('roles/list',{id:priv.id},a)).roles.filter(r=>!['owner','guest'].includes(r.id)).map(r=>r.id);
+    await changeRole(a,'reorder',{roleIds:[junior,...ordering.filter(id=>id!==junior)]});
+    await deny('role',{id:priv.id,memberId:cm.id,roleId:'member',revision:await roleRevision(b)},b,'GROUP_FORBIDDEN',403);
+    await deny('remove',{id:priv.id,memberId:cm.id},b,'GROUP_FORBIDDEN',403);
     const guestMember=(await ok('members',{id:closed.id},a)).members.find(x=>x.guest);
-    await deny('role',{id:closed.id,memberId:guestMember.id,role:'admin',rights:['ban']},a,'GROUP_FORBIDDEN',403);
+    await deny('role',{id:closed.id,memberId:guestMember.id,roleId:'admin',revision:await roleRevision(a,closed.id)},a,'GROUP_FORBIDDEN',403);
+    await deny('roles/update',{id:closed.id,roleId:'guest',rights:['roles'],revision:await roleRevision(a,closed.id)},a,'GROUP_FORBIDDEN',403);
+    await deny('roles/update',{id:closed.id,roleId:lead,name:'Other',revision:await roleRevision(a,closed.id)},a,'GROUP_FORBIDDEN',403);
+    assert.equal((await ok('info',{id:priv.id},c)).group.me.roleId,junior);
+    console.log('PASS 230 customizable roles, presets, grouped permissions, stale revision, hierarchy, cross-group isolation and guest protection');
     console.log('PASS 230 contact invitations require explicit consent, private access, opaque member IDs, delegated rights and no guest promotion');
 
     // Resolve a private link by its random capability; no generic private lookup.
@@ -250,7 +305,15 @@ async function main(){
     assert.equal((await ok('thread/readers',{id:group.id,messageId:next.id},b)).readers.length,1);
     await deny('thread/readers',{id:group.id,messageId:next.id},a,'GROUP_FORBIDDEN',403);
     await ok('thread/react',{id:group.id,messageId:next.id,emoji:'🔥'},a);
-    assert((await ok('thread/sync',{id:group.id},b)).messages.find(r=>r.id===next.id).reactions.some(r=>r.emoji==='🔥'));
+    const reaction=(await ok('thread/sync',{id:group.id},b)).messages.find(r=>r.id===next.id).reactions.find(r=>r.emoji==='🔥');
+    assert.deepEqual(reaction.memberIds,[group.me.id]);assert.equal(reaction.count,1);
+    const people=(await ok('people',{id:group.id,memberIds:reaction.memberIds},b)).people;
+    assert.equal(people[0].name,'Owner');assert(!JSON.stringify(people).includes(a.principal));
+    await deny('people',{id:group.id,memberIds:reaction.memberIds},d,'GROUP_MEMBER_REQUIRED',403);
+    await ok('anonymous',{id:group.id,enabled:true},a);
+    const anonymousReaction=(await ok('thread/message',{id:group.id,messageId:next.id},b)).message.reactions[0];
+    assert.deepEqual(anonymousReaction.memberIds,[]);assert.equal(anonymousReaction.count,1);
+    await ok('anonymous',{id:group.id,enabled:false},a);
     await deny('thread/message',{id:group.id,messageId:before.id},b,'GROUP_MESSAGE_NOT_FOUND',404);
     await deny('thread/pin',{id:group.id,messageId:before.id},b,'GROUP_FORBIDDEN',403);
     console.log('PASS 230 group message epoch, idempotency, hidden history, key recipient coverage, sender ownership, read and reaction boundaries');

@@ -67,7 +67,7 @@ function ensureMessaging(db){
   if(!db.prepare("PRAGMA table_info(group_messages230)").all().some(c=>c.name==="forward_author"))db.exec("ALTER TABLE group_messages230 ADD COLUMN forward_author TEXT");
 }
 function installMessaging(ctx){
-  const {db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,audit,fullDto,idName,accountFor,banned,notify,notifyMessage}=ctx;
+  const {db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage,memberDto,audit,fullDto,idName,accountFor,banned,notify,notifyMessage}=ctx;
   ensureMessaging(db);
   const dir=path.resolve(process.env.FPCHAT_UPLOAD_DIR||path.join(__dirname,'../data/uploads'),'groups230');
   fs.mkdirSync(dir,{recursive:true});
@@ -119,11 +119,18 @@ function installMessaging(ctx){
   function publicSender(row,g,viewer){
     if(row.anonymous)return {id:null,name:g.title,anonymous:true};
     const member=byMember(g.id,row.sender);
-    return {id:member?.id||null,name:member?idName(member.principal).name:'Участник',anonymous:false};
+    const dto=member?memberDto(member):null;
+    return {id:member?.id||null,name:dto?.name||'Участник',anonymous:false,roleName:dto?.roleName,roleColor:dto?.roleColor,roleRank:dto?.roleRank,showRoleLabel:dto?.showRoleLabel};
   }
   function dto(g,m,row){
     const mine=row.sender===m.id,author=publicSender(row,g,m);
     const reactions=sql('SELECT emoji,count(*) count,max(member_id=?) mine FROM group_reactions230 WHERE message_id=? GROUP BY emoji').all(m.id,row.id);
+    // Bounded avatar samples use only opaque group member IDs. No principal or
+    // photo bytes in the message feed; the member-only people route resolves them.
+    const samples=reactions.length?sql(`SELECT r.emoji,r.member_id FROM group_reactions230 r
+      JOIN group_members230 x ON x.id=r.member_id AND x.group_id=?
+      WHERE r.message_id=? AND x.active=1 AND x.anonymous=0 ORDER BY r.member_id`).all(g.id,row.id):[];
+    for(const reaction of reactions)reaction.memberIds=samples.filter(x=>x.emoji===reaction.emoji).slice(0,3).map(x=>x.member_id);
     const attachments=row.deleted?[]:sql('SELECT id,kind,size FROM group_attachments230 WHERE message_id=? ORDER BY rowid').all(row.id);
     const read=mine?sql('SELECT count(*) n FROM group_reads230 WHERE message_id=?').get(row.id).n:0;
     const reader=mine&&read===1?sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=?').get(row.id):null;
@@ -243,6 +250,7 @@ function installMessaging(ctx){
     let reply=null,forwarded=null,forwardAuthor=null;
     if(b.replyId!=null)reply=visible(g,m,b.replyId).id;
     if(b.forward){
+      check(canMember(g,m,'forward'),'GROUP_FORBIDDEN',403);
       const src=findGroup(b.forward.groupId),sm=needMember(src,a),row=visible(src,sm,b.forward.messageId);
       check(row.kind===kind,'GROUP_FORWARD_TYPE');
       const author=byMember(src.id,row.sender);
@@ -252,13 +260,13 @@ function installMessaging(ctx){
       check(forwardAuthor===a.principal||!require('./forward-privacy215').store(db).blocked(forwardAuthor),'GROUP_FORWARD_FORBIDDEN',403);
       forwarded=row.forwarded||publicSender(row,src,sm).name;
     }
-    if(m.role==='member'&&g.slow_seconds>0){
+    if(!canMember(g,m,'bypass_slow')&&g.slow_seconds>0){
       const last=sql('SELECT created FROM group_messages230 WHERE group_id=? AND sender=? ORDER BY created DESC LIMIT 1').get(g.id,m.id);
       check(!last||last.created+g.slow_seconds*1000<=now(),'GROUP_SLOW_MODE',429);
     }
     const change=seq(g),stamp=now();
     const id=Number(sql(`INSERT INTO group_messages230(group_id,client_id,sender,epoch,kind,sealed,anonymous,created,reply_id,forwarded,forward_author,change_seq)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(g.id,client,m.id,e,kind,b.sealed,m.anonymous?1:0,stamp,reply,forwarded,forwardAuthor,change).lastInsertRowid);
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(g.id,client,m.id,e,kind,b.sealed,m.anonymous&&canMember(g,m,'anonymous')?1:0,stamp,reply,forwarded,forwardAuthor,change).lastInsertRowid);
     for(const f of files)sql('UPDATE group_attachments230 SET message_id=? WHERE id=?').run(id,f);
     notify(g.id);notifyMessage?.(g.id,id,m.id);return {message:dto(g,m,msg(g,id)),duplicate:false};
   }));
@@ -272,7 +280,7 @@ function installMessaging(ctx){
   }));
   route('thread/delete',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
-    check(row.sender===m.id||admin(m,'delete_messages'),'GROUP_FORBIDDEN',403);
+    check(row.sender===m.id||admin(m,'delete_messages')&&(m.role==='owner'||canManage(m,byMember(g.id,row.sender))),'GROUP_FORBIDDEN',403);
     const attachments=sql('SELECT id FROM group_attachments230 WHERE message_id=?').all(row.id);
     sql('UPDATE group_messages230 SET deleted=1,sealed=?,change_seq=? WHERE id=?').run('',seq(g),row.id);
     sql('DELETE FROM group_reactions230 WHERE message_id=?').run(row.id);
@@ -290,7 +298,7 @@ function installMessaging(ctx){
   }));
   route('thread/react',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
-    check(canMember(g,m,'text'),'GROUP_FORBIDDEN',403);
+    check(canMember(g,m,'react'),'GROUP_FORBIDDEN',403);
     check(b.emoji===null||EMOJI.includes(b.emoji),'GROUP_VALUE');
     if(b.emoji===null)sql('DELETE FROM group_reactions230 WHERE message_id=? AND member_id=?').run(row.id,m.id);
     else sql('INSERT INTO group_reactions230 VALUES(?,?,?) ON CONFLICT(message_id,member_id) DO UPDATE SET emoji=excluded.emoji').run(row.id,m.id,b.emoji);

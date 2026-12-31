@@ -160,15 +160,27 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     check(m||g.kind!=='private','GROUP_NOT_FOUND',404);
     check(m&&!banned(g,a),'GROUP_MEMBER_REQUIRED',403);return m;
   }
-  function admin(m,right){return !!m&&(m.role==='owner'||m.role==='admin'&&arr(m.rights).includes(right));}
-  function requireAdmin(m,right){check(admin(m,right),'GROUP_FORBIDDEN',403);}
-  function canMember(g,m,right){
-    if(!m)return false;
-    if(m.role==='owner')return true;
-    if(m.role==='admin'&&(!['invite','pin','info'].includes(right)||admin(m,right)))return MEMBER_RIGHTS.includes(right);
-    const blocked=m.restricted_until===null||m.restricted_until>now();
-    return arr(g.rights).includes(right)&&(!blocked||!arr(m.denied).includes(right));
+  const {createRoleStore,ALL,PRESETS}=require('./group-roles230');
+  const roles=createRoleStore({db,sql,check,now});
+  const presencePrivacy=require('./presence-privacy187').createPresencePrivacy187(db);
+  const photoAccess=require('./profile-cards206').createPhotoAccess(db);
+  function visibleOnline(g,viewer){
+    let result=0;
+    for(const target of activeMembers(g.id)){
+      const account=accountFor(target.principal);
+      // Converted guests do not count under their obsolete group identity.
+      if(account&&account.principal!==target.principal)continue;
+      const live=[...(sockets.get(target.principal)||[])].some(ws=>ws.readyState===1&&ws.visible===true&&
+        (target.guest?ws.groupGuestVerified230:ws.session200&&(!ws.expires200||ws.expires200>now())));
+      if(!live)continue;
+      const hidden=photoAccess.relation(viewer.principal,target.principal).blocked;
+      if(presencePrivacy.project({device_id:target.principal,online:true},viewer.principal,{hidden,nowMs:now()}).online)result++;
+    }
+    return result;
   }
+  function admin(m,right){return ADMIN_RIGHTS.includes(right)&&roles.has(m,right);}
+  function requireAdmin(m,right){check(admin(m,right),'GROUP_FORBIDDEN',403);}
+  function canMember(g,m,right){return roles.has(m,right);}
   const audit=(g,m,action,subject=null,detail=null)=>{
     const time=now();
     sql('DELETE FROM group_audit230 WHERE created<?').run(time-AUDIT_AGE);
@@ -192,17 +204,18 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   });
   function memberDto(m){
     const p=idName(m.principal);
+    const role=roles.role(m);
     return {id:m.id,name:p.name,username:p.visible?p.username||null:null,role:m.role,guest:!!m.guest,
-      anonymous:!!m.anonymous,joined:m.joined};
+      anonymous:!!m.anonymous,joined:m.joined,roleId:role?.id||null,roleName:role?.name||'',roleColor:role?.color||null,roleRank:role?.rank??-1,showRoleLabel:!!role?.label};
   }
   function publicDto(g,a,m=null){
-    return {id:g.id,title:g.title,description:g.description,type:g.kind,count:count(g.id),
+    return {id:g.id,title:g.title,description:g.description,type:g.kind,count:count(g.id),created:g.created,
       requests:!!g.requests,member:!!m,role:m?.role||null,avatar:sql('SELECT jpeg FROM group_avatars230 WHERE group_id=?').get(g.id)?.jpeg||null,
       banned:banned(g,a),messaging:true};
   }
   function fullDto(g,a,m){
-    return {...publicDto(g,a,m),history:g.history,rights:arr(g.rights),slowSeconds:g.slow_seconds,
-      revision:g.revision,membershipRevision:g.membership_revision,me:{...memberDto(m),rights:m.role==='owner'?ADMIN_RIGHTS:arr(m.rights),
+    return {...publicDto(g,a,m),online:visibleOnline(g,m),history:g.history,rights:arr(g.rights),slowSeconds:g.slow_seconds,
+      revision:g.revision,membershipRevision:g.membership_revision,me:{...memberDto(m),rights:roles.permissions(m).filter(r=>ADMIN_RIGHTS.includes(r)),permissions:roles.permissions(m),
         historyFloor:m.history_floor,denied:arr(m.denied),restrictedUntil:m.restricted_until}};
   }
   function addLink(g,m,b={}){
@@ -233,7 +246,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     const id=uuid(),revision=g.membership_revision+1;
     sql(`INSERT INTO group_members230(id,group_id,principal,guest,role,joined,joined_revision,history_floor)
       VALUES(?,?,?,?,'member',?,?,?) ON CONFLICT(group_id,principal) DO UPDATE SET
-      guest=excluded.guest,role='member',rights='[]',anonymous=0,active=1,joined=excluded.joined,
+      guest=excluded.guest,role='member',role_id=NULL,rights='[]',anonymous=0,active=1,joined=excluded.joined,
       joined_revision=excluded.joined_revision,history_floor=excluded.history_floor,denied='[]',restricted_until=NULL`)
       .run(id,g.id,a.principal,a.guest,now(),revision,g.history==='visible'?0:revision);
     const m=member(g.id,a.principal);touch(g,true);
@@ -284,10 +297,10 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   }
   function removeMember(g,target,m,action,until=null){
     check(target&&target.active&&target.role!=='owner'&&target.id!==m.id,'GROUP_FORBIDDEN',403);
-    check(m.role==='owner'||target.role==='member','GROUP_FORBIDDEN',403);
+    check(roles.manage(m,target),'GROUP_FORBIDDEN',403);
     if(action==='ban')sql('INSERT INTO group_bans230(group_id,principal,member_id,created,until_at) VALUES(?,?,?,?,?) ON CONFLICT(group_id,principal) DO UPDATE SET member_id=excluded.member_id,created=excluded.created,until_at=excluded.until_at')
       .run(g.id,target.principal,target.id,now(),until);
-    sql("UPDATE group_members230 SET active=0,role='member',rights='[]',anonymous=0 WHERE id=?").run(target.id);
+    sql("UPDATE group_members230 SET active=0,anonymous=0 WHERE id=?").run(target.id);
     sql("UPDATE group_invites230 SET status='cancelled',decided=? WHERE group_id=? AND (target=? OR inviter=?) AND status='pending'").run(now(),g.id,target.principal,target.id);
     sql("UPDATE group_requests230 SET status='cancelled',decided=? WHERE group_id=? AND principal=? AND status='pending'").run(now(),g.id,target.principal);
     touch(g,true);audit(g,m,action,target.id,action==='ban'?{until}:null);
@@ -309,7 +322,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     const a=actor(req,b);limit?.('groups230-principal:'+a.principal,240);return fn(a,b,req);
   });
   const messaging=require('./groups230-messaging').installMessaging({
-    db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,
+    db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,
     notifyMessage:(groupId,messageId,sender)=>queueMicrotask(()=>{if(db.open)notifyGroupMessage?.({groupId,messageId,sender});})
   });
   route('create',(a,b)=>tx(()=>{
@@ -321,7 +334,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     sql('INSERT INTO groups230(id,title,search_title,description,kind,history,requests,rights,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(id,title,normalize(title),description,kind,history,bool(b.requests??true),json(DEFAULT_RIGHTS),time,time);
     sql("INSERT INTO group_members230(id,group_id,principal,guest,role,joined,joined_revision,history_floor) VALUES(?,?,?,0,'owner',?,1,0)").run(m,id,a.principal,time);
-    const g=findGroup(id),own=member(id,a.principal);
+    const g=findGroup(id);roles.init(g);const own=member(id,a.principal);
     const link=addLink(g,own,{main:true,approval:kind==='closed',label:'Основная ссылка'});
     audit(g,own,'create',null,{type:kind,history});return {group:fullDto(g,a,own),mainLink:linkDto(link)};
   }));
@@ -343,7 +356,18 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     const g=findGroup(b.id),m=needMember(g,a);
     // The anonymous mode only conceals authorship; do not provide private
     // principal IDs or administrative permissions to ordinary members.
-    return {members:activeMembers(g.id).map(x=>({...memberDto(x),...(admin(m,'roles')?{rights:arr(x.rights)}:{})}))};
+    return {members:activeMembers(g.id).map(x=>({...memberDto(x),...(admin(m,'roles')?{rights:roles.permissions(x)}:{}),...(admin(m,'restrict')&&roles.manage(m,x)?{denied:arr(x.denied),restrictedUntil:x.restricted_until}:{})}))};
+  });
+  // Use the same publication/privacy resolver as personal-chat avatars.
+  // Member IDs are opaque, and the shared-group audience is verified here.
+  route('people',(a,b)=>{
+    const g=findGroup(b.id),m=needMember(g,a);
+    check(Array.isArray(b.memberIds)&&b.memberIds.length<=20&&b.memberIds.every(validID),'GROUP_VALUE');
+    return {people:[...new Set(b.memberIds)].flatMap(id=>{
+      const target=byMember(g.id,id);
+      if(!target?.active||target.guest&&accountFor(target.principal))return [];
+      return [{...memberDto(target),avatarUrl:photoAccess.photoFor(m.principal,target.principal,{roomKnown:true})||null}];
+    })};
   });
   route('avatar',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);check(canMember(g,m,'info'),'GROUP_FORBIDDEN',403);
@@ -363,7 +387,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     check(keys.length&&keys.every(k=>allowed.includes(k)),'GROUP_VALUE');
     check(keys.every(k=>['title','description'].includes(k))?canMember(g,m,'info'):admin(m,'settings'),'GROUP_FORBIDDEN',403);
     // Discovery and history policy change the privacy boundary; owner only.
-    if(keys.some(k=>['type','history'].includes(k)))check(m.role==='owner','GROUP_FORBIDDEN',403);
+    if(keys.some(k=>['type','history','rights'].includes(k)))check(m.role==='owner','GROUP_FORBIDDEN',403);
     const title=p.title===undefined?g.title:text(p.title,100,1),description=p.description===undefined?g.description:text(p.description,500);
     const type=p.type===undefined?g.kind:choice(p.type,TYPES),history=p.history===undefined?g.history:choice(p.history,HISTORY);
     const requests=p.requests===undefined?g.requests:bool(p.requests),rights=p.rights===undefined?g.rights:list(p.rights,MEMBER_RIGHTS);
@@ -372,6 +396,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     check(b.revision===g.revision,'GROUP_REVISION_CONFLICT',409);
     sql('UPDATE groups230 SET title=?,search_title=?,description=?,kind=?,history=?,requests=?,rights=?,slow_seconds=? WHERE id=?')
       .run(title,normalize(title),description,type,history,requests,rights,slow,g.id);
+    if(p.rights!==undefined)roles.setBaseline(g,arr(rights));
     if(!requests||type!==g.kind)sql("UPDATE group_requests230 SET status='cancelled',decided=? WHERE group_id=? AND status='pending'").run(now(),g.id);
     touch(g);audit(g,m,'settings',null,{fields:keys});
     return {group:fullDto(findGroup(g.id),a,m)};
@@ -491,26 +516,54 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     if(l.approval){const r=requestJoin(g,a,l);return {requestId:r.id,status:r.status};}
     const m=admit(g,a,'link',l);return {group:fullDto(findGroup(g.id),a,m)};
   }));
+  route('roles/list',(a,b)=>{
+    const g=findGroup(b.id),m=needMember(g,a);
+    return {roles:roles.all(g.id).map(r=>roles.dto(r,admin(m,'roles'))),permissions:ALL,presets:PRESETS,revision:g.revision};
+  });
+  for(const action of ['create','update','delete','reorder','preset'])route('roles/'+action,(a,b)=>tx(()=>{
+    const g=findGroup(b.id),m=needMember(g,a);requireAdmin(m,'roles');
+    check(b.revision===g.revision,'GROUP_REVISION_CONFLICT',409);
+    let id=null;
+    if(action==='create')id=roles.create(g,m,b);
+    else if(action==='update')roles.update(g,m,b);
+    else if(action==='delete')roles.remove(g,m,b.roleId);
+    else if(action==='reorder')roles.reorder(g,m,b.roleIds);
+    else roles.preset(g,m,b.preset);
+    touch(g);audit(g,m,'roles_'+action,id||b.roleId||null);
+    return {roleId:id,revision:findGroup(g.id).revision};
+  }));
   route('role',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);requireAdmin(m,'roles');
     const target=byMember(g.id,b.memberId);
-    check(target?.active&&!target.guest&&accountFor(target.principal)&&target.id!==m.id&&target.role!=='owner','GROUP_FORBIDDEN',403);
-    check(m.role==='owner'||target.role==='member','GROUP_FORBIDDEN',403);
-    const role=choice(b.role,['admin','member']),rights=role==='admin'?list(b.rights??[],ADMIN_RIGHTS):'[]';
-    check(m.role==='owner'||arr(rights).every(r=>admin(m,r)),'GROUP_FORBIDDEN',403);
-    sql('UPDATE group_members230 SET role=?,rights=?,anonymous=0 WHERE id=?').run(role,rights,target.id);
-    touch(g);audit(g,m,'role',target.id,{role,rights:arr(rights)});return {};
+    check(target?.active&&!target.guest&&accountFor(target.principal)?.principal===target.principal&&roles.manage(m,target),'GROUP_FORBIDDEN',403);
+    check(b.revision===g.revision,'GROUP_REVISION_CONFLICT',409);
+    const r=roles.get(g.id,b.roleId);
+    check(r&&r.id!=='guest'&&roles.lower(m,r)&&roles.subset(m,JSON.parse(r.rights)),'GROUP_FORBIDDEN',403);
+    // A custom role with administrative abilities needs the old coarse admin
+    // marker for the legacy DB constraint, not for authorization.
+    const ar=JSON.parse(r.rights).filter(x=>ADMIN_RIGHTS.includes(x));
+    sql('UPDATE group_members230 SET role=?,role_id=?,rights=?,anonymous=0 WHERE id=?').run(ar.length?'admin':'member',r.id,json(ar),target.id);
+    touch(g);audit(g,m,'role',target.id,{roleId:r.id});return {};
   }));
   route('anonymous',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);requireAdmin(m,'anonymous');
-    sql('UPDATE group_members230 SET anonymous=? WHERE id=?').run(bool(b.enabled),m.id);
+    sql("UPDATE group_members230 SET anonymous=?,role=CASE WHEN role='owner' THEN role WHEN ?=1 THEN 'admin' ELSE role END WHERE id=?").run(bool(b.enabled),bool(b.enabled),m.id);
     touch(g);audit(g,m,'anonymous',m.id,{enabled:b.enabled});return {};
   }));
   route('restrict',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);requireAdmin(m,'restrict');
     const target=byMember(g.id,b.memberId);
-    check(target?.active&&target.role==='member','GROUP_FORBIDDEN',403);
-    const denied=list(b.denied,MEMBER_RIGHTS),until=b.until===null||b.until===undefined?null:integer(b.until,now()+1000,now()+365*DAY);
+    check(target?.active&&roles.manage(m,target),'GROUP_FORBIDDEN',403);
+    const denied=list(b.denied,ALL),until=b.until===null||b.until===undefined?null:integer(b.until,now()+1000,now()+365*DAY);
+    // Lifting/shortening an active restriction can grant rights just as a role
+    // assignment can. A delegated moderator must hold every right they restore.
+    const currentDenialActive=target.restricted_until===null||target.restricted_until>now();
+    if(currentDenialActive){
+      const next=arr(denied),targetRights=arr(roles.role(target)?.rights||'[]');
+      const shorter=until!==null&&(target.restricted_until===null||until<target.restricted_until);
+      const restored=arr(target.denied).filter(right=>targetRights.includes(right)&&(!next.includes(right)||shorter));
+      check(roles.subset(m,restored),'GROUP_FORBIDDEN',403);
+    }
     sql('UPDATE group_members230 SET denied=?,restricted_until=? WHERE id=?').run(denied,until,target.id);
     touch(g);audit(g,m,'restrict',target.id,{denied:arr(denied),until});return {};
   }));
@@ -526,12 +579,13 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   });
   route('unban',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);requireAdmin(m,'ban');
+    check(roles.manage(m,byMember(g.id,b.memberId)),'GROUP_FORBIDDEN',403);
     check(sql('DELETE FROM group_bans230 WHERE group_id=? AND member_id=?').run(g.id,b.memberId).changes,'GROUP_BAN_NOT_FOUND',404);
     audit(g,m,'unban',b.memberId);return {};
   }));
   route('leave',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);check(m.role!=='owner','GROUP_OWNER_MUST_TRANSFER',409);
-    sql("UPDATE group_members230 SET role='member',rights='[]',anonymous=0,active=0 WHERE id=?").run(m.id);
+    sql("UPDATE group_members230 SET anonymous=0,active=0 WHERE id=?").run(m.id);
     sql("UPDATE group_invites230 SET status='cancelled',decided=? WHERE group_id=? AND inviter=? AND status='pending'").run(now(),g.id,m.id);
     touch(g,true);audit(g,m,'leave',m.id);return {};
   }));
@@ -551,8 +605,8 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
       if(action==='transfer'){
         const target=byMember(g.id,b.memberId);
         check(target?.active&&!target.guest&&target.id!==m.id&&accountFor(target.principal)?.principal===target.principal,'GROUP_FORBIDDEN',403);
-        sql("UPDATE group_members230 SET role='member',rights='[]',anonymous=0 WHERE id=?").run(m.id);
-        sql("UPDATE group_members230 SET role='owner',rights='[]',anonymous=0,denied='[]',restricted_until=NULL WHERE id=?").run(target.id);
+        sql("UPDATE group_members230 SET role='member',role_id='member',rights='[]',anonymous=0 WHERE id=?").run(m.id);
+        sql("UPDATE group_members230 SET role='owner',role_id='owner',rights='[]',anonymous=0,denied='[]',restricted_until=NULL WHERE id=?").run(target.id);
         touch(g);audit(g,m,'transfer',target.id);return {};
       }
       sql("UPDATE groups230 SET state='deleted',revision=revision+1,membership_revision=membership_revision+1,updated=? WHERE id=?").run(now(),g.id);

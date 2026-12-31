@@ -24,14 +24,51 @@ run(async({newClient,origin,errors,temp})=>{
   const send=async(p,value)=>{await p.locator('.fp-g230-composer textarea').fill(value);await p.getByRole('button',{name:'Отправить',exact:true}).click();await p.locator('.fp-g230-feed').getByText(value,{exact:true}).waitFor({timeout:20000});};
   const open=async(p)=>{await p.evaluate(id=>FPGroups230.open(id),id);await p.locator('.fp-g230-identity').getByText('Группа 230',{exact:true}).waitFor();};
   await send(a,'secret-before-join-230');
-  // New member joins via real directory UI.
-  await b.getByRole('button',{name:'Группы',exact:true}).click();
-  await b.getByLabel('Поиск по названию').fill('Группа 230');
-  await b.locator('.fp-g230-directory-results').getByText('Группа 230',{exact:true}).click();
+  // The ordinary search field keeps the local filter; explicit catalog search
+  // puts public group matches into the same list without opening a directory.
+  await b.locator('#chatSearch').fill('Группа 230');
+  await b.getByRole('button',{name:'Найти группы по названию',exact:true}).click();
+  await b.locator('#fp-g230-global-results').getByText('Группа 230',{exact:true}).click();
   await b.getByRole('button',{name:'Вступить',exact:true}).click();
   await b.locator('.fp-g230-identity').getByText('Группа 230',{exact:true}).waitFor({timeout:30000});
   assert.equal(await b.getByText('secret-before-join-230',{exact:true}).count(),0);
   const info=(await call(b,'info',{id})).group;assert.equal(info.me.historyFloor,info.membershipRevision);
+  // Exercise the actual role screens on mobile, then assert the server state.
+  await a.getByRole('button',{name:'Меню группы',exact:true}).click();
+  await a.getByRole('button',{name:'Роли и разрешения',exact:true}).click();
+  await a.getByLabel('Стиль').selectOption('undead');
+  await a.getByRole('button',{name:'Применить шаблон',exact:true}).click();
+  await a.getByText('Король-лич',{exact:true}).waitFor();
+  await a.getByRole('button',{name:'Создать роль',exact:true}).click();
+  await a.getByLabel('Название роли').fill('Хранитель');
+  for(const label of ['Сообщения','Фото и видео','Файлы','Ставить реакции','Пересылать сообщения']){
+    await a.getByLabel(label,{exact:true}).check();
+  }
+  await a.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await a.getByText('Хранитель',{exact:true}).waitFor();
+  const custom=(await call(a,'roles/list',{id})).roles.find(r=>r.name==='Хранитель');
+  assert(custom?.rights.includes('photo_video'));
+  const grip=a.getByRole('button',{name:'Перетащить Хранитель',exact:true});
+  const target=a.getByRole('button',{name:'Перетащить Некромант',exact:true});
+  await grip.scrollIntoViewIfNeeded();await target.scrollIntoViewIfNeeded();
+  const from=await grip.boundingBox(),to=await target.boundingBox();
+  await a.mouse.move(from.x+from.width/2,from.y+from.height/2);await a.mouse.down();
+  await a.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:8});await a.mouse.up();
+  await a.getByRole('button',{name:'Сохранить порядок',exact:true}).click();
+  await a.waitForFunction(()=>{const lines=[...document.querySelectorAll('.fp-g230-role-line strong')].map(x=>x.textContent);return lines.indexOf('Некромант')<lines.indexOf('Хранитель')&&lines.includes('Хранитель');});
+  await a.waitForFunction(()=>[...document.querySelectorAll('.fp-g230-sheet button')].some(x=>x.textContent==='Сохранить порядок'&&x.disabled));
+  const reordered=(await call(a,'roles/list',{id})).roles;
+  assert(reordered.find(r=>r.id==='admin').rank>reordered.find(r=>r.id===custom.id).rank);
+  await a.getByRole('button',{name:'Назад',exact:true}).last().click(); // close roles sheet
+  await a.getByRole('button',{name:'Меню группы',exact:true}).click();
+  await a.getByRole('button',{name:'Участники',exact:true}).click();
+  await a.getByText('Member230',{exact:true}).click();
+  await a.getByLabel('Роль').selectOption(custom.id);
+  await a.getByRole('button',{name:'Назначить роль',exact:true}).click();
+  await a.locator('.fp-g230-row').filter({has:a.getByText('Member230',{exact:true})}).getByText('@member230 · Хранитель',{exact:true}).waitFor();
+  await a.getByRole('button',{name:'Назад',exact:true}).last().click();
+  assert.equal((await call(b,'info',{id})).group.me.roleId,custom.id);
+  console.log('PASS 230 mobile role editor, preset and custom assignment; global group search');
   const aInfo=(await call(a,'info',{id})).group;
   assert.equal(aInfo.membershipRevision,info.membershipRevision);
   await assert.rejects(call(b,'crypto/keys',{id,epochs:[1]}),/GROUP_HISTORY_FORBIDDEN/);
@@ -43,10 +80,21 @@ run(async({newClient,origin,errors,temp})=>{
   await b.locator('.fp-g230-feed').getByText('secret-after-join-230',{exact:true}).waitFor({timeout:20000});
   await send(b,'reply-from-member-230');
   await a.locator('.fp-g230-feed').getByText('reply-from-member-230',{exact:true}).waitFor({timeout:20000});
+  await send(b,'consecutive-member-230');
+  const grouped=a.locator('.fp-g230-message').filter({has:a.getByText('consecutive-member-230',{exact:true})});
+  await grouped.waitFor({timeout:20000});await a.waitForFunction(()=>[...document.querySelectorAll('.fp-g230-message.continuation')].some(n=>n.textContent.includes('consecutive-member-230')));
+  await a.locator('.fp-g230-identity small').filter({hasText:'онлайн'}).waitFor();
+  const author=a.getByRole('button',{name:'Профиль Member230',exact:true}).first();await author.click();
+  await a.getByRole('dialog',{name:'Профиль @member230',exact:true}).waitFor();
+  await a.getByRole('dialog',{name:'Профиль @member230',exact:true}).getByRole('button',{name:'Закрыть',exact:true}).click();
+  await b.locator('.fp-g230-message').filter({has:b.getByText('secret-after-join-230',{exact:true})}).click({button:'right'});
+  await b.getByRole('button',{name:'🔥',exact:true}).click();
+  await a.locator('.fp-g230-reaction [data-reaction-member230][title="Member230"]:not([hidden])').waitFor({timeout:20000});
+  console.log('PASS 230 same-author grouping, online count, shared profile and reaction avatars');
   const DB=require('better-sqlite3'),db=new DB(path.join(temp,'test.sqlite'),{readonly:true});
   try{
     const rows=db.prepare('SELECT sealed FROM group_messages230').all();
-    assert(rows.length>=3);assert(rows.every(x=>!x.sealed.includes('secret')&&!x.sealed.includes('reply-from')));
+    assert(rows.length>=4);assert(rows.every(x=>!x.sealed.includes('secret')&&!x.sealed.includes('reply-from')));
     assert.equal(db.prepare('SELECT count(*) n FROM group_epochs230 WHERE group_id=?').get(id).n,2);
   }finally{db.close();}
   console.log('PASS 230 actual browser group creation, open admission, hidden history, rotating envelope keys, encrypted bidirectional messages');
@@ -76,6 +124,10 @@ run(async({newClient,origin,errors,temp})=>{
   await a2.waitForURL(origin+'/',{timeout:30000});
   await a2.waitForFunction(()=>window.FPGroups230?.enabled()&&!document.getElementById('bootHold152'));
   await open(a2);
+  assert.equal(await a2.locator('#contentPane > .fp-g230-embedded').count(),1);
+  assert(await a2.locator('#chatRows').isVisible());
+  assert.equal(await a2.evaluate(()=>document.querySelector('#appRoot').inert),false);
+  console.log('PASS 230 desktop group opens in shared content pane with chat list available');
   await a2.locator('.fp-g230-feed').getByText('after-removal-230',{exact:true}).waitFor({timeout:20000});
   await a2.locator('.fp-g230-feed').getByText('secret-before-join-230',{exact:true}).waitFor({timeout:20000});
   console.log('PASS 230 existing account login on a second browser decrypts old and current epochs');

@@ -267,14 +267,15 @@ function publicSheet({sheet,avatar,handle,user,info}){
   applyCard(window.FPChatAvatars206.peek(username));
   void window.FPChatAvatars206.getCard(username).then(applyCard);
 }
-async function openUsername(username){
+async function openUsername(username,isCurrent=()=>true){
   if(!/^[a-z0-9_]{1,32}$/i.test(username))return;
   try{
     const params=new URLSearchParams({username,deviceId:getOrCreateDeviceId()});
     const r=await fetch('/api/users/by-username?'+params,{cache:'no-store'});
     const data=await r.json();
+    if(!isCurrent())return;
     if(!r.ok||!data.user||!window.FPUsernameSearch143?.openProfile(data.user))toast('Профиль недоступен');
-  }catch{toast('Не удалось загрузить профиль');}
+  }catch{if(isCurrent())toast('Не удалось загрузить профиль');}
 }
 function fromRequest(node,username){
   clickable(node,'Профиль @'+username,()=>openUsername(username));
@@ -411,6 +412,6 @@ function navigation(){
     menu.replaceChildren(icon('menu'));menu.setAttribute('aria-label','Меню');
   }
 }
-window.FPProfiles206=Object.freeze({main,owner,publicSheet,fromRequest,room,row,header,linked,openRoom});
+window.FPProfiles206=Object.freeze({main,owner,publicSheet,fromRequest,room,row,header,linked,openRoom,openUsername});
 navigation();
 })();
