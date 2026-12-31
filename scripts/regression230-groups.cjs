@@ -55,7 +55,7 @@ async function main(){
       db.prepare('INSERT INTO accounts200 VALUES(?,?,?,?,?,?,?,?,1,?)').run(account,principal,login,salt,verifier,hash(token()),packed(),packed(),now);
       db.prepare('INSERT INTO user_identities(device_id,display_name) VALUES(?,?)').run(principal,name);
       db.prepare('INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)').run(principal,login,login,name);
-      return session({account,principal,name});
+      return session({account,principal,name,username:login});
     }
     async function guest(name){
       const principal=uuid(),r=await request('guest',{principal});
@@ -137,6 +137,14 @@ async function main(){
     console.log('PASS 230 requests, idempotency, approve/reject/withdraw, system event deduplication and hidden-history admission marker');
 
     const cb=contact(a,b),cc=contact(a,c),cd=contact(a,d);
+    await deny('invite',{id:priv.id,username:a.username},a,'GROUP_INVITE_UNAVAILABLE',409);
+    await deny('invite',{id:priv.id,username:'notfound230'},a,'GROUP_USER_NOT_FOUND',404);
+    db.prepare('INSERT INTO user_privacy_settings(device_id,allow_username_search) VALUES(?,0)').run(c.principal);
+    await deny('invite',{id:priv.id,username:c.username},a,'GROUP_USER_NOT_FOUND',404);
+    db.prepare('UPDATE user_privacy_settings SET allow_username_search=1 WHERE device_id=?').run(c.principal);
+    db.prepare('INSERT INTO chat_request_blocks(blocker_device_id,blocked_device_id) VALUES(?,?)').run(c.principal,a.principal);
+    await deny('invite',{id:priv.id,username:c.username},a,'GROUP_USER_NOT_FOUND',404);
+    db.prepare('DELETE FROM chat_request_blocks WHERE blocker_device_id=? AND blocked_device_id=?').run(c.principal,a.principal);
     const ib=await ok('invite',{id:priv.id,contactId:cb},a);
     assert.equal((await ok('invite',{id:priv.id,contactId:cb},a)).inviteId,ib.inviteId);
     assert.equal((await ok('invitations',{},b)).invitations[0].id,ib.inviteId);
@@ -146,10 +154,13 @@ async function main(){
     await deny('invite/resolve',{inviteId:ib.inviteId,accept:true},d,'GROUP_INVITE_NOT_FOUND',404);
     await ok('invite/resolve',{inviteId:ib.inviteId,accept:true},b);
     assert.equal((await ok('invitation/status',{inviteId:ib.inviteId},b)).status,'accepted');
-    const ic=await ok('invite',{id:priv.id,contactId:cc},a);await ok('invite/resolve',{inviteId:ic.inviteId,accept:true},c);
+    assert.equal(db.prepare("SELECT count(*) n FROM system_events WHERE device_id=? AND ref_id=? AND event_type='group230_invite_accepted'").get(a.principal,ib.inviteId).n,0);
+    db.prepare('DELETE FROM contacts201 WHERE id=?').run(cc);
+    const ic=await ok('invite',{id:priv.id,username:'@'+c.username},a);await ok('invite/resolve',{inviteId:ic.inviteId,accept:true},c);
     const id=await ok('invite',{id:priv.id,contactId:cd},a);await ok('invite/resolve',{inviteId:id.inviteId,accept:false},d);
     await deny('invite',{id:priv.id,contactId:cd},a,'GROUP_INVITE_COOLDOWN',429);
     assert.equal((await ok('members',{id:priv.id},c)).members.length,3);
+    assert.equal(db.prepare("SELECT count(*) n FROM system_events WHERE device_id=? AND ref_id IN (?,?) AND event_type IN ('group230_invite_accepted','group230_invite_rejected')").get(a.principal,ic.inviteId,id.inviteId).n,0);
     let members=(await ok('members',{id:priv.id},a)).members;
     assert(!JSON.stringify(members).includes(b.principal));assert(!JSON.stringify(members).includes(b.account));
     const bm=members.find(x=>x.name==='Admin'),cm=members.find(x=>x.name==='Member');

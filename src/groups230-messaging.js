@@ -159,7 +159,7 @@ function installMessaging(ctx){
     const last=sql('SELECT * FROM group_messages230 WHERE group_id=? AND epoch>=? AND deleted=0 ORDER BY id DESC LIMIT 1').get(g.id,m.history_floor);
     const unread=sql(`SELECT count(*) n FROM group_messages230 x WHERE group_id=? AND epoch>=? AND deleted=0 AND sender!=?
       AND NOT EXISTS(SELECT 1 FROM group_reads230 WHERE message_id=x.id AND member_id=?)`).get(g.id,m.history_floor,m.id,m.id).n;
-    return {last:last?{id:last.id,kind:last.kind,created:last.created,mine:last.sender===m.id}:null,unread,
+    return {last:last?{id:last.id,kind:last.kind,created:last.created,edited:last.edited,authorName:publicSender(last,g,m).name,mine:last.sender===m.id}:null,unread,
       muted:!!sql('SELECT muted FROM group_mutes230 WHERE group_id=? AND member_id=?').get(g.id,m.id)?.muted};
   }
   route('identity/get',a=>{const i=identity(a.principal);return {identity:i?{publicKey:i.public_key,sealedPrivate:i.sealed_private}:null};});

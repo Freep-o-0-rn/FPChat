@@ -272,12 +272,21 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     audit(g,null,'request',id);
     return sql('SELECT * FROM group_requests230 WHERE id=?').get(id);
   }
-  function invitePerson(g,m,a,contactId){
+  function invitePerson(g,m,a,{contactId,username}){
     check(a.account,'GROUP_REGISTERED_REQUIRED',403);
     check(canMember(g,m,'invite'),'GROUP_FORBIDDEN',403);
-    const contact=sql('SELECT subject FROM contacts201 WHERE owner=? AND id=?').get(a.account,contactId);
-    check(contact,'GROUP_CONTACT_NOT_FOUND',404);
-    const p=canonical(contact.subject),target={principal:p,aliases:accountFor(p)?ownerDevices(accountFor(p).account):[p]};
+    let subject;
+    if(username!==undefined){
+      check(typeof username==='string'&&username.length<=64&&!contactId,'GROUP_USER_NOT_FOUND',404);
+      const profile=userBlocks?.resolveUsername(username.trim().replace(/^@/,''));
+      check(profile?.device_id&&profile.role!=='service'&&idName(profile.device_id).visible&&canonical(profile.device_id)===profile.device_id,'GROUP_USER_NOT_FOUND',404);
+      check(!userBlocks?.relationship(a.principal,profile.device_id)?.communicationBlocked,'GROUP_USER_NOT_FOUND',404);
+      subject=profile.device_id;
+    }else{
+      const contact=sql('SELECT subject FROM contacts201 WHERE owner=? AND id=?').get(a.account,contactId);
+      check(contact,'GROUP_CONTACT_NOT_FOUND',404);subject=contact.subject;
+    }
+    const p=canonical(subject),target={principal:p,aliases:accountFor(p)?ownerDevices(accountFor(p).account):[p]};
     check(p!==a.principal&&!member(g.id,p)&&!banned(g,target),'GROUP_INVITE_UNAVAILABLE',409);
     check(!userBlocks?.relationship(a.principal,p)?.communicationBlocked,'GROUP_INVITE_UNAVAILABLE',409);
     check(sql('SELECT allow_chat_requests FROM user_privacy_settings WHERE device_id=?').get(p)?.allow_chat_requests!==0,'GROUP_INVITE_UNAVAILABLE',409);
@@ -439,7 +448,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   }));
   route('invite',(a,b)=>tx(()=>{
     const g=findGroup(b.id),m=needMember(g,a);
-    return {inviteId:invitePerson(g,m,a,b.contactId)};
+    return {inviteId:invitePerson(g,m,a,b)};
   }));
   route('invitations',a=>{
     const rows=sql(`SELECT i.*,g.title,g.description,g.kind FROM group_invites230 i JOIN groups230 g ON g.id=i.group_id
@@ -457,7 +466,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
       admit(g,a,'invite');
     }
     sql('UPDATE group_invites230 SET status=?,decided=? WHERE id=?').run(accept?'accepted':'rejected',now(),i.id);
-    if(inviter?.active)event(inviter.principal,g,accept?'invite_accepted':'invite_rejected',i.id,{name:idName(a.principal).name});
+    if(inviter?.active&&inviter.role!=='owner')event(inviter.principal,g,accept?'invite_accepted':'invite_rejected',i.id,{name:idName(a.principal).name});
     audit(g,member(g.id,a.principal),'invite_'+(accept?'accepted':'rejected'),i.id);
     return {status:accept?'accepted':'rejected'};
   }));

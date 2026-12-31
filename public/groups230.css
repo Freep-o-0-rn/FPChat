@@ -128,3 +128,47 @@ button.fp-g230-author-line{border:0;background:transparent;padding:0;text-align:
 .fp-g230-role-grip{display:flex;flex:0 0 36px;height:40px;align-items:center;justify-content:center;flex-direction:column;gap:3px;border:0;background:transparent;touch-action:none;cursor:grab}
 .fp-g230-role-grip>span{width:17px;height:2px;border-radius:2px;background:currentColor;pointer-events:none}
 .fp-g230-role-line.dragging{opacity:.55}.fp-g230-role-line.drop-target{outline:2px solid var(--g202-link);border-radius:8px}
+
+/* Shared chat list density and author layout; keep FPChat's existing
+   bubble/theme variables and reserve the avatar gutter across a message run. */
+.fp-g230-message:not(.mine){display:grid;grid-template-columns:30px minmax(0,1fr);align-items:end;gap:7px;max-width:min(88%,580px)}
+.fp-g230-message:not(.mine)>.fp-g230-bubble{grid-column:2;min-width:0}
+.fp-g230-author-avatar{align-self:end;grid-column:1;border:0;padding:0;background:transparent;cursor:pointer;width:30px;height:30px}
+.fp-g230-author-avatar>.fp-g230-avatar{width:30px;height:30px;flex-basis:30px;font-size:11px}
+.fp-g230-message.has-next-by-author>.fp-g230-author-avatar{visibility:hidden}
+.fp-g230-author-line{width:100%;gap:8px;justify-content:space-between}
+.fp-g230-author-line>.fp-g230-author{padding:0;font-size:13px}
+.fp-g230-message.continuation .fp-g230-author-line{display:none}
+.fp-g230-author-role{margin-left:auto}
+.fp-g230-choice-list{display:flex;flex-direction:column;gap:5px}
+.fp-g230-choice-list .selected{border-color:var(--g202-link);background:var(--g202-active)}
+.fp-g230-chip{border:1px solid var(--g202-edge);background:var(--g202-glass);border-radius:20px;padding:8px 12px;text-align:left;cursor:pointer}
+.fp-g230-create-flow h3{font-size:14px;margin:0;color:var(--g202-muted)}
+.fp-g230-profile-modal{padding:0;background:var(--g202-base);backdrop-filter:none}
+.fp-g230-profile-modal>.fp-g230-sheet{border:0;border-radius:0;width:100%;height:100%;max-height:100%;box-shadow:none}
+.fp-g230-profile-modal .fp-g230-sheet-body{gap:16px}
+.fp-g230-profile-hero{display:flex;align-items:center;flex-direction:column;text-align:center;gap:6px;padding:12px 0}
+.fp-g230-profile-hero>.fp-g230-avatar{width:88px;height:88px;flex-basis:88px;font-size:26px}
+.fp-g230-profile-hero h2{font-size:22px!important;margin-top:5px}
+.fp-g230-profile-hero p{margin:0;overflow-wrap:anywhere}
+.fp-g230-profile-quick,.fp-g230-profile-tabs{display:flex;gap:6px}
+.fp-g230-profile-quick>*{flex:1;min-width:0;text-align:center;padding:10px 4px;font-size:13px}
+.fp-g230-profile-tabs{overflow-x:auto;background:var(--g202-glass);border:1px solid var(--g202-edge);border-radius:15px;padding:4px}
+.fp-g230-tab{flex:1 0 auto;border:0;border-radius:11px;background:transparent;padding:9px 12px;font-size:13px;cursor:pointer}
+.fp-g230-tab[aria-selected=true]{background:var(--g202-active);color:var(--g202-link)}
+.fp-g230-profile-content-inner{display:flex;flex-direction:column;gap:6px}
+.fp-g230-menu-section{gap:2px;padding:8px}
+.fp-g230-menu-section h3{font-size:12px;color:var(--g202-muted);padding:6px 8px}
+.fp-g230-menu-section .fp-g230-btn{border:0;background:transparent;border-radius:8px;padding:11px 8px}
+.fp-g230-menu-section .fp-g230-btn:hover{background:var(--g202-active)}
+.fp-g230-media-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.fp-g230-library-tile{aspect-ratio:1;border:1px solid var(--g202-edge);border-radius:12px;overflow:hidden;min-width:0;background:var(--g202-glass);padding:0;cursor:pointer;color:var(--g202-muted);font-size:12px}
+.fp-g230-library-tile img{width:100%;height:100%;object-fit:cover;display:block}
+@media(max-width:900px){.fp-g230-embedded .fp-g230-profile-modal{padding:0}.fp-g230-message:not(.mine){max-width:92%}}
+
+/* A single creation menu: reveal the existing personal/private form only
+   after choosing its mode; group creation goes directly to its own steps. */
+.fp-g230-create-chooser .modes206{grid-template-columns:1fr;gap:6px}
+.fp-g230-create-chooser .modes206 button{flex-direction:row;justify-content:flex-start;gap:14px;text-align:left;padding:13px 15px}
+.fp-g230-create-chooser:not(.fp-g230-chosen) .modes206 button[aria-pressed=true]{border-color:transparent;background:var(--composer-input-bg);color:var(--text)}
+.fp-g230-create-chooser:not(.fp-g230-chosen)>:is(#chatOptions206,#privateOptions206,label[for=nickCreate],#nickCreate,#createBtn,#createOut){display:none!important}
