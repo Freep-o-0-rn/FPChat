@@ -156,7 +156,19 @@
     return window.FPChatAvatars206 ? window.FPChatAvatars206.initials(value) : String(value || 'FP').slice(0, 2).toUpperCase();
   }
 
+  function groupEventText230(event) {
+    if(event?.refType!=='group230')return '';
+    const p=event.payload||{},title=p.title||'Группа';
+    const labels={
+      group230_invite:'Приглашение в группу',group230_request:'Заявка на вступление',
+      group230_request_accepted:'Заявка одобрена',group230_request_rejected:'Заявка отклонена',
+      group230_invite_accepted:'Приглашение принято',group230_invite_rejected:'Приглашение отклонено',
+      group230_remove:'Вы исключены из группы',group230_ban:'Вы заблокированы в группе'
+    };
+    return (labels[event.type]||'Событие группы')+' · '+title;
+  }
   function previewFor(event) {
+    const group=groupEventText230(event);if(group)return group;
     if(['account_security','account_announcement'].includes(event?.type))return event.payload?.text||'';
     if (event?.type === 'chat_request_received') {
       const sender = event.payload?.sender || {};
@@ -237,7 +249,7 @@
     } else {
       const generic = document.createElement('div');
       generic.className = 'fp-system145-generic';
-      generic.textContent = ['account_security','account_announcement'].includes(event?.type)?event.payload?.text:'Системное уведомление FPChat';
+      generic.textContent = groupEventText230(event)||(['account_security','account_announcement'].includes(event?.type)?event.payload?.text:'Системное уведомление FPChat');
       card.appendChild(generic);
       if(event?.type==='account_security'&&event.payload?.sessionId&&window.FPDevices218){
         const action=document.createElement('button');action.type='button';action.className='btn btn-secondary';action.textContent='Это не я';
@@ -378,7 +390,7 @@
   document.addEventListener('visibilitychange', refreshVisibleSystem);
   setInterval(refreshVisibleSystem, 10000);
 
-  window.FPSystem144 = Object.freeze({ getState, getEvents, markRead, refresh, setEventTime, open: openSystemChat, close: closeSystemChat });
+  window.FPSystem144 = Object.freeze({ getState, getEvents, markRead, refresh, setEventTime, groupEventText230, open: openSystemChat, close: closeSystemChat });
   window.dispatchEvent(new Event('fpchat:system-ready181'));
   void refresh();
 })();

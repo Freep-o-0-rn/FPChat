@@ -70,6 +70,7 @@
     return count === 1 ? `${who} попытался войти по приглашению` : `${who}: ${count} ${russianAttempts(count)} входа`;
   }
   function eventPreview(event) {
+    const group=api()?.groupEventText230?.(event);if(group)return group;
     if(['account_security','account_announcement'].includes(event?.type))return event.payload?.text||'';
     const blocked = blockedInvitePreview(event);
     if (blocked) return blocked;
@@ -116,7 +117,7 @@
     return syncPromise;
   }
 
-  const reqId = (event) => String(event?.refId || event?.payload?.requestId || '');
+  const reqId = (event) => event?.refType==='group230'?'':String(event?.refId || event?.payload?.requestId || '');
   const reqFor = (event) => requests.get(reqId(event)) || null;
   function preview(request) {
     if (!request) return '';
@@ -359,6 +360,61 @@
     const time=document.createElement('div');time.className='fp-system145-event-time';api().setEventTime(time,event?.createdAt);root.appendChild(time);
     return root;
   }
+  function groupAction230(event){
+    if(event?.refType!=='group230')return null;
+    return event.type==='group230_invite'?'invite':event.type==='group230_request'?'request':null;
+  }
+  async function groupStates230(events,principal){
+    const invites=[],requests=[];
+    for(const event of events){
+      const kind=groupAction230(event);
+      if(kind&&event.refId)(kind==='invite'?invites:requests).push(event.refId);
+    }
+    if(!invites.length&&!requests.length)return {};
+    try{return (await window.FPAccount200.api('groups230/event-states',{principal,invites:[...new Set(invites)],requests:[...new Set(requests)]})).states||{};}
+    catch{return {};}
+  }
+  function groupCard230(event,states,principal){
+    const root=document.createElement('div');root.className='fp-system145-event';
+    root.dataset.systemEventId=String(event.id||'');
+    const p=event.payload||{},title=p.title||'Группа';
+    const heading=document.createElement('div');heading.className='fp-system145-request-head';
+    const avatar=document.createElement('div');avatar.className='fp-system145-avatar';avatar.textContent=initials(title);
+    const copy=document.createElement('div');copy.className='fp-system145-request-copy';
+    const name=document.createElement('b');name.textContent=title;
+    const descr=document.createElement('span');descr.textContent='Групповой чат';copy.append(name,descr);heading.append(avatar,copy);
+    const message=document.createElement('div');message.className='fp-system145-request-text';
+    const kind=groupAction230(event),ref=event.refId;
+    message.textContent=kind==='invite'?(p.inviter||'Участник')+' приглашает вас в группу':
+      kind==='request'?(p.name||'Пользователь')+' хочет вступить в группу':api().groupEventText230(event);
+    root.append(heading,message);
+    if(kind){
+      const labels={pending:'Ожидает решения',accepted:'Принято',rejected:'Отклонено',withdrawn:'Заявка отозвана',cancelled:'Отменено',expired:'Срок истёк'};
+      const chip=document.createElement('div');root.append(chip);
+      const setStatus=status=>{chip.className='fp-system147-status '+(status||'');chip.textContent=labels[status]||'Событие недоступно';};
+      const status=(kind==='invite'?states.invites:states.requests)?.[ref];
+      setStatus(status);
+      if(status==='pending'){
+        const actions=document.createElement('div');actions.className='fp-system147-actions';root.append(actions);
+        for(const [accept,label] of [[true,'Принять'],[false,'Отклонить']]){
+          const button=document.createElement('button');button.type='button';button.className='fp-system147-btn '+(accept?'accept':'reject');button.textContent=label;
+          button.onclick=async()=>{
+            if(deviceId()!==principal||!root.isConnected)return;
+            busy(actions,true);errorText(root,'');
+            try{
+              const data=await window.FPAccount200.api('groups230/'+kind+'/resolve',{principal,[kind+'Id']:ref,accept});
+              if(root.isConnected&&deviceId()===principal){setStatus(data.status);actions.remove();}
+            }catch{
+              if(root.isConnected&&deviceId()===principal){busy(actions,false);errorText(root,'Не удалось выполнить действие. Обновите системный чат или повторите.');}
+            }
+          };
+          actions.append(button);
+        }
+      }
+    }
+    const time=document.createElement('div');time.className='fp-system145-event-time';api().setEventTime(time,event.createdAt);root.append(time);
+    return root;
+  }
   function generic(event) {
     if (event?.type === 'blocked_invite_attempt') return blockedInviteCard(event);
     const root = document.createElement('div'); root.className='fp-system145-event';
@@ -393,11 +449,14 @@
   function stopCountdown() { clearInterval(countdownTimer); countdownTimer=0; }
 
   async function render(root, feed) {
+    const principal=deviceId();
     const [events, rows] = await Promise.all([api().getEvents(100), syncRequests()]);
-    if (overlay !== root) return;
+    if (overlay !== root||deviceId()!==principal) return;
+    const groupStates=await groupStates230(events,principal);
+    if (overlay !== root||deviceId()!==principal) return;
     const items = timeline(events, rows); feed.replaceChildren();
     if (!items.length) { const e=document.createElement('div'); e.className='fp-system145-empty'; e.textContent='Системных уведомлений пока нет.'; feed.appendChild(e); }
-    else { for (const item of items) feed.appendChild(item.request || reqId(item.event) ? card(item.event,item.request || reqFor(item.event)) : generic(item.event)); feed.scrollTop=feed.scrollHeight; }
+    else { for (const item of items) feed.appendChild(item.event?.refType==='group230'?groupCard230(item.event,groupStates,principal):item.request || reqId(item.event) ? card(item.event,item.request || reqFor(item.event)) : generic(item.event)); feed.scrollTop=feed.scrollHeight; }
     const unread = events.filter((e)=>!e.readAt).map((e)=>e.id);
     if (unread.length) { try { await api().markRead(unread); } catch {} try { await api().refresh(); } catch {} ensureSystemRow(rows); applyAuthoritativeRowPreview(); }
     startCountdown();

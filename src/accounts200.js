@@ -314,6 +314,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   require('./stickers221').installStickers221({app,db,post,authorized,current,check,staffGate,roles,audit});
   require('./contacts201').installContacts201({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices,avatarProofs213});
   const profileCards=require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
+  // 230 phase 1: group administration is isolated from the legacy room transport.
+  require('./groups230').installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,enabled:process.env.FPCHAT_GROUPS230_DEV==='1'});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
     const row=legacy.get(id);

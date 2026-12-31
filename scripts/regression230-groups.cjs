@@ -1,0 +1,203 @@
+'use strict';
+const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),express=require('express');
+const {createDb}=require('../src/db'),{installAccounts}=require('../src/accounts200');
+const {ensureGroups230}=require('../src/groups230');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'fpchat-230-')),password='test-group-password-230';
+process.env.FPCHAT_AUDIT_KEY_FILE=path.join(tmp,'audit.key');
+const uuid=()=>crypto.randomUUID(),token=()=>crypto.randomBytes(32).toString('base64url'),hash=s=>crypto.createHash('sha256').update(s).digest('hex'),packed=()=>token().slice(0,16)+'.'+token();
+const DAY=86400000;
+async function fixture(enabled){
+  process.env.FPCHAT_GROUPS230_DEV=enabled?'1':'0';
+  const db=createDb(path.join(tmp,enabled?'enabled.sqlite':'disabled.sqlite'));
+  require('../src/notification-service181').ensureNotificationSchema181(db);
+  const app=express();app.use(express.json());
+  require('../src/username-server').ensureUsernameProfileSchema(db);
+  require('../src/username-server').ensureUserPrivacySchema(db);
+  const userBlocks=require('../src/user-blocks165').createUserBlocks165(db);
+  installAccounts({app,db,origin:'https://fpchat.ru',sockets:new Map(),userBlocks});
+  const s=await new Promise(resolve=>{const server=app.listen(0,'127.0.0.1',()=>resolve(server));});
+  const origin='http://127.0.0.1:'+s.address().port;
+  async function request(route,body={},person=null,{foreign=false}={}){
+    const r=await fetch(origin+'/api/accounts200/'+route,{method:'POST',headers:{origin:foreign?'https://different.invalid':origin,'content-type':'application/json',...(person?.cookie?{cookie:person.cookie}:{})},body:JSON.stringify(body)});
+    return {status:r.status,body:await r.json().catch(()=>null),cookies:r.headers.getSetCookie()};
+  }
+  async function ok(route,body,person){
+    const x=await request('groups230/'+route,body,person);assert.equal(x.status,200,route+' '+JSON.stringify(x.body));assert.equal(x.body.ok,true);return x.body;
+  }
+  async function deny(route,body,person,code,status){
+    const x=await request('groups230/'+route,body,person);assert.equal(x.status,status,route+' '+JSON.stringify(x.body));assert.equal(x.body.code,code,route);
+  }
+  return {db,request,ok,deny,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
+}
+async function main(){
+  const disabled=await fixture(false);
+  try{
+    assert.deepEqual(await disabled.ok('capabilities',{}),{ok:true,enabled:false,messaging:false,phase:1,maxMembers:100});
+    assert.equal((await disabled.request('groups230/create',{title:'Not active'})).status,404);
+    assert.equal(disabled.db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='groups230'").get().n,0);
+  }finally{await disabled.close();}
+  console.log('PASS 230 feature gate defaults to no group tables or operational routes');
+  const f=await fixture(true),{db,request,ok,deny}=f;
+  try{
+    const now=Date.now(),salt=token(),verifier=crypto.scryptSync(password,salt,32,{N:131072,r:8,p:1,maxmem:192*1024*1024}).toString('base64url');
+    function session(a){
+      const id=uuid(),raw=token();
+      db.prepare('INSERT INTO sessions200 VALUES(?,?,?,?,?,?,?)').run(id,hash(raw),a.account,'Test',now,now,now+90*DAY);
+      db.prepare('INSERT INTO session_meta218(session,active,rotation) VALUES(?,?,?)').run(id,now,now);
+      return {...a,cookie:'fp200_session='+raw};
+    }
+    function account(name){
+      const account=uuid(),principal=uuid(),login='t'+crypto.randomBytes(6).toString('hex');
+      db.prepare('INSERT INTO accounts200 VALUES(?,?,?,?,?,?,?,?,1,?)').run(account,principal,login,salt,verifier,hash(token()),packed(),packed(),now);
+      db.prepare('INSERT INTO user_identities(device_id,display_name) VALUES(?,?)').run(principal,name);
+      db.prepare('INSERT INTO user_profiles(device_id,username,username_normalized,display_name) VALUES(?,?,?,?)').run(principal,login,login,name);
+      return session({account,principal,name});
+    }
+    async function guest(name){
+      const principal=uuid(),r=await request('guest',{principal});
+      assert.equal(r.status,200);assert.equal(r.body.canEnroll,true);
+      db.prepare('INSERT INTO user_identities(device_id,display_name) VALUES(?,?)').run(principal,name);
+      return {principal,cookie:r.cookies.find(v=>v.startsWith('fp200_guest=')).split(';')[0],name};
+    }
+    const a=account('Owner'),a2=session(a),b=account('Admin'),c=account('Member'),d=account('Outsider'),e=account('Other'),g1=await guest('Guest 1'),g2=await guest('Guest 2');
+    const as=(x,body={})=>({...body,principal:x.principal});
+    const contact=(owner,target)=>{
+      const id=uuid();db.prepare('INSERT INTO contacts201(id,owner,subject,name) VALUES(?,?,?,?)').run(id,owner.account,target.principal,target.name);return id;
+    };
+    const roomId='LEGACY230TEST123';db.prepare('INSERT INTO rooms(public_id) VALUES(?)').run(roomId);
+    ensureGroups230(db);ensureGroups230(db);
+    assert.equal((await request('groups230/create',{title:'Wrong origin'},a,{foreign:true})).body.code,'ACCOUNT_ORIGIN');
+    await deny('create',{title:'No cookie',principal:a.principal},null,'GROUP_AUTH_REQUIRED',401);
+    await deny('create',as(g1,{title:'Guest'}),g1,'GROUP_REGISTERED_REQUIRED',403);
+    const open=(await ok('create',{title:'Общая группа',type:'open'},a)).group;
+    const closed=(await ok('create',{title:'Общая группа',type:'closed'},a)).group;
+    const privateResult=await ok('create',{title:'Общая группа',type:'private'},a),priv=privateResult.group;
+    assert.equal(priv.history,'hidden');assert.equal(priv.messaging,false);
+    const found=(await ok('search',as(g1,{q:'ОБЩАЯ'}),g1)).groups;
+    assert.deepEqual(new Set(found.map(x=>x.id)),new Set([open.id,closed.id]));
+    assert(found.every(x=>!('username' in x)&&!('history' in x)&&!('me' in x)));
+    await deny('info',{id:priv.id},d,'GROUP_NOT_FOUND',404);
+    await deny('join',{id:priv.id},d,'GROUP_NOT_FOUND',404);
+    await deny('request',{id:priv.id},d,'GROUP_NOT_FOUND',404);
+    await deny('members',{id:closed.id},d,'GROUP_MEMBER_REQUIRED',403);
+    await deny('join',{id:closed.id},d,'GROUP_FORBIDDEN',403);
+    assert.equal((await ok('list',{},a2)).groups.length,3);
+    assert.equal((await ok('join',as(g1,{id:open.id}),g1)).group.me.guest,true);
+    await deny('join',{id:open.id,principal:g2.principal},g1,'GROUP_AUTH_REQUIRED',401);
+    assert.equal((await ok('join',as(g1,{id:open.id}),g1)).group.count,2);
+    assert.equal(db.prepare('SELECT count(*) n FROM rooms').get().n,1);
+    console.log('PASS 230 three discovery/admission types, duplicate title, no private leakage, account sessions, verified guests and legacy room unchanged');
+
+    const pending=await ok('request',as(g1,{id:closed.id}),g1);
+    assert.equal((await ok('request',as(g1,{id:closed.id}),g1)).requestId,pending.requestId);
+    assert.equal(db.prepare("SELECT count(*) n FROM system_events WHERE device_id=? AND event_type='group230_request' AND ref_id=?").get(a.principal,pending.requestId).n,1);
+    assert.deepEqual((await ok('event-states',{requests:[pending.requestId]},d)).states.requests,{});
+    assert.equal((await ok('event-states',{requests:[pending.requestId]},a)).states.requests[pending.requestId],'pending');
+    await deny('request/resolve',{requestId:pending.requestId,accept:true},d,'GROUP_MEMBER_REQUIRED',403);
+    await ok('request/resolve',{requestId:pending.requestId,accept:false},a);
+    assert.equal((await ok('request/status',as(g1,{requestId:pending.requestId}),g1)).status,'rejected');
+    await deny('request/resolve',{requestId:pending.requestId,accept:true},a,'GROUP_REQUEST_RESOLVED',409);
+    const r2=await ok('request',as(g2,{id:closed.id}),g2);
+    await ok('request/resolve',{requestId:r2.requestId,accept:true},a);
+    const joined=await ok('info',as(g2,{id:closed.id}),g2);
+    assert(joined.group.me.historyFloor>0);
+    const withdrawn=await ok('request',{id:closed.id},c);
+    await ok('request/withdraw',{requestId:withdrawn.requestId},c);
+    await deny('request/resolve',{requestId:withdrawn.requestId,accept:true},a,'GROUP_REQUEST_RESOLVED',409);
+    console.log('PASS 230 requests, idempotency, approve/reject/withdraw, system event deduplication and hidden-history admission marker');
+
+    const cb=contact(a,b),cc=contact(a,c),cd=contact(a,d);
+    const ib=await ok('invite',{id:priv.id,contactId:cb},a);
+    assert.equal((await ok('invite',{id:priv.id,contactId:cb},a)).inviteId,ib.inviteId);
+    assert.equal((await ok('invitations',{},b)).invitations[0].id,ib.inviteId);
+    assert.equal(db.prepare("SELECT count(*) n FROM system_events WHERE device_id=? AND event_type='group230_invite' AND ref_id=?").get(b.principal,ib.inviteId).n,1);
+    assert.deepEqual((await ok('event-states',{invites:[ib.inviteId]},d)).states.invites,{});
+    assert.equal((await ok('event-states',{invites:[ib.inviteId]},b)).states.invites[ib.inviteId],'pending');
+    await deny('invite/resolve',{inviteId:ib.inviteId,accept:true},d,'GROUP_INVITE_NOT_FOUND',404);
+    await ok('invite/resolve',{inviteId:ib.inviteId,accept:true},b);
+    assert.equal((await ok('invitation/status',{inviteId:ib.inviteId},b)).status,'accepted');
+    const ic=await ok('invite',{id:priv.id,contactId:cc},a);await ok('invite/resolve',{inviteId:ic.inviteId,accept:true},c);
+    const id=await ok('invite',{id:priv.id,contactId:cd},a);await ok('invite/resolve',{inviteId:id.inviteId,accept:false},d);
+    await deny('invite',{id:priv.id,contactId:cd},a,'GROUP_INVITE_COOLDOWN',429);
+    assert.equal((await ok('members',{id:priv.id},c)).members.length,3);
+    let members=(await ok('members',{id:priv.id},a)).members;
+    assert(!JSON.stringify(members).includes(b.principal));assert(!JSON.stringify(members).includes(b.account));
+    const bm=members.find(x=>x.name==='Admin'),cm=members.find(x=>x.name==='Member');
+    await ok('role',{id:priv.id,memberId:bm.id,role:'admin',rights:['roles','anonymous','invite','approve']},a);
+    await deny('role',{id:priv.id,memberId:cm.id,role:'admin',rights:['ban']},b,'GROUP_FORBIDDEN',403);
+    await ok('anonymous',{id:priv.id,enabled:true},b);
+    await deny('role',{id:priv.id,memberId:bm.id,role:'admin',rights:['ban']},b,'GROUP_FORBIDDEN',403);
+    await ok('role',{id:priv.id,memberId:cm.id,role:'admin',rights:['approve']},b);
+    await deny('links',{id:priv.id},b,'GROUP_FORBIDDEN',403);
+    const guestMember=(await ok('members',{id:closed.id},a)).members.find(x=>x.guest);
+    await deny('role',{id:closed.id,memberId:guestMember.id,role:'admin',rights:['ban']},a,'GROUP_FORBIDDEN',403);
+    console.log('PASS 230 contact invitations require explicit consent, private access, opaque member IDs, delegated rights and no guest promotion');
+
+    // Resolve a private link by its random capability; no generic private lookup.
+    const privateLink=privateResult.mainLink;
+    assert.equal((await ok('link/preview',{code:privateLink.code},e)).group.id,priv.id);
+    const approval=(await ok('link/create',{id:priv.id,approval:true,label:'Approval',maxUses:1},a)).link;
+    const req=await ok('link/join',as(g1,{code:approval.code}),g1);
+    assert.equal(req.status,'pending');
+    await ok('link/revoke',{id:priv.id,linkId:approval.id},a);
+    await deny('request/resolve',{requestId:req.requestId,accept:true},a,'GROUP_REQUEST_RESOLVED',409);
+    await deny('link/preview',{code:approval.code},e,'GROUP_LINK_INVALID',404);
+    const limited=(await ok('link/create',{id:priv.id,approval:false,label:'One',maxUses:1},a)).link;
+    const race=await Promise.all([request('groups230/link/join',{code:limited.code},e),request('groups230/link/join',{code:limited.code},d)]);
+    assert.deepEqual(race.map(x=>x.status).sort(),[200,404]);
+    assert.equal(db.prepare('SELECT uses FROM group_links230 WHERE id=?').get(limited.id).uses,1);
+    const expires=(await ok('link/create',{id:priv.id,label:'Expired',expires:Date.now()+10000},a)).link;
+    db.prepare('UPDATE group_links230 SET expires=? WHERE id=?').run(Date.now()-1,expires.id);
+    await deny('link/preview',{code:expires.code},d,'GROUP_LINK_INVALID',404);
+    console.log('PASS 230 private capability links, approval, revocation, expiry and competing one-use admissions');
+
+    let g=(await ok('info',{id:open.id},a)).group;
+    await deny('settings',{id:open.id,revision:g.revision-1,patch:{type:'private'}},a,'GROUP_REVISION_CONFLICT',409);
+    const update=await ok('settings',{id:open.id,revision:g.revision,patch:{type:'closed',history:'visible',slowSeconds:30,rights:['text','files'],requests:false}},a);
+    assert.equal(update.group.type,'closed');assert.equal(update.group.history,'visible');assert.equal(update.group.slowSeconds,30);
+    await deny('request',{id:open.id},d,'GROUP_REQUESTS_DISABLED',403);
+    const oldGuest=(await ok('info',as(g1,{id:open.id}),g1)).group.me;
+    assert(oldGuest.historyFloor>0);
+    await ok('restrict',{id:open.id,memberId:oldGuest.id,denied:['text'],until:null},a);
+    assert.deepEqual((await ok('info',as(g1,{id:open.id}),g1)).group.me.denied,['text']);
+    const openLink=(await ok('links',{id:open.id},a)).links[0];
+    const newJoin=await ok('link/join',{code:openLink.code},d);
+    assert.equal(newJoin.group.me.historyFloor,0);
+    const revBefore=newJoin.group.membershipRevision;
+    await ok('ban',{id:open.id,memberId:newJoin.group.me.id,until:null},a);
+    await deny('link/join',{code:openLink.code},d,'GROUP_BANNED',403);
+    assert((await ok('info',{id:open.id},a)).group.membershipRevision>revBefore);
+    await ok('unban',{id:open.id,memberId:newJoin.group.me.id},a);
+    assert.equal((await ok('link/join',{code:openLink.code},d)).group.me.role,'member');
+    db.prepare('INSERT INTO group_audit230(group_id,action,created) VALUES(?,?,?)').run(open.id,'old-test',Date.now()-49*3600000);
+    assert(!(await ok('audit',{id:open.id},a)).events.some(x=>x.action==='old-test'));
+    await deny('audit',{id:open.id},d,'GROUP_FORBIDDEN',403);
+    console.log('PASS 230 versioned settings, history policy for future admissions, restrictions, ban/rejoin, membership revision, audit retention');
+
+    // Fixture fills 98 slots; two actual concurrent HTTP admissions fight for
+    // the remaining slot. A database trigger also enforces the hard ceiling.
+    const cap=(await ok('create',{title:'Limit',type:'open'},a)).group;
+    const insert=db.prepare("INSERT INTO group_members230(id,group_id,principal,guest,role,joined,joined_revision,history_floor) VALUES(?,?,?,1,'member',?,2,2)");
+    db.transaction(()=>{for(let n=0;n<98;n++)insert.run(uuid(),cap.id,uuid(),Date.now());})();
+    const capacityRace=await Promise.all([request('groups230/join',{id:cap.id},b),request('groups230/join',{id:cap.id},c)]);
+    assert.deepEqual(capacityRace.map(x=>x.status).sort(),[200,409]);
+    assert.equal(capacityRace.find(x=>x.status===409).body.code,'GROUP_FULL');
+    assert.equal(db.prepare('SELECT count(*) n FROM group_members230 WHERE group_id=? AND active=1').get(cap.id).n,100);
+    assert.throws(()=>insert.run(uuid(),cap.id,uuid(),Date.now()),/GROUP_FULL/);
+    console.log('PASS 230 atomic 100-member ceiling and database guard');
+
+    await deny('leave',{id:priv.id},a,'GROUP_OWNER_MUST_TRANSFER',409);
+    await deny('transfer',{id:priv.id,memberId:bm.id,password:'not-correct'},a,'CREDENTIALS',403);
+    await ok('transfer',{id:priv.id,memberId:bm.id,password},a);
+    assert.equal((await ok('info',{id:priv.id},b)).group.role,'owner');
+    assert.equal((await ok('info',{id:priv.id},a)).group.role,'member');
+    await deny('delete',{id:priv.id,password},a,'GROUP_FORBIDDEN',403);
+    await ok('leave',{id:priv.id},a);
+    await ok('delete',{id:priv.id,password},b);
+    await deny('info',{id:priv.id},b,'GROUP_NOT_FOUND',404);
+    await deny('link/preview',{code:privateLink.code},e,'GROUP_LINK_INVALID',404);
+    assert.equal(db.prepare('SELECT count(*) n FROM rooms').get().n,1);
+    console.log('PASS 230 owner transfer/password, protected delete, old invite revocation and no legacy room/message access created');
+  }finally{await f.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(tmp,{recursive:true,force:true}));
