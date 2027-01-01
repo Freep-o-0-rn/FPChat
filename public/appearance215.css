@@ -1,5 +1,5 @@
 /* Private local appearance preferences. Native status icons remain OS-owned. */
-:root{--fp-surface215:#f6f9fd;--fp-radius215:18px;--fp-font215:16px;--fp-wallpaper215:var(--g202-scene);--g202-radius:var(--fp-radius215)}
+:root{--fp-surface215:#f6f9fd;--fp-radius215:18px;--fp-font215:16px;--fp-tail215:0px;--fp-wallpaper215:var(--g202-scene);--g202-radius:var(--fp-radius215)}
 :root[data-theme=dark]{--fp-surface215:#162337}
 html,body{background-color:var(--fp-surface215)}
 /* The app paints the actual unsafe region; no fixed overlay and no second
@@ -58,3 +58,29 @@ body #appRoot .content.chat-content{background-image:var(--fp-wallpaper215);back
 .fp-appearance215 [hidden]{display:none!important}
 body .fp-reaction-details188-sheet{border-radius:var(--fp-radius215)}
 @media(max-width:600px){body .fp-forward214-overlay .fp-fwd214-panel{border-radius:var(--fp-radius215) var(--fp-radius215) 0 0}}
+
+/* Bubble tails are decorative and follow the bubble itself during reply swipes
+   and context previews. The incoming group gutter is 7px; no layout shift,
+   new hit target, or change to frameless stickers/GIFs. */
+:root[data-fp-tail215=on] :is(#appRoot #messages > .bubble-wrap.msg,#appRoot .fp-g230-message,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message) > .bubble,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div{
+  position:relative;
+  --fp-tail-corner215:max(2px,calc(var(--fp-radius215) - 8px));
+  overflow:visible;
+}
+:root[data-fp-tail215=on] :is(#appRoot #messages > .bubble-wrap.msg,#appRoot .fp-g230-message,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message) > .bubble::after,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div::after{
+  content:"";position:absolute;pointer-events:none;
+  left:calc(-1 * var(--fp-tail215));bottom:0;
+  width:calc(var(--fp-tail215) + var(--fp-tail-corner215) + 1px);
+  height:max(calc(var(--fp-tail215) * 2),var(--fp-tail-corner215));
+  background-color:inherit;
+  clip-path:polygon(0 100%,calc(var(--fp-tail215) * .35) 92%,calc(var(--fp-tail215) * .75) 73%,var(--fp-tail215) 48%,100% 0,100% 100%);
+}
+:root[data-fp-tail215=on] :is(#appRoot #messages > .bubble-wrap.msg,#appRoot .fp-g230-message,body .message-context-copy).mine:not(.fp-expression221-message,.fp2262-gif-message) > .bubble::after,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div:last-child::after{
+  left:auto;right:calc(-1 * var(--fp-tail215));transform:scaleX(-1);
+}
+/* Match the live bubble shape in the settings preview. */
+.fp-appearance215-sample > div:first-child{border-bottom-left-radius:max(2px,calc(var(--fp-radius215) - 8px))}
+.fp-appearance215-sample > div:last-child{border-bottom-right-radius:max(2px,calc(var(--fp-radius215) - 8px))}

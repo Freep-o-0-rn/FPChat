@@ -75,7 +75,7 @@
     if(old){window.FPMediaSend170?.leaveGroup(old.id);window.FPMessageContext216?.closeGroup(old.id);window.FPExpressions221?.closeGroup(old.composer);window.FPVoice?.unmountGroup?.(old.composer);old.closed=true;old.controller.abort();window.FPVoice?.stopGroupPlayback?.(old.id);old.layerRelease?.();for(const entry of old.nodes.values())window.FPExpressions221?.disposeGroup(entry.node);clearTimeout(old.timer);clearTimeout(old.draftTimer);saveDraft(old);old.observer?.disconnect();for(const url of old.urls)URL.revokeObjectURL(url);K().forget(old.id);}
     const wasOpen=!!overlay;overlay?._release230?.();overlay?.remove();overlay=null;if(wasOpen)window.FPMediaSend170?.syncDock();if(wasOpen){renderRows();window.FPViewport173?.settle();window.FPViewport136?.sync();}
     if(wasOpen&&returnToList)window.showChatsList?.();
-    window.sendClientState?.();if(wasOpen)window.queuePendingAppUpdate207?.();return !!old;
+    window.sendClientState?.();return !!old;
   }
   function back(){if(document.querySelector('#mediaViewerRoot .fp-gallery134'))return false;if(active&&window.FPMessageContext216?.closeGroup(active.id))return true;if(closeModal())return true;if(active&&window.FPExpressions221?.groupPanelOpen(active.composer)&&window.FPExpressions221.back())return true;if(active&&window.fpCommitChatBackTransition?.())return true;if(overlay){const f=overlay.querySelector('.fp-g230-shell')?._back230;if(f){f();return true;}close();return true;}return false;}
   function shell(title,conversation=false){

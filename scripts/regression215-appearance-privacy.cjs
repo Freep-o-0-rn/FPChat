@@ -15,20 +15,24 @@ run(async({newClient,errors})=>{
   await a.locator('[data-theme-choice215=light]').click();assert.deepEqual(await actual(),{theme:'light',meta:'#f6f9fd',bg:'rgb(246, 249, 253)',app:'rgb(246, 249, 253)'});
   await a.emulateMedia({colorScheme:'light'});await a.locator('[data-theme-choice215=auto]').click();await a.emulateMedia({colorScheme:'dark'});await a.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
   const range=(selector,val)=>a.locator(selector).evaluate((el,v)=>{el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));},val);
-  await range('#fpFont215',23);await range('#fpRadius215',5);
+  await range('#fpFont215',23);await range('#fpRadius215',5);await range('#fpTail215',50);
   assert.equal(await a.locator('.fp-appearance215-sample div').first().evaluate(e=>getComputedStyle(e).fontSize),'23px');
   assert.equal(await a.locator('.fp-appearance215-sample div').first().evaluate(e=>getComputedStyle(e).borderTopLeftRadius),'3px');
+  const shape=()=>a.locator('.fp-appearance215-sample div').evaluateAll(nodes=>nodes.map(e=>{const t=getComputedStyle(e,'::after');return [t.content,t.left,t.right,t.pointerEvents];}));
+  const preview=await shape();assert.equal(preview[0][1],'-3.5px');assert.equal(preview[1][2],'-3.5px');assert(preview.every(v=>v[0]==='""'&&v[3]==='none'));
+  await range('#fpTail215',0);assert((await shape()).every(v=>v[0]==='none'));
+  await range('#fpTail215',50);
   for(const p of ['gradient','geometry','horizon']){await a.locator('[data-paper-choice215='+p+']').click();assert.equal(await a.evaluate(()=>document.documentElement.dataset.fpWallpaper215),p);}
   const png=await a.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=50;const ctx=c.getContext('2d');ctx.fillStyle='#47a';ctx.fillRect(0,0,50,50);return c.toDataURL().split(',')[1];});
   await a.locator('#fpWallpaperFile215').setInputFiles({name:'wallpaper.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await a.waitForFunction(()=>FPAppearance215.prefs().wallpaper==='custom');
   assert.equal(await a.evaluate(()=>performance.timeOrigin),nav);
   await a.reload();await a.waitForFunction(()=>window.FPAppearance215&&window.FPVoice&&!document.getElementById('bootHold152'));
-  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:23,radius:5,wallpaper:'custom',alwaysRead:false});
+  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:23,radius:5,tail:50,wallpaper:'custom',alwaysRead:false});
   await settings(a);await open(a,main,'appearance');
   await a.setViewportSize({width:320,height:568});assert(await a.locator('.fp-appearance215').evaluate(e=>e.scrollWidth<=e.clientWidth));
   await a.locator('#fpDeleteWallpaper215').click();await a.locator('#fpResetShape215').click();
-  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:16,radius:18,wallpaper:'default',alwaysRead:false});
+  assert.deepEqual(await a.evaluate(()=>FPAppearance215.prefs()),{font:16,radius:18,tail:0,wallpaper:'default',alwaysRead:false});
   await back(a,main);
   console.log('PASS 215 theme/meta/app background, system theme change, live sliders, 3 wallpapers, custom offline image, reload, reset, mobile width');
   const create=label=>a.evaluate(async label=>{
@@ -45,11 +49,16 @@ run(async({newClient,errors})=>{
   async function chat(page,f){await page.evaluate(async id=>{showChatsList();await openChat(id);},f.roomId);await page.waitForFunction(id=>state.roomId===id&&chatViewReadyRoomId===id&&state.ws?.readyState===1,f.roomId);}
   await chat(a,from);await chat(b,from);await a.locator('#msgInput').fill('Protected215');await a.locator('#sendBtn').click();
   const row=b.locator('#messages .msg').filter({hasText:'Protected215'});await row.waitFor();const id=Number(await row.getAttribute('data-message-id'));assert(id>0);
-  await b.evaluate(()=>{FPAppearance215.set({font:24,radius:28,wallpaper:'geometry'});});
+  await b.evaluate(()=>{FPAppearance215.set({font:24,radius:28,tail:100,wallpaper:'geometry'});});
   assert.equal(await row.locator('.message-text').evaluate(e=>getComputedStyle(e).fontSize),'24px');
   assert.equal(await row.locator('.bubble').evaluate(e=>getComputedStyle(e).borderTopLeftRadius),'26px');
+  assert.equal(await row.locator('.bubble').evaluate(e=>getComputedStyle(e,'::after').left),'-7px');
+  await a.evaluate(()=>FPAppearance215.set({tail:100}));
+  const own=a.locator('#messages .msg.mine').filter({hasText:'Protected215'});await own.waitFor();
+  assert.equal(await own.locator('.bubble').evaluate(e=>getComputedStyle(e,'::after').right),'-7px');
+  await a.evaluate(()=>FPAppearance215.set({tail:0}));
   assert.match(await b.locator('.content.chat-content').evaluate(e=>getComputedStyle(e).backgroundImage),/repeating-linear-gradient/);
-  await b.evaluate(()=>FPAppearance215.set({font:16,radius:18,wallpaper:'default',alwaysRead:false}));
+  await b.evaluate(()=>FPAppearance215.set({font:16,radius:18,tail:0,wallpaper:'default',alwaysRead:false}));
 
   const check=page=>page.evaluate(({r,id})=>FPForward214.eligible(r,[id]),{r:from.roomId,id});
   assert.equal(await check(b),true);

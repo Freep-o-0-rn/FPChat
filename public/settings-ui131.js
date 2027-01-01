@@ -108,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'230.0.10');
+      const suffix='?v='+encodeURIComponent(release.build||'230.0.11');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -622,6 +622,8 @@
           <input id="fpFont215" type="range" min="12" max="24" step="1"><div class="fp-appearance215-slider-labels"><span>Меньше</span><span>Больше</span></div>
           <label class="fp-appearance215-range" for="fpRadius215"><b>Скругление</b><output id="fpRadiusValue215"></output></label>
           <input id="fpRadius215" type="range" min="2" max="30" step="1"><div class="fp-appearance215-slider-labels"><span>Квадратные</span><span>Круглые</span></div>
+          <label class="fp-appearance215-range" for="fpTail215"><b>Уголки облачков</b><output id="fpTailValue215"></output></label>
+          <input id="fpTail215" type="range" min="0" max="100" step="1"><div class="fp-appearance215-slider-labels"><span>Без уголков</span><span>Полные</span></div>
           <div class="fp-appearance215-sample"><div>Привет!</div><div>Как тебе оформление?</div></div>
           <button type="button" id="fpResetShape215" class="fp-appearance215-action">По умолчанию</button>
         </section>
@@ -632,9 +634,9 @@
         </section>
         <section class="fp-appearance215-block" id="fpMapTheme215"><h3>Тема карты</h3></section>
       </div>`,renderMain);
-      const font=root.querySelector('#fpFont215'),radius=root.querySelector('#fpRadius215'),status=root.querySelector('[role=status]'),file=root.querySelector('#fpWallpaperFile215'),upload=root.querySelector('#fpUploadWallpaper215'),remove=root.querySelector('#fpDeleteWallpaper215');
+      const font=root.querySelector('#fpFont215'),radius=root.querySelector('#fpRadius215'),tail=root.querySelector('#fpTail215'),status=root.querySelector('[role=status]'),file=root.querySelector('#fpWallpaperFile215'),upload=root.querySelector('#fpUploadWallpaper215'),remove=root.querySelector('#fpDeleteWallpaper215');
       const sync=()=>{
-        const p=A.prefs();font.value=p.font;radius.value=p.radius;root.querySelector('#fpFontValue215').textContent=p.font+' px';root.querySelector('#fpRadiusValue215').textContent=p.radius+' px';
+        const p=A.prefs();font.value=p.font;radius.value=p.radius;tail.value=p.tail;root.querySelector('#fpFontValue215').textContent=p.font+' px';root.querySelector('#fpRadiusValue215').textContent=p.radius+' px';root.querySelector('#fpTailValue215').textContent=p.tail+'%';
         for(const b of root.querySelectorAll('[data-theme-choice215]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice215===A.theme()));
         for(const b of root.querySelectorAll('[data-paper-choice215]'))b.setAttribute('aria-pressed',String(b.dataset.paperChoice215===p.wallpaper));
         root.querySelector('[data-paper-choice215=custom]').hidden=remove.hidden=!A.hasCustom();
@@ -642,8 +644,8 @@
       const change=fn=>{try{fn();status.textContent='';}catch{status.textContent='Не удалось сохранить оформление.';}sync();};
       for(const b of root.querySelectorAll('[data-theme-choice215]'))b.onclick=()=>change(()=>applyTheme(b.dataset.themeChoice215));
       for(const b of root.querySelectorAll('[data-paper-choice215]'))b.onclick=()=>change(()=>A.selectWallpaper(b.dataset.paperChoice215));
-      font.oninput=()=>change(()=>A.set({font:Number(font.value)}));radius.oninput=()=>change(()=>A.set({radius:Number(radius.value)}));
-      root.querySelector('#fpResetShape215').onclick=()=>change(()=>A.set({font:16,radius:18}));
+      font.oninput=()=>change(()=>A.set({font:Number(font.value)}));radius.oninput=()=>change(()=>A.set({radius:Number(radius.value)}));tail.oninput=()=>change(()=>A.set({tail:Number(tail.value)}));
+      root.querySelector('#fpResetShape215').onclick=()=>change(()=>A.set({font:16,radius:18,tail:0}));
       upload.onclick=()=>file.click();remove.onclick=()=>change(()=>A.deleteWallpaper());
       file.onchange=async()=>{const image=file.files?.[0];file.value='';if(!image)return;upload.disabled=true;status.textContent='Подготавливаем обои…';try{await A.custom(image);status.textContent='';}catch(e){status.textContent=e.message||'Не удалось открыть изображение.';}finally{upload.disabled=false;if(root.isConnected)sync();}};
       const map=root.querySelector('#fpMapTheme215');if(window.FPLocation194?.themePicker)map.append(window.FPLocation194.themePicker());else map.hidden=true;

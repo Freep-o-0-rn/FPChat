@@ -241,7 +241,7 @@
   }
   function syncDock(){
     const visible=[...previews.values()].filter(p=>tracked(p)&&p!==mediaPreviewState&&sameProfile(p));
-    if(!visible.length){dockObserver?.disconnect();dockObserver=null;dock?.remove();dock=null;dockSpace();if(!previews.size)queuePendingAppUpdate207();return;}
+    if(!visible.length){dockObserver?.disconnect();dockObserver=null;dock?.remove();dock=null;dockSpace();return;}
     const root=document.getElementById('appRoot');if(!root)return;
     const form=document.getElementById('groupSendForm230')||(state.roomId?document.getElementById('sendForm'):null);
     if(!dock){dock=document.createElement('div');dock.id='fp-media212-dock';dock.setAttribute('aria-label','Исходящие вложения');if(typeof ResizeObserver==='function'){dockObserver=new ResizeObserver(dockSpace);dockObserver.observe(dock);}}

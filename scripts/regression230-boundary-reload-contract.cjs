@@ -29,7 +29,7 @@ let type='reload';
 const app={state:{view:'chats',roomId:null},els:{appRoot:{dataset:{pane:'list'}}},window:{FPGroups230:{isOpen:()=>false},FPRoomContext170:{pending:()=>null}},
  STORAGE:{deviceId:'fpchat:device-id'},localStorage:{getItem:k=>local.get(k)},sessionStorage:{setItem:(k,v)=>disk.set(k,v),getItem:k=>disk.get(k),removeItem:k=>disk.delete(k)},
  performance:{getEntriesByType:()=>[{type}]},parseChat:()=>null};
-const helpers=vm.createContext(app);vm.runInContext(source.slice(start,end),helpers);
+const helpers=vm.createContext(app);vm.runInContext('let navigationEpoch207=0;'+source.slice(start,end),helpers);
 const execute=s=>vm.runInContext(s,helpers);
 for(const kind of ['room','group']){execute(`rememberReloadChat230('${kind}','test123')`);assert.equal(execute('readReloadChat230().kind'),kind);}
 local.set('fpchat:account200','b');assert.equal(execute('readReloadChat230()'),null);local.set('fpchat:account200','a');

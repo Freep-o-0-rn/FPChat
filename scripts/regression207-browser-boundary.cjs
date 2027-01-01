@@ -84,19 +84,27 @@ run(async({browser,newClient,origin,errors})=>{
  await p.evaluate(async previous=>{localStorage.setItem(APP_BUILD_KEY,previous);await checkAppVersionOnEntry();},previous);
  assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[build,previous,id]);
  assert.equal(await same(),nav);assert.equal(await p.inputValue('#msgInput'),'черновик 207');
+ // The back gesture itself must never install the detected build.
+ await swipe('#messages',120,0,6,400);
+ await p.waitForFunction(()=>isMainListRefreshSafe207());
+ await p.evaluate(()=>checkAppVersionOnEntry());
+ assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[build,previous,null]);
+ assert.equal(await same(),nav);
+ // Explicit list refresh is allowed, but an out-and-back navigation still cancels it.
  await p.evaluate(()=>{
   navigator.serviceWorker.getRegistrations=()=>new Promise(resolve=>window.updateGate207=()=>resolve([]));
-  showChatsList();
+  void refreshMainList207();
  });
  await p.waitForFunction(()=>window.updateGate207&&appVersionCheckInFlight);
- await p.evaluate(async id=>{await openChat(id);updateGate207();window.updateGate207=null;},id);
- await p.waitForFunction(()=>!appVersionCheckInFlight&&state.roomId);
- assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[build,previous,id]);assert.equal(await same(),nav);
- await p.evaluate(()=>showChatsList());await p.waitForFunction(()=>window.updateGate207&&appVersionCheckInFlight);
+ await p.evaluate(async id=>{await openChat(id);showChatsList();updateGate207();window.updateGate207=null;},id);
+ await p.waitForFunction(()=>!appVersionCheckInFlight&&isMainListRefreshSafe207()&&!appRefreshFlight207);
+ assert.deepEqual(await p.evaluate(()=>[pendingAppBuild207,localStorage.getItem(APP_BUILD_KEY),state.roomId]),[build,previous,null]);
+ assert.equal(await same(),nav);
+ await p.evaluate(()=>{void refreshMainList207();});await p.waitForFunction(()=>window.updateGate207&&appVersionCheckInFlight);
  await p.evaluate(()=>updateGate207());await p.waitForFunction(old=>performance.timeOrigin!==old,nav);
  await p.waitForFunction(()=>typeof isMainListRefreshSafe207==='function'&&isMainListRefreshSafe207());
  assert.equal(await p.evaluate(()=>localStorage.getItem(APP_BUILD_KEY)),String(build));
- console.log('PASS 207 newer version deferred in a room and across update race; reload only on safe main list');
+ console.log('PASS 230.0.11 newer version deferred on swipe back; navigation invalidates update; explicit list refresh installs');
  await p.goto(origin+'/account?mode=register');
  await p.waitForFunction(()=>window.FPBrowserBoundary207);
  assert.equal(await p.evaluate(()=>getComputedStyle(document.documentElement).overscrollBehavior),'none');

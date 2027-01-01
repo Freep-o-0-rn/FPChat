@@ -60,6 +60,12 @@ run(async({newClient,origin,errors,temp})=>{
   const listA=a.locator('.fp-g230-message[data-group-structured230="checklist"]'),listB=b.locator('.fp-g230-message[data-group-structured230="checklist"]');
   await listB.getByText('First encrypted item',{exact:true}).waitFor({timeout:30000});
   await listA.getByText('Second encrypted item',{exact:true}).waitFor();
+  await a.evaluate(()=>FPAppearance215.set({tail:100}));await b.evaluate(()=>FPAppearance215.set({tail:100}));
+  assert.equal(await listA.locator('.bubble').evaluate(e=>getComputedStyle(e,'::after').right),'-7px');
+  assert.equal(await listB.locator('.bubble').evaluate(e=>getComputedStyle(e,'::after').left),'-7px');
+  await a.evaluate(()=>FPAppearance215.set({tail:0}));await b.evaluate(()=>FPAppearance215.set({tail:0}));
+  assert.equal(await listA.locator('.bubble').evaluate(e=>getComputedStyle(e,'::after').content),'none');
+
   await listB.getByRole('checkbox').first().click();
   await listA.getByText('1 из 2 · Общий',{exact:true}).waitFor({timeout:20000});
   await listB.getByRole('button',{name:'Редактировать список',exact:true}).click();

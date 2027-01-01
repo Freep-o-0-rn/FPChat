@@ -191,9 +191,6 @@
       if (typeof window.showChatsList === 'function') window.showChatsList();
       else if (typeof showChatsList === 'function') showChatsList();
     } catch {}
-    try {
-      history.replaceState({ ...history.state, fpchat: true }, '', '/');
-    } catch {}
   };
 
   const commitChatBackVisual = () => {

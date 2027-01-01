@@ -299,7 +299,7 @@ let mediaViewerState=null;
 const APP_BUILD_KEY='fpchat:app-build';
 const APP_UPDATE_RELOADING_KEY='fpchat:update-reloading';
 let activeChatDeviceId=null;let activeChatHistory=null;let pendingIncomingReadIds=[];const pendingReadQueue=new Map();const pendingReceivedQueue=new Map();const pendingTextSends=new Map();let unreadVisibleObserver=null;let initialMessagesScrollPending=false;let pendingMediaThumbLoads=0;let chatViewReadyRoomId=null;let chatOpenToken=0;let unreadDividerSession={roomId:null,messageId:null,dismissed:false};let unreadDividerOutgoingObserver=null;const roomKeyCache=new Map();const lastKnownMessageIdByRoom=new Map();const bufferedRoomMessages=new Map();let stableWsDesiredDeviceId=null;let stableWsConnectPromise=null;let stableWsConnectDeviceId=null;let stableWsSyncPromise=null;let unreadRefreshPromise=null;let appSyncWatchdogTimer=null;let unreadEventSequence=0;const unreadEventSequenceByRoom=new Map();let unreadSyncSequence=0;const unreadSyncSequenceByRoom=new Map();
-let appVersionCheckInFlight=false,pendingAppBuild207=0,pendingAppUpdateTimer207=null,appRefreshFlight207=null;
+let appVersionCheckInFlight=false,pendingAppBuild207=0,appRefreshFlight207=null,navigationEpoch207=0;
 function setBootSplashText(title, text) {
   const titleEl = document.getElementById('bootTitle');
   const textEl = document.getElementById('bootText');
@@ -603,6 +603,7 @@ const reloadChatKey230='fpchat:reload-chat230';
 let pendingGroupReload230=null;
 function reloadOwner230(){return (localStorage.getItem('fpchat:account200')||'')+'|'+(localStorage.getItem(STORAGE.deviceId)||'');}
 function rememberReloadChat230(kind,id){
+  ++navigationEpoch207;
   pendingGroupReload230=null;
   try{if(parseChat()&&(kind!=='room'||parseChat()!==id)){const url=new URL(location.href);url.pathname='/';history.replaceState(history.state,'',url.pathname+url.search+url.hash);}}catch{}
   try{if(id)sessionStorage.setItem(reloadChatKey230,JSON.stringify({owner:reloadOwner230(),kind,id}));else sessionStorage.removeItem(reloadChatKey230);}catch{}
@@ -618,7 +619,7 @@ function takeGroupReload230(){
   const target=pendingGroupReload230;pendingGroupReload230=null;
   return target?.owner===reloadOwner230()&&state.view==='chats'&&!state.roomId&&!window.FPGroups230?.isOpen()&&els.appRoot?.dataset.pane==='list'&&!window.FPRoomContext170?.pending?.()&&(!window.FPLayer173?.topLayer?.()||window.FPLayer173.topLayer()==='base')?target.id:null;
 }
-function setView(v){rememberReloadChat230(null);window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();queuePendingAppUpdate207();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
+function setView(v){rememberReloadChat230(null);window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
 function isMobileViewport(){return window.matchMedia('(max-width: 900px)').matches;}
 function isBackGestureBlockedTarget(target){
   if(!target)return true;
@@ -742,8 +743,8 @@ function removeStaleRoomFromSync(roomId){
     if(typeof updateUnreadPresentation==='function')updateUnreadPresentation();
   }
 }
-function openMobileMenu(){if(!isMobileViewport())return; els.sidebar?.classList.add('open'); els.sidebarOverlay?.classList.add('open','active'); els.appRoot?.classList.add('menu-open'); document.body.classList.add('menu-open');}
-function closeMobileMenu(){els.sidebar?.classList.remove('open'); els.sidebarOverlay?.classList.remove('open','active'); els.appRoot?.classList.remove('menu-open'); document.body.classList.remove('menu-open');queuePendingAppUpdate207();}
+function openMobileMenu(){if(!isMobileViewport())return; ++navigationEpoch207; els.sidebar?.classList.add('open'); els.sidebarOverlay?.classList.add('open','active'); els.appRoot?.classList.add('menu-open'); document.body.classList.add('menu-open');}
+function closeMobileMenu(){els.sidebar?.classList.remove('open'); els.sidebarOverlay?.classList.remove('open','active'); els.appRoot?.classList.remove('menu-open'); document.body.classList.remove('menu-open');}
 function toggleMobileMenu(){if(els.sidebar?.classList.contains('open')) closeMobileMenu(); else openMobileMenu();}
 let edgeSwipe={active:false,startX:0,startY:0,tracking:false};
 let roomMenuTouchLockUntil=0;
@@ -2496,7 +2497,7 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
   await registerServiceWorker();
   window.FPBoot152?.mark186?.('service-worker-ready');
   window.FPBoot152?.mark186?.('update-start');
-  const updateStarted=await checkAppVersionOnEntry();
+  const updateStarted=await checkAppVersionOnEntry('boot');
   window.FPBoot152?.mark186?.('update-ready');
   if(updateStarted)return;
   // Build 181: NotificationManager181 loads immediately after app.js and is
@@ -2560,8 +2561,8 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
 function urlB64ToUint8Array(base64String){const padding='='.repeat((4-base64String.length%4)%4);const base64=(base64String+padding).replace(/-/g,'+').replace(/_/g,'/');const rawData=atob(base64);return Uint8Array.from([...rawData].map(c=>c.charCodeAt(0)));}
 async function registerServiceWorker(){if(!('serviceWorker' in navigator))return null;try{return await navigator.serviceWorker.register('/sw.js');}catch{return null;}}
 
-// One policy for the gesture and deferred version installation. A cold boot
-// has no active user interaction; once running, only the idle chat list qualifies.
+// Pull-to-refresh remains exclusive to the idle chat list. Version discovery
+// on resume is non-disruptive; only cold boot or an explicit list refresh may install.
 function isMainListRefreshSafe207(){
   if(document.visibilityState!=='visible'||state.view!=='chats'||state.roomId||window.FPGroups230?.isOpen()||els.appRoot?.dataset.pane!=='list')return false;
   if(els.sidebar?.classList.contains('open')||window.FPRoomContext170?.pending?.())return false;
@@ -2569,26 +2570,18 @@ function isMainListRefreshSafe207(){
   if(els.search?.value?.trim()||document.activeElement?.closest?.('input,textarea,select,[contenteditable=true]'))return false;
   return !window.FPMediaSend170?.hasPending?.()&&!window.FPForward214?.hasPending()&&!document.querySelector('dialog[open],.media-viewer-overlay,.media-preview-overlay');
 }
-function canApplyAppUpdate207(){
-  return document.visibilityState==='visible'&&
-    (!initialNavigation193Done&&!!document.getElementById('bootSplash')&&!state.roomId||isMainListRefreshSafe207());
+function canApplyAppUpdate207(reason,epoch){
+  if(epoch!==navigationEpoch207||document.visibilityState!=='visible')return false;
+  if(reason==='boot')return !initialNavigation193Done&&!!document.getElementById('bootSplash')&&!state.roomId;
+  return reason==='refresh'&&isMainListRefreshSafe207();
 }
-function queuePendingAppUpdate207(){
-  if(!pendingAppBuild207||pendingAppUpdateTimer207!==null)return;
-  pendingAppUpdateTimer207=setTimeout(()=>{
-    pendingAppUpdateTimer207=null;
-    if(canApplyAppUpdate207())void checkAppVersionOnEntry();
-  },0);
-}
-document.addEventListener('focusout',queuePendingAppUpdate207,{passive:true});
-els.search?.addEventListener('input',queuePendingAppUpdate207,{passive:true});
 async function refreshMainList207(){
   const result=status=>({status});
   if(!isMainListRefreshSafe207())return result('cancelled');
   if(appRefreshFlight207)return appRefreshFlight207;
   const task=(async()=>{
     if(navigator.onLine===false)return result('offline');
-    if(await checkAppVersionOnEntry())return result('updated');
+    if(await checkAppVersionOnEntry('refresh'))return result('updated');
     if(!isMainListRefreshSafe207())return result('cancelled');
     const account=window.FPAccount200;
     let succeeded=0,failed=0;
@@ -2615,20 +2608,20 @@ async function refreshMainList207(){
   })().catch(()=>result('error')).finally(()=>{if(appRefreshFlight207===task)appRefreshFlight207=null;});
   appRefreshFlight207=task;return task;
 }
-async function applyAppUpdate(){
-  if(!pendingAppBuild207||!canApplyAppUpdate207())return false;
+async function applyAppUpdate(reason,epoch){
+  if(!pendingAppBuild207||!canApplyAppUpdate207(reason,epoch))return false;
   try{
     if('serviceWorker' in navigator){
       const regs=await navigator.serviceWorker.getRegistrations();
       for(const reg of regs){
-        if(!canApplyAppUpdate207())return false;
+        if(!canApplyAppUpdate207(reason,epoch))return false;
         try{await reg.update();}catch{}
       }
     }
-    if(!canApplyAppUpdate207())return false;
+    if(!canApplyAppUpdate207(reason,epoch))return false;
     if('caches' in window){
       const keys=await caches.keys();
-      if(!canApplyAppUpdate207())return false;
+      if(!canApplyAppUpdate207(reason,epoch))return false;
       const managedMediaCache=String(window.FPStorage167?.cacheName||'fpchat-media-v167');
       await Promise.all(keys.filter((key)=>key!==managedMediaCache&&!String(key).startsWith('fpchat-media-v')).map((key)=>caches.delete(key)));
     }
@@ -2636,7 +2629,7 @@ async function applyAppUpdate(){
     // The existing update recovery still permits a reload, but never after
     // the user has navigated into a room, form, viewer or another screen.
   }
-  if(!canApplyAppUpdate207())return false;
+  if(!canApplyAppUpdate207(reason,epoch))return false;
   localStorage.setItem(APP_BUILD_KEY,String(pendingAppBuild207));
   sessionStorage.setItem(APP_UPDATE_RELOADING_KEY,'1');
   pendingAppBuild207=0;
@@ -2657,7 +2650,8 @@ function compareAppBuild207(a,b){
   }
   return 0;
 }
-async function checkAppVersionOnEntry(){
+async function checkAppVersionOnEntry(reason='detect'){
+  const epoch=navigationEpoch207;
   if(appVersionCheckInFlight)return false;
   appVersionCheckInFlight=true;
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),ROOM_SYNC_REQUEST_TIMEOUT_MS);
@@ -2676,9 +2670,9 @@ async function checkAppVersionOnEntry(){
     const comparison=compareAppBuild207(serverBuild,localBuild);
     if(comparison>0){
       pendingAppBuild207=serverBuild.id;
-      if(!canApplyAppUpdate207())return false;
+      if(!canApplyAppUpdate207(reason,epoch))return false;
       setBootSplashText('Обновление приложения...','Применяем новую версию');
-      return await applyAppUpdate();
+      return await applyAppUpdate(reason,epoch);
     }
     pendingAppBuild207=0;
     if(comparison<=0&&isReloading)sessionStorage.removeItem(APP_UPDATE_RELOADING_KEY);

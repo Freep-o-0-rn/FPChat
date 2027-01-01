@@ -43,7 +43,9 @@ assert(contextMove.indexOf('preventDefault()')<contextMove.indexOf('const touch 
 
 // Edge touchstart prevention is the pre-existing Safari/native-back reservation only.
 assert(swipe.includes('if (touch.clientX <= EDGE_PX && event.cancelable) event.preventDefault();'),'native iOS back guard changed');
-assert(swipe.includes('if ((mode === "drawer" || mode === "settings" || mode === "chat") && touch.clientX > EDGE_PX) return;'),'navigation edge-only rule changed');
+// Build 209 added section-back; assert the shared early gate and the expanded
+// explicit admission rather than the obsolete three-mode string from 178.
+assert(swipe.includes('if(event.touches[0].clientX>EDGE_PX)return;')&&swipe.includes('if ((mode === "drawer" || mode === "settings" || mode === "section-back" || mode === "chat") && touch.clientX > EDGE_PX) return;'),'navigation edge-only rule changed');
 
 // Existing executors remain unchanged.
 assert(swipe.includes("if (typeof window.showChatsList === 'function') window.showChatsList();")&&

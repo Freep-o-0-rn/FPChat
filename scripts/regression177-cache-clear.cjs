@@ -12,8 +12,8 @@ const storageSource = fs.readFileSync(path.join(root, 'public/storage167.js'), '
 const networkSource = fs.readFileSync(path.join(root, 'public/network171.js'), 'utf8');
 const swSource = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
 
-const updateStart = appSource.indexOf('async function applyAppUpdate(){');
-const updateEnd = appSource.indexOf('\nasync function checkAppVersionOnEntry()', updateStart);
+const updateStart = appSource.indexOf('async function applyAppUpdate(');
+const updateEnd = appSource.indexOf('\nasync function checkAppVersionOnEntry(', updateStart);
 assert(updateStart >= 0 && updateEnd > updateStart, 'applyAppUpdate must exist');
 const updateBlock = appSource.slice(updateStart, updateEnd);
 

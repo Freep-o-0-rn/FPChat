@@ -55,7 +55,12 @@ run(async({newClient,origin,errors})=>{
   assert.equal(await p.evaluate(()=>FPGroups230.activeId()),group.id);
   await message.waitFor();assert.equal(await p.inputValue('#groupMsgInput230'),'Saved group draft 230');
   assert.notEqual(await p.evaluate(()=>performance.timeOrigin),before);
-  await p.click('#groupBack230');await p.waitForFunction(()=>!FPGroups230.activeId()&&document.querySelector('#appRoot').dataset.pane==='list');
+  const groupDocument=await p.evaluate(()=>performance.timeOrigin);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:400}]});
+  for(let i=1;i<=6;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+22*i,y:400}]});await p.waitForTimeout(20);}
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await p.waitForFunction(()=>!FPGroups230.activeId()&&document.querySelector('#appRoot').dataset.pane==='list');
+  assert.equal(await p.evaluate(()=>performance.timeOrigin),groupDocument);
   await p.reload();await p.waitForFunction(()=>FPGroups230.enabled()&&document.querySelector('[data-group230]'));
   assert.equal(await p.evaluate(()=>FPGroups230.activeId()),null);
   const create=mode=>p.evaluate(async mode=>{

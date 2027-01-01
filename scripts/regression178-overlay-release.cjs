@@ -39,7 +39,13 @@ assert(!close.includes('FPLayer173'),'closeContext started manually mutating lay
 assert(cancelTouch.includes('clearTimeout(session.timer);'),'touch cancel no longer clears long-press timer');
 assert(cancelTouch.includes('touchSession = null;'),'touch cancel no longer releases its session');
 assert(cancelTouch.includes('if (closeTriggered && session.triggered && contextState) closeContext();'),'triggered touchcancel no longer closes its opened context');
-assert(context.includes("document.addEventListener('touchend', () => {\n    cancelContextTouch178();"),'touchend no longer uses shared cleanup');
+// Build 216 consumes the opening release after a completed hold. It must
+// still invoke shared cleanup unconditionally, after the optional guard.
+const touchEndStart=context.indexOf("document.addEventListener('touchend', event => {");
+const touchEndStop=context.indexOf("document.addEventListener('touchcancel'",touchEndStart);
+assert(touchEndStart>=0&&touchEndStop>touchEndStart,'touchend cleanup listener missing');
+const touchEnd=context.slice(touchEndStart,touchEndStop);
+assert(touchEnd.includes('if(touchSession?.triggered&&contextState){')&&touchEnd.includes('if(event.cancelable)event.preventDefault();\n    }\n    cancelContextTouch178();'),'touchend no longer uses shared cleanup after the triggered-release guard');
 assert(context.includes("document.addEventListener('touchcancel', () => {\n    cancelContextTouch178({ closeTriggered: true });"),'touchcancel no longer closes a triggered context');
 
 // Navigation: chat DOM unmount cancels pending long press and closes body-level context.
