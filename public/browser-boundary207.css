@@ -29,16 +29,13 @@ html,body{overscroll-behavior:none}
 /* The dedicated lock route must hide the previous page immediately, including account documents. */
 html.fp-lock204-pending body{visibility:hidden!important}
 
-/* Group surfaces and their shared portalled UI: suppress native iOS callouts
-   and browser selection without cancelling touch/pointer events or scrolling. */
-:where(.fp-g230-overlay,.fp-g230-list-row,.fp-g230-top,.fp-g230-search-button,#fp-g230-global-results,.fp-g230-create-chooser),
-:where(.fp-g230-overlay,.fp-g230-list-row,.fp-g230-top,.fp-g230-search-button,#fp-g230-global-results,.fp-g230-create-chooser) *,
-body:has(.fp-g230-overlay) :where(dialog,.message-context-root,#mediaViewerRoot,.fp-forward214-overlay,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay),
-body:has(.fp-g230-overlay) :where(dialog,.message-context-root,#mediaViewerRoot,.fp-forward214-overlay,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay) *{
-  -webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-user-drag:none;
+/* App-wide browser defaults, including overlays outside appRoot.
+   Do not interfere with pointer/touch handlers, scroll, or explicit DnD. */
+body,body *{
+  -webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important;
 }
-:where(.fp-g230-overlay,.fp-g230-list-row,.fp-g230-top,.fp-g230-search-button,#fp-g230-global-results,.fp-g230-create-chooser) :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])),
-body:has(.fp-g230-overlay) :where(dialog,.message-context-root,#mediaViewerRoot,.fp-forward214-overlay,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay) :is(input,textarea,select,[contenteditable]:not([contenteditable="false"])),
-:where(.fp-g230-overlay,body:has(.fp-g230-overlay) dialog) [contenteditable]:not([contenteditable="false"]) *{
+body :is(input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range],[type=file],[type=image],[type=color],[type=hidden]),textarea,select,[contenteditable]:not([contenteditable="false"])),
+body [contenteditable]:not([contenteditable="false"]) *{
   -webkit-touch-callout:default!important;-webkit-user-select:text!important;user-select:text!important;
 }
+body :is(img,a):not([draggable="true"]){-webkit-user-drag:none}

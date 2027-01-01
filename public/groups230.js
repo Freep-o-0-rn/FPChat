@@ -140,6 +140,7 @@
       }
       $('#emptyChats')?.classList.add('hidden');
     }
+    window.updateChatHeaderBadge230?.();
     // The main search stays local until an explicit request to the group catalog.
     if(q!==searchQuery){searchQuery=q;searchRows=[];searchError=false;searchPending=false;searchSerial++;searchButton?.remove();searchButton=null;$('#fp-g230-global-results')?.remove();}
     if(q){
@@ -401,12 +402,19 @@
     }
     const panel=shell(null,true),s={id,owner:signalOwner(),panel,rows:new Map(),nodes:new Map(),days:new Map(),newIds:new Set(),historyReady:false,unreadCount:0,unreadAnchor:null,people:new Map(),peopleRevision:null,peopleTicket:0,urls:new Set(),loaded:new Set(),readSent:new Set(),closed:false,busy:false,after:null,more:false,pending:false,reply:null,edit:null,target,sendId:null,controller:new AbortController()};
     active=s;s.structuredContext=structuredContext(s);panel.dataset.groupChat230='1';s.layerRelease=window.FPLayer173?.claim('chat','group-chat-'+(++scopeSerial));renderRows();
-    const head=el('header','fp-g230-head chat-header fp-header221 fp-header222'),identity=button('','', 'fp-g230-identity'),av=avatar('Группа'),title=el('strong','','Группа'),sub=el('small','','Загрузка…');
-    identity.onclick=()=>void groupProfile(s);append(identity,av,append(el('span'),title,sub));
-    const chrome=el('div','fp-header222-glass'),actions=el('div','chat-header-actions'),backBtn=button('Назад',back,'btn btn-icon','back');backBtn.id='groupBack230';
-    append(actions,button('Обновить',()=>sync(s,true),'btn btn-icon','refresh'),button('Меню группы',()=>settings(s),'btn btn-icon','more'));append(chrome,identity,actions);
-    append(head,backBtn,chrome);panel.append(head);
-    s.title=title;s.subtitle=sub;s.avatar=av;
+    const headerTemplate=el('template');headerTemplate.innerHTML=window.FPChatPresentation230.headerMarkup({group:true,title:'Группа'});
+    const head=headerTemplate.content.firstElementChild,identity=$('.fp-g230-identity',head),av=$('.fp-g230-avatar',head);
+    identity.onclick=()=>void groupProfile(s);
+    $('#groupBack230',head).onclick=back;
+    $('#groupReload230',head).onclick=e=>{
+      if(!valid(s))return;
+      if(s.syncing){s.pending=true;return;}
+      void window.FPChatPresentation230.withRefresh(e.currentTarget,()=>valid(s),()=>sync(s,true));
+    };
+    $('#groupMenu230',head).onclick=()=>settings(s);
+    panel.append(head);
+    s.title=$('strong',identity);s.subtitle=$('small',identity);s.avatar=av;
+    window.updateChatHeaderBadge230?.();
     s.pin=button('',()=>{if(s.pinId)void jump(s,s.pinId);},'fp-g230-pin');s.pin.hidden=true;panel.append(s.pin);
     s.error=el('div','fp-g230-error chat-error');s.error.setAttribute('role','status');panel.append(s.error);
     s.feed=el('div','fp-g230-feed messages');s.feed.setAttribute('aria-label','Сообщения группы');panel.append(s.feed);
@@ -621,7 +629,7 @@
     for(const old of bubble.querySelectorAll(':scope > .fp-g230-meta,:scope > .fp-g230-reactions,:scope > .fp-g230-read-time'))old.remove();
     const footer=el('div','fp-g230-meta meta');if(row.edited)footer.append(el('small','','изм.'));
     footer.append(el('span','',stamp(row.created)));
-    if(row.mine)footer.append(button(row.read?'✓✓':'✓',()=>readers(s,row),'fp-g230-receipt'));
+    if(row.mine){const receipt=button('',()=>readers(s,row),'fp-g230-receipt');receipt.innerHTML=window.FPChatPresentation230.icon(row.read?'read':'sent');receipt.setAttribute('aria-label','Прочитали сообщение');footer.append(receipt);}
     bubble.append(footer);
     if(row.mine&&row.read&&window.FPAppearance215?.prefs().alwaysRead===true){
       bubble.append(button(row.read===1&&row.readAt?'Прочитано в '+stamp(row.readAt):'Прочитали: '+row.read,()=>readers(s,row),'fp-g230-read-time'));
@@ -640,20 +648,18 @@
     }
   }
   function messageNode(s,row){
-    const outer=el('article','fp-g230-message'+(row.mine?' mine':''));outer.dataset.message230=String(row.id);if(row.structured)outer.dataset.groupStructured230=row.structured.type;
-    const bubble=el('div','fp-g230-bubble bubble');
+    const P=window.FPChatPresentation230,{row:outer,bubble}=P.messageShell({group:true,mine:row.mine});outer.dataset.message230=String(row.id);if(row.structured)outer.dataset.groupStructured230=row.structured.type;
     if(!row.mine&&!row.deleted){
       const author=row.author?.id?button('',()=>openMemberProfile(s,row.author.id),'fp-g230-author-line'):el('div','fp-g230-author-line'),name=el('span','fp-g230-author',row.author?.name||'Участник');
       if(row.author?.id){let hue=0;for(const c of row.author.id)hue=(hue*31+c.charCodeAt(0))%360;name.style.setProperty('--fp-g230-name-color',`hsl(${hue} 70% 50%)`);author.setAttribute('aria-label','Профиль '+name.textContent);}
       append(author,name);
       const face=row.author?.id?button('',()=>openMemberProfile(s,row.author.id),'fp-g230-author-avatar'):el('div','fp-g230-author-avatar');
-      face.append(avatar(row.author?.name||'Участник'));face.dataset.member230=row.author?.id||'';face.dataset.name230=name.textContent;face.setAttribute('aria-label','Аватар '+name.textContent);outer.append(face);
+      face.append(avatar(row.author?.name||'Участник'));face.dataset.member230=row.author?.id||'';face.dataset.name230=name.textContent;face.setAttribute('aria-label','Аватар '+name.textContent);outer.insertBefore(face,bubble);
       author.dataset.member230=row.author?.id||'';
       if(row.author?.showRoleLabel){const role=el('small','fp-g230-author-role',row.author.roleName);role.style.color=row.author.roleColor||'';author.append(role);}
       bubble.append(author);
       if(row.author?.id&&s.people.has(row.author.id)){paintPerson(author,s.people.get(row.author.id));paintPerson(face,s.people.get(row.author.id));}
     }
-    outer.append(bubble);
     if(row.deleted){outer.dataset.deleted230='1';bubble.append(el('span','fp-g230-muted','Сообщение удалено'));return outer;}
     if(row.forwarded!=null){
       const origin=el('div','fp-fwd214-origin');
@@ -662,8 +668,8 @@
       bubble.append(origin);
     }
     if(row.replyId){
-      const quote=button('',()=>jump(s,row.replyId),'reply-block');quote.dataset.replyMessage230=String(row.replyId);
-      quote.append(el('div','reply-block-author','Ответ на сообщение'),el('div','reply-block-preview','Сообщение недоступно'));
+      const template=el('template');template.innerHTML=P.replyMarkup({id:row.replyId,author:'Ответ на сообщение',preview:'Сообщение недоступно',group:true});
+      const quote=template.content.firstElementChild;quote.onclick=e=>{e.stopPropagation();void jump(s,row.replyId);};
       bubble.append(quote);
     }
     if(!row.plain)bubble.append(el('span','fp-g230-muted','Ожидание ключа сообщения'));
@@ -673,7 +679,7 @@
       const list=row.kind==='files'?el('div','fp-file211-list'):null;
       if(grid)bubble.append(grid);
       if(list)bubble.append(list);
-      if(row.plain.text){const parsed=window.FPMessagePreview225?.parse(row.plain.text);if(!parsed||parsed.indices228&&parsed.caption228)bubble.append(el('div','fp-g230-text message-text',String(window.FPMessagePreview225.displayCaption228(row.plain.text))));else if(parsed.kind==='klipy'){bubble.append(el('div','fp-g230-text message-text',String(row.plain.text)));window.FPExpressions221?.decorate(outer,{type:'text'},row.plain.text,s.expressionView);}}
+      if(row.plain.text){const parsed=window.FPMessagePreview225?.parse(row.plain.text);if(!parsed||parsed.indices228&&parsed.caption228)bubble.append(P.textNode(window.FPMessagePreview225.displayCaption228(row.plain.text),true));else if(parsed.kind==='klipy'){bubble.append(P.textNode(row.plain.text,true));window.FPExpressions221?.decorate(outer,{type:'text'},row.plain.text,s.expressionView);}}
       for(const f of row.attachments||[]){
         const meta=Array.isArray(row.plain.files)?row.plain.files.find(v=>v.id===f.id):null;
         if(!meta)continue;
@@ -1432,6 +1438,6 @@
   // Existing sockets deliver immediate invalidations; only a slow visible
   // catalog refresh is used as recovery after missing an event/reconnect.
   setInterval(()=>{if(enabled&&!document.hidden)refreshListSoon();},45000);
-  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,mountCreate,renderRows,leaveView:()=>overlay?close(false):false,visibleCount:q=>visibleGroups(q).length,ingest,back,backModal:closeModal,contextDescriptor,canDeleteSelected,deleteSelected,backExpressions:()=>active&&window.FPExpressions221?.groupPanelOpen(active.composer)&&window.FPExpressions221.back(),open:openGroup,activeId:()=>active?.id||null,scrollContext:()=>active&&valid(active)?{id:active.id,feed:active.feed}:null,isOpen:()=>!!overlay,directory,enabled:()=>enabled,refresh:()=>list(true)});
+  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,mountCreate,renderRows,leaveView:()=>overlay?close(false):false,visibleCount:q=>visibleGroups(q).length,unreadExcept:id=>enabled?groups.reduce((n,g)=>n+(g.id===id?0:Number(g.unread)||0),0):0,ingest,back,backModal:closeModal,contextDescriptor,canDeleteSelected,deleteSelected,backExpressions:()=>active&&window.FPExpressions221?.groupPanelOpen(active.composer)&&window.FPExpressions221.back(),open:openGroup,activeId:()=>active?.id||null,scrollContext:()=>active&&valid(active)?{id:active.id,feed:active.feed}:null,isOpen:()=>!!overlay,directory,enabled:()=>enabled,refresh:()=>list(true)});
   if(C()&&principal()&&!document.getElementById('bootHold152')&&document.getElementById('appRoot')&&!document.getElementById('appRoot').classList.contains('hidden-boot'))void init();
 })();

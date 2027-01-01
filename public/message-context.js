@@ -195,7 +195,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `message-context-action ${extraClass}`.trim();
-    button.innerHTML = `<span class="message-context-action-icon" aria-hidden="true">${icon}</span><span>${label}</span>`;
+    button.innerHTML = `<span class="message-context-action-icon" aria-hidden="true">${window.FPChatPresentation230?.menuIcon(icon)||icon}</span><span>${label}</span>`;
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -241,7 +241,7 @@
     if(line)clone.querySelector('.bubble')?.append(line.cloneNode(true));
     clone.querySelectorAll('.fp-read216-trigger,.fp-read216-line').forEach(control=>{
       const text=document.createElement('span');text.className=control.className;
-      text.textContent=control.textContent;text.hidden=control.hidden;control.replaceWith(text);
+      text.replaceChildren(...Array.from(control.childNodes,child=>child.cloneNode(true)));text.hidden=control.hidden;const label=control.getAttribute('aria-label');if(label)text.setAttribute('aria-label',label);control.replaceWith(text);
     });
   }
 

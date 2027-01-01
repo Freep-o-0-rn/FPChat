@@ -765,25 +765,8 @@ function decorate(row,message,text,view){
     if(gif||expression&&/image\/(gif|webp)/i.test(item.mime_type||''))decorateImageAnimation2262(row,view,tile,img,item,gif);
   }
 }
-function updateBadge(){const back=document.querySelector('.fp-header221>#backMob');if(!back||typeof state==='undefined')return;const count=state.chats.reduce((n,c)=>n+(c.roomId===state.roomId?0:Number(c.unread)||0),0);let badge=back.querySelector('.fp221-back-count');if(!count){badge?.remove();return;}if(!badge){badge=el('span','fp221-back-count');back.append(badge);}const value=count>99?'99+':String(count);if(badge.textContent!==value)badge.textContent=value;}
-function header(view){
-  const h=document.querySelector('.chat-header'),back=h?.querySelector('#backMob');
-  const identity=h?.querySelector('#roomInfo191')?.parentElement,actions=h?.querySelector('.chat-header-actions');
-  if(!h||!back||!identity||!actions)return;
-  // Build 222: move the existing nodes, not clones. Their room-scoped
-  // listeners, identity, avatar cache and refresh state remain authoritative.
-  h.classList.add('fp-header221','fp-header222');
-  h.prepend(back);
-  if(!back.dataset.fp222Icon){const badge=back.querySelector('.fp221-back-count');back.innerHTML=svg('back');if(badge)back.append(badge);back.dataset.fp222Icon='1';}
-  let glass=h.querySelector(':scope > .fp-header222-glass');
-  if(!glass){glass=el('div','fp-header222-glass');back.after(glass);}
-  if(identity.parentElement!==glass)glass.append(identity);
-  if(actions.parentElement!==glass)glass.append(actions);
-  const refresh=actions.querySelector('#reloadBtn'),menu=actions.querySelector('#menuBtn');
-  if(refresh&&!refresh.querySelector('svg'))refresh.innerHTML=svg('refresh');
-  if(menu&&!menu.querySelector('svg'))menu.innerHTML=svg('more');
-  updateBadge();
-}
+function updateBadge(){window.updateChatHeaderBadge230?.();}
+function header(){updateBadge();}
 function messageMenu(context,menu,build,closeContext,sourceFile){
   const row=context.original,p=row?.dataset.expression221||(context.mediaKind==='gif'||row?.classList.contains('fp2262-gif-message')?'gif':'');
   if(!p)return;

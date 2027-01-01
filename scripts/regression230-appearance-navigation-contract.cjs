@@ -24,8 +24,8 @@ api.set({font:16,radius:18,tail:0});assert.equal(appearance().api.prefs().tail,0
 const settings=read('settings-ui131.js'),css=read('appearance215.css');
 assert(settings.indexOf('id="fpTail215"')>settings.indexOf('id="fpRadius215"')&&settings.indexOf('id="fpTail215"')<settings.indexOf('class="fp-appearance215-sample"'));
 assert(settings.includes('A.set({font:16,radius:18,tail:0})'));
-for(const target of ['#appRoot #messages > .bubble-wrap.msg','#appRoot .fp-g230-message','body .message-context-copy','.fp-appearance215-sample'])assert(css.includes(target));
-assert(css.includes('pointer-events:none')&&css.includes('transform:scaleX(-1)')&&css.includes(':not(.fp-expression221-message,.fp2262-gif-message)'));
+for(const target of ['#appRoot .fp-chat-message230','body .message-context-copy','.fp-appearance215-sample'])assert(css.includes(target));
+assert(css.includes('pointer-events:none')&&css.includes('transform:scaleX(-1)')&&css.includes(':not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author)'));
 console.log('PASS 230.0.11 existing appearance migration, tail clamps/scale, persistence, theme, reset and markup contract');
 
 const source=read('app.js'),start=source.indexOf('function isMainListRefreshSafe207()'),end=source.indexOf('let pushSetupInFlight',start);

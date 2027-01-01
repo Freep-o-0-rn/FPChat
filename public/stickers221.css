@@ -74,8 +74,8 @@ body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .cha
   color:var(--g202-text,var(--text));
 }
 #appRoot .chat-header.fp-header222 .chat-header-actions > button svg {width:22px;height:22px;flex:none}
-#appRoot .chat-header.fp-header222 #menuBtn svg {stroke-width:2.7}
-#appRoot .chat-header.fp-header222 #reloadBtn.fp-refresh-error206 {color:var(--danger,#d66)}
+#appRoot .chat-header.fp-header222 [data-fp-chat-action=menu] svg {stroke-width:2.7}
+#appRoot .chat-header.fp-header222 [data-fp-chat-action=refresh].fp-refresh-error206 {color:var(--danger,#d66)}
 #appRoot .chat-header.fp-header222 .chat-header-actions > button:hover,
 #appRoot .chat-header.fp-header222 .chat-header-actions > button:focus-visible {background:var(--g202-active,var(--panel))}
 #appRoot .chat-header.fp-header222 :is(#backMob,#groupBack230):focus-visible,

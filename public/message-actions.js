@@ -89,7 +89,7 @@
     button.type = 'button';
     button.className = `message-context-action fp-message-action${danger ? ' fp-message-action-danger' : ''}`;
     button.dataset.fpMessageAction = name;
-    button.innerHTML = `<span class="message-context-action-icon" aria-hidden="true">${icon}</span><span>${label}</span>`;
+    button.innerHTML = `<span class="message-context-action-icon" aria-hidden="true">${window.FPChatPresentation230?.menuIcon(icon)||icon}</span><span>${label}</span>`;
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();

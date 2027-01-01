@@ -324,3 +324,5 @@
 .message-context-root .fp-reaction-quick188{max-width:calc(100% - 16px);overflow-x:auto;touch-action:pan-x}
 .message-context-root .fp-reaction-picker188{max-width:calc(100% - 16px)}
 .message-context-root .message-context-action[hidden]{display:none!important}
+
+.message-context-action-icon>svg{width:20px;height:20px;display:block;margin:auto}

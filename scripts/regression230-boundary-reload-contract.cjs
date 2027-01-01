@@ -12,16 +12,18 @@ let groupOpen=true;
 const document={addEventListener:(type,fn)=>handlers.set(type,fn),querySelector:()=>groupOpen?{}:null};
 const window={addEventListener(){}};
 vm.runInNewContext(read('browser-boundary207.js'),{window,document,Element});
-for(const event of ['contextmenu','dragstart']){
+for(const event of ['contextmenu','dragstart','selectstart']){
  const dispatch=(selectors,cancelable=true)=>{
   const e={target:new Element(selectors),cancelable,preventDefault(){this.defaultPrevented=true;}};
   handlers.get(event)(e);return !!e.defaultPrevented;
  };
  for(const selector of ['.fp-g230-overlay','.fp-g230-list-row','#fp-g230-global-results','.fp-g230-create-chooser','dialog','.message-context-root','#mediaViewerRoot','.fp-forward214-overlay','.fp221-modal','.fp-profile144-overlay','.fp-reaction-details188-overlay'])assert(dispatch([selector]),selector);
  assert(!dispatch(['.fp-g230-overlay','textarea']));assert(!dispatch(['dialog','input']));assert(!dispatch(['.fp-g230-overlay','select']));
- assert(!dispatch(['.fp-g230-overlay'],false));groupOpen=false;assert(!dispatch(['dialog']));groupOpen=true;
+ assert(!dispatch(['.fp-g230-overlay'],false));groupOpen=false;assert(dispatch(['dialog']));assert(dispatch(['#sidebar']));assert(dispatch([]));groupOpen=true;
+ if(event==='dragstart')assert(!dispatch(['[draggable="true"]']));
+ else assert(dispatch(['[draggable="true"]']));
 }
-console.log('PASS 230 browser-default callback cancels group surface/portal defaults without swallowing editor events');
+console.log('PASS 230 browser-default callback cancels defaults across chat types, application screens and portals without swallowing editor events');
 const source=read('app.js'),start=source.indexOf('const reloadChatKey230='),end=source.indexOf('function setView(v)',start);
 assert(start>=0&&end>start);
 const disk=new Map(),local=new Map([['fpchat:account200','a'],['fpchat:device-id','device']]);

@@ -110,7 +110,7 @@
 .fp-g230-role-main strong{overflow-wrap:anywhere}
 .fp-g230-role-order{width:34px;height:36px;border-radius:10px;border:1px solid var(--g202-edge);background:var(--g202-field);cursor:pointer}
 .fp-g230-role-grip{cursor:grab;padding:8px 5px;color:var(--g202-muted)}
-@media(max-width:900px){.fp-g230-role-grip{display:none}.fp-g230-header-group{gap:2px;padding:2px 5px}.fp-g230-embedded>.fp-g230-shell{padding:0}.fp-g230-embedded .fp-g230-modal{padding-bottom:8px}}
+@media(max-width:900px){.fp-g230-role-grip{display:none}.fp-g230-header-group{gap:2px;padding:2px 5px}.fp-g230-embedded>.fp-g230-shell{padding:0}.fp-g230-embedded .fp-g230-modal{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}}
 .fp-g230-search-button{margin:9px 10px}
 .fp-g230-global-results{padding:10px;display:grid;gap:7px}
 .fp-g230-global-results h3{font-size:13px;color:var(--g202-muted);margin:0 0 3px}
@@ -190,7 +190,7 @@ button.fp-g230-author-line{border:0;background:transparent;padding:0;text-align:
 .fp-g230-feed > .fp-g230-message.continuation{margin-top:0}
 .fp-g230-bubble{border:0}
 .fp-g230-message.swiping .bubble{transition:none}
-.fp-g230-message.swipe-reset .bubble{transition:transform .18s ease}
+
 .fp-g230-message .fp-g230-meta{font-size:12px}
 .fp-g230-feed .fp-g230-message.mine .fp-g230-bubble{margin-left:auto}
 .fp-g230-shell[data-group-chat230] .reply-composer-bar{flex-shrink:0}

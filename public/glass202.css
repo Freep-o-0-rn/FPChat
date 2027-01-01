@@ -163,8 +163,7 @@ body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .cha
 }
 #appRoot #newMessagesPill.hidden { display: none; }
 #messages > .bubble-wrap.msg.mine { padding-right: 0; padding-left: 0; }
-#messages > .bubble-wrap.msg > .bubble,
-#appRoot .fp-g230-message > .fp-g230-bubble,
+#appRoot :is(.fp-chat-message230,.system-event-wrap) > .bubble,
 body .message-context-copy > .bubble {
   background-color: var(--g202-in);
   background-image: linear-gradient(155deg,var(--g202-bubble-glow),transparent 70%);
@@ -172,8 +171,7 @@ body .message-context-copy > .bubble {
   border-radius: 16px 16px 16px 10px;
   box-shadow: inset 0 0 0 1px var(--g202-in-edge), var(--g202-bubble-shadow);
 }
-#messages > .bubble-wrap.msg.mine > .bubble,
-#appRoot .fp-g230-message.mine > .fp-g230-bubble,
+#appRoot :is(.fp-chat-message230,.system-event-wrap).mine > .bubble,
 body .message-context-copy.mine > .bubble {
   background-color: var(--g202-out);
   border-radius: 16px 16px 10px 16px;
@@ -443,7 +441,7 @@ body.fp-migration-page195 .fp-migration-card195 {
   border-radius: 24px;
 }
 
-#reloadBtn.fp-refresh206{animation:fpRefresh206 .8s linear infinite;opacity:.7}
+[data-fp-chat-action=refresh].fp-refresh206{animation:fpRefresh206 .8s linear infinite;opacity:.7}
 #reloadBtn.fp-refresh-error206{color:var(--danger,#d66)}
 @keyframes fpRefresh206{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){#reloadBtn.fp-refresh206{animation:none}}
+@media(prefers-reduced-motion:reduce){[data-fp-chat-action=refresh].fp-refresh206{animation:none}}

@@ -17,7 +17,7 @@ const mediaSend=read('public/media-send170.js');
 for(const token of [
   "window.FPStartup174=Object.freeze",
   "window.addEventListener('fpchat:send-owners-ready174'",
-  "'app.js':['room-context170.js','lifecycle170.js','network171.js','message-store172.js','dom-lifecycle173.js','layer-manager173.js','work174.js','history174.js']",
+  "'app.js':['chat-presentation230.js','message-preview225.js','room-context170.js','lifecycle170.js','network171.js','message-store172.js','dom-lifecycle173.js','layer-manager173.js','work174.js','history174.js']",
   "'sync-coordinator176.js':['app.js','connection170.js']",
   "'room-open170.js':['room-lifecycle.js','room-context170.js','lifecycle170.js','connection170.js','sync-coordinator176.js']",
   "'send-manager177.js':['room-open170.js']",
@@ -82,8 +82,8 @@ assert(textSend.includes('media-send170.js'),'text owner no longer loads media o
 assert(mediaSend.includes("window.dispatchEvent(new Event('fpchat:send-owners-ready174'))"),'media owner no longer releases FPStartup174 readiness');
 
 for(const token of [
-  "app.get('/i/:publicId', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));",
-  "app.get('/chat/:publicId', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));"
+  "app.get('/i/:publicId', (req, res) => res.set('Cache-Control','no-store').sendFile(path.join(__dirname, 'public', 'index.html'),{cacheControl:false}));",
+  "app.get('/chat/:publicId', (req, res) => res.set('Cache-Control','no-store').sendFile(path.join(__dirname, 'public', 'index.html'),{cacheControl:false}));"
 ]) assert(server.includes(token),'direct-entry server route changed: '+token);
 
 for(const token of [
@@ -96,7 +96,7 @@ const serviceWorker=app.indexOf('await registerServiceWorker();');
 const parseInvite=app.indexOf('const inv=parseInvite();');
 const parseChat=app.indexOf('const chat=parseChat();');
 const joinInvite=app.indexOf('await joinByInviteText(',parseInvite);
-const openDirectChat=app.indexOf('await openChat(chat,fromPush?{notification:true,messageId:pushId}:undefined);',parseChat);
+const openDirectChat=app.indexOf('await openChat(chat);',parseChat);
 
 assert(awaitReady>=0,'app no longer awaits FPStartup174.ready');
 assert(serviceWorker>awaitReady,'service-worker/update entry moved before owner readiness');

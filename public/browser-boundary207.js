@@ -4,12 +4,16 @@
   if(window.FPBrowserBoundary207)return;
   const EDGE=32,AXIS=10;
   const EDIT='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+  const NON_TEXT_INPUTS=new Set(['button','submit','reset','checkbox','radio','range','file','image','color','hidden']);
+  function editor(node){
+    const candidate=node?.closest(EDIT);
+    if(!candidate||NON_TEXT_INPUTS.has(candidate.type))return null;
+    if(candidate.tagName==='INPUT'||candidate.tagName==='TEXTAREA'||candidate.tagName==='SELECT')return candidate;
+    const nearest=node.closest('[contenteditable]');
+    return nearest?.getAttribute('contenteditable')==='false'?null:candidate;
+  }
   const NATIVE_CONTROL='button,a,[role=button],label,.chat-row,[role=tab]';
   const OWNED='.media-viewer-overlay,.maplibregl-map,.fp-loc-map194,.fp-voice-waveform,.fp-voice-preview-waveform,.fp-voice-live-waveform,.fp-checklist-handle192,video,audio';
-  const NO_NATIVE_IMAGE='.p-face206 img,.fp-profile142-avatar img,.fp-username-search143-avatar img,.fp-media191-content img,.fp-gallery134 img';
-  const GROUP_SURFACE='.fp-g230-overlay,.fp-g230-list-row,.fp-g230-top,.fp-g230-search-button,#fp-g230-global-results,.fp-g230-create-chooser';
-  const GROUP_PORTAL='dialog,.message-context-root,#mediaViewerRoot,.fp-forward214-overlay,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay';
-  const NO_NATIVE_CONTROL='#sidebar button,#fpBottomNav201 button,.chat-header button,.fp-media191-head button,.fp-media191-tabs button';
   let start=null;
   const element=target=>target instanceof Element?target:target?.parentElement;
   const mobile=()=>matchMedia('(max-width:900px)').matches;
@@ -30,7 +34,7 @@
     if(!mobile()||e.touches?.length!==1)return;
     const node=element(e.target),t=e.touches[0];
     if(!node||node.closest(OWNED))return;
-    const editable=node.closest(EDIT);
+    const editable=editor(node);
     // A focused editor owns text selection/caret movements. For an unfocused
     // editor we still guard horizontal edge motion, but never its tap.
     if(editable&&editable.contains(document.activeElement))return;
@@ -63,12 +67,15 @@
   document.addEventListener('touchcancel',reset,{capture:true,passive:true});
   window.addEventListener('pagehide',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
-  for(const type of ['contextmenu','dragstart']){
+  // Every screen and portalled overlay shares a single native-menu boundary.
+  // Explicit application DnD (sticker packs) and actual editors retain native
+  // behavior. Never stop propagation: custom context/gesture owners still run.
+  for(const type of ['contextmenu','dragstart','selectstart']){
     document.addEventListener(type,e=>{
       const node=element(e.target);
-      if(!node||node.closest(EDIT))return;
-      const group=node.closest(GROUP_SURFACE)||document.querySelector('.fp-g230-overlay')&&node.closest(GROUP_PORTAL);
-      if(group||node.closest(NO_NATIVE_IMAGE+','+NO_NATIVE_CONTROL))prevent(e);
+      if(!node||editor(node))return;
+      if(type==='dragstart'&&node.closest('[draggable="true"]'))return;
+      prevent(e);
     },{capture:true});
   }
   window.FPBrowserBoundary207=Object.freeze({edge:EDGE});

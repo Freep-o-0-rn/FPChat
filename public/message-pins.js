@@ -227,7 +227,7 @@
     button.type = 'button';
     button.className = 'message-context-action fp-message-pin-action';
     button.dataset.fpMessageAction = ACTION;
-    button.innerHTML = '<span class="message-context-action-icon" aria-hidden="true">📌</span><span>Закрепить</span>';
+    button.innerHTML = `<span class="message-context-action-icon" aria-hidden="true">${window.FPChatPresentation230?.icon('pin')||'📌'}</span><span>Закрепить</span>`;
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();

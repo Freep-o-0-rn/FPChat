@@ -84,8 +84,8 @@
     // The legacy renderer owns time and status, replace only the existing
     // double-check after each update. Avoid nested buttons/cloned listeners.
     const old=meta.querySelector('.fp-read216-trigger');
-    if(!old){const tick=Array.from(meta.children).find(n=>n.textContent==='✓✓');
-      if(tick){const button=el('button','fp-read216-trigger','✓✓');button.type='button';button.onclick=e=>{e.preventDefault();e.stopPropagation();if(!valid(b))return;if(always&&b.status==='read'&&b.data?.group){openDetails(b);return;}b.open=!b.open;if(!b.open&&!always)b.data=null;paint(b);if(wants(b)&&!b.data)queue(b);};tick.replaceWith(button);}}
+    if(!old){const tick=Array.from(meta.children).find(n=>['read','delivered'].includes(n.dataset?.fpReceipt230)||n.textContent==='✓✓');
+      if(tick){const button=el('button','fp-read216-trigger');button.type='button';button.innerHTML=window.FPChatPresentation230.icon('read');button.onclick=e=>{e.preventDefault();e.stopPropagation();if(!valid(b))return;if(always&&b.status==='read'&&b.data?.group){openDetails(b);return;}b.open=!b.open;if(!b.open&&!always)b.data=null;paint(b);if(wants(b)&&!b.data)queue(b);};tick.replaceWith(button);}}
     meta.querySelector('.fp-read216-trigger')?.setAttribute('aria-label',status==='read'?'Время прочтения':'Время доставки');
     for(const n of observed)if(!n.isConnected){observer?.unobserve(n);observed.delete(n);}
     if(always){if(!observed.has(node)){observed.add(node);observer?.observe(node);}if(b.visible&&!b.data)queue(b);}

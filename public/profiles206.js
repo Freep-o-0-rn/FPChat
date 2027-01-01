@@ -400,8 +400,6 @@ function header(node,id){
   window.FPChatAvatars206.mountRoom(face,id,state.roomNames[id]||'',!!node.querySelector('.lock206'));
   face.onclick=()=>openRoom(id);
   node.parentElement.classList.add('p-header-box206');node.before(face);
-  const back=document.getElementById('backMob');
-  if(back)back.replaceChildren(icon('back'));
 }
 function navigation(){
   for(const [view,code] of Object.entries({contacts:'person',chats:'chat',create:'plus',join:'link',restore:'key',settings:'settings'})){

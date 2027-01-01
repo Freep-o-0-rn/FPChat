@@ -13,8 +13,21 @@ run(async({newClient,origin,errors})=>{
   await p.evaluate(id=>FPGroups230.open(id),group.id);
   const ready=()=>p.waitForFunction(()=>document.querySelector('#groupSendForm230')?.dataset.groupReady230==='1');
   await ready();
+  const headerSignature=()=>p.evaluate(()=>[...document.querySelector('.chat-header.fp-header222').querySelectorAll('[data-fp-chat-action]')].map(b=>[b.dataset.fpChatAction,!!b.querySelector('svg')]));
+  const sharedHeader=await headerSignature();
+  assert.deepEqual(sharedHeader,[['back',true],['refresh',true],['menu',true]]);
   await p.fill('#groupMsgInput230','Boundary message 230');await p.click('#groupSendBtn230');
   const message=p.locator('.fp-g230-message').filter({hasText:'Boundary message 230'});await message.waitFor();
+  await p.evaluate(()=>FPAppearance215.set({font:21,radius:14,tail:100}));
+  const presentation=()=>p.evaluate(sel=>{
+    const row=document.querySelector(sel),bubble=row.querySelector('.bubble'),text=row.querySelector('.message-text');
+    return {shared:row.classList.contains('fp-chat-message230'),font:getComputedStyle(text).fontSize,radius:getComputedStyle(bubble).borderTopLeftRadius,tail:getComputedStyle(bubble,'::after').content};
+  },'.fp-g230-message');
+  assert.deepEqual(await presentation(),{shared:true,font:'21px',radius:'12px',tail:'""'});
+  await p.fill('#groupMsgInput230','Boundary grouped second');await p.click('#groupSendBtn230');
+  await p.locator('.fp-g230-message').filter({hasText:'Boundary grouped second'}).waitFor();
+  await p.waitForFunction(()=>document.querySelector('.fp-g230-message')?.classList.contains('has-next-by-author'));
+  assert.equal((await presentation()).tail,'none');
   const native=selector=>p.evaluate(selector=>{
     const node=document.querySelector(selector);if(!node)throw Error('Missing '+selector);
     const e=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2});
@@ -73,6 +86,9 @@ run(async({newClient,origin,errors})=>{
   for(const mode of ['direct','private']){
     const id=await create(mode);
     await p.evaluate(id=>openChat(id),id);await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    assert.deepEqual(await headerSignature(),sharedHeader);
+    assert.deepEqual(await native('#reloadBtn'),{context:true,drag:true,select:'none'});
+    assert.deepEqual(await native('#msgInput'),{context:false,drag:false,select:'text'});
     await p.fill('#msgInput','Saved '+mode);await p.waitForTimeout(400);
     await p.reload();await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
     assert.equal(await p.inputValue('#msgInput'),'Saved '+mode);
