@@ -591,7 +591,7 @@
       return true;
     } catch {return false;}
   }
-  window.FPMessageActions206=Object.freeze({syncRoom,deleteMediaForAll:(messageId)=>openDeleteDialog(messageId,true,{allOnly:true})});
+  window.FPMessageActions206=Object.freeze({syncRoom,backEdit:()=>{if(!editState)return false;cancelEdit(true);return true;},deleteMediaForAll:(messageId)=>openDeleteDialog(messageId,true,{allOnly:true})});
 
   async function syncAllRooms({ force = false } = {}) {
     if (syncAllInFlight) return syncAllInFlight;
@@ -633,13 +633,7 @@
     attachedWs = ws;
     if (!ws) return;
     ws.addEventListener('message', handleWsMessage);
-    ws.addEventListener('open', () => { void syncAllRooms(); }, { once: true });
-    if (ws.readyState === WebSocket.OPEN) void syncAllRooms();
-  }
-
-  function handleLifecycle170(event) {
-    const type = String(event?.detail?.lastType || '');
-    if (type === 'foreground' || type === 'pageshow' || type === 'online') void syncAllRooms();
+    // Recovery is triggered by FPSyncCoordinator176; keep just the event listener.
   }
 
   function handleRoomReady170(event) {
@@ -702,7 +696,6 @@
   document.querySelectorAll(ROOT).forEach(decorateContext);
 
   window.addEventListener('fpchat:connection170', attachCurrentWs, { passive: true });
-  window.addEventListener('fpchat:lifecycle170', handleLifecycle170, { passive: true });
   window.addEventListener('fpchat:room-open170', handleRoomReady170, { passive: true });
 
   attachCurrentWs();

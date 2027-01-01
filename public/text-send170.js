@@ -242,7 +242,7 @@
     if(!context||!form||!send)return;
     bindPress193(send,context,()=>mediaPreviewState===preview&&!preview.sending&&!preview.committed&&!preview.cancelled,()=>open193(form,context,'menu',{root,preview}),'modal');
   }
-  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&scheduledOverlay){e.preventDefault();e.stopImmediatePropagation();close193();}},true);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&scheduledOverlay){if(window.FPBack192?.back()||!window.FPBack192&&(close193(),true)){e.preventDefault();e.stopImmediatePropagation();}}},true);
   window.FPScheduled193=Object.freeze({close:close193,isOpen:()=>Boolean(scheduledOverlay),bindMedia:bindMedia193,refresh:()=>{const form=document.getElementById('sendForm'),context=contexts.current();if(form&&context)void refreshCount193(form,context);}});
 
   async function submit(event) {

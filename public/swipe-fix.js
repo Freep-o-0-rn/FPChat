@@ -200,7 +200,7 @@
     const { app, list, content } = chatBackElements();
     if (!app || !content) return false;
 
-    const sourceRoot=content.firstElementChild;chatBackCommitInFlight = true;
+    const sourceRoot=content.firstElementChild,sourceGeneration=window.navigationGeneration230?.();chatBackCommitInFlight = true;
     const token = ++chatBackVisualToken;
     app.classList.add('fp-chat-back-anim');
     content.style.transform = 'translate3d(105%,0,0)';
@@ -212,7 +212,7 @@
       finished = true;
       chatBackCommitInFlight = false;
       clearChatBackVisual();
-      if(content.firstElementChild===sourceRoot&&window.FPLayer173?.topLayer()!=='modal'&&window.FPLayer173?.topLayer()!=='viewer'&&window.FPLayer173?.topLayer()!=='context')runExistingChatListExit();
+      if(sourceGeneration===window.navigationGeneration230?.()&&content.firstElementChild===sourceRoot&&window.FPLayer173?.topLayer()!=='modal'&&window.FPLayer173?.topLayer()!=='viewer'&&window.FPLayer173?.topLayer()!=='context')runExistingChatListExit();
     };
     content.addEventListener('transitionend', finish, { once: true });
     setTimeout(finish, 260);
@@ -335,7 +335,10 @@
     },170);
     return true;
   }
+  let consumedBackAt230=0;
+  const markGestureBack230=()=>{consumedBackAt230=Date.now();};
   window.FPBack192=Object.freeze({
+    consumeNativeBack(){if(consumedBackAt230&&Date.now()-consumedBackAt230<350){consumedBackAt230=0;return true;}return false;},
     current:()=>resolve192()?.id||null,
     canNavigate(target,layer){
       const route=swipe?.route;
@@ -349,6 +352,17 @@
       restore192();swipe=null;route.close();return true;
     }
   });
+
+  window.addEventListener('keydown',event=>{
+    if(event.key!=='Escape'||event.defaultPrevented||event.isComposing)return;
+    if(event.repeat){event.preventDefault();event.stopImmediatePropagation();return;}
+    const top=window.FPLayer173?.topLayer?.();
+    if(window.FPBack192.back()){event.preventDefault();event.stopImmediatePropagation();return;}
+    if(['modal','viewer','context','selection'].includes(top))return;
+    if(window.FPMessageActions206?.backEdit?.()||window.FPGroups230?.backEdit?.()||handleAndroidBackNavigation({exit:false})){
+      event.preventDefault();event.stopImmediatePropagation();
+    }
+  },true);
 
   // Main-list pull-to-refresh lives in this existing navigation owner.
   // It competes through FPGesture135, never through a second gesture manager.
@@ -386,7 +400,7 @@
     if(pullBusy207||!safePull207()||!top207()||!root?.contains(target)||!gestureManager())return;
     if(target.closest?.('input,textarea,select,[contenteditable=true],.chat-list-top,#fpBottomNav201')||
       target.closest?.('button,a,[role=button]')&&!target.closest('.chat-row'))return;
-    const t=event.touches[0];pull207={x:t.clientX,y:t.clientY,dy:0,owned:false};
+    const t=event.touches[0];if(t.clientX<=EDGE_PX||t.clientX>=innerWidth-EDGE_PX)return;pull207={x:t.clientX,y:t.clientY,dx:0,dy:0,owned:false};
   }
   function movePull207(event){
     const p=pull207;if(!p)return false;
@@ -395,7 +409,7 @@
       cancelPull207();return false;
     }
     const touch=event.touches[0],dx=touch.clientX-p.x,dy=touch.clientY-p.y;
-    p.dy=dy;
+    p.dy=dy;p.dx=dx;
     if(!p.owned){
       if(Math.hypot(dx,dy)<DIRECTION_LOCK_PX)return false;
       if(dy<=0||Math.abs(dx)>=Math.abs(dy)){cancelPull207();return false;}
@@ -412,7 +426,7 @@
     if(!p?.owned){if(!pullBusy207)indicator207('hidden');return false;}
     if(event.cancelable)event.preventDefault();
     event.stopImmediatePropagation();
-    if(p.dy<REFRESH_THRESHOLD_207||!safePull207()||!top207()||!gestureManager()?.canNavigate('refresh207',event.target,event)){
+    if(p.dy<REFRESH_THRESHOLD_207||Math.abs(p.dx)>=p.dy||!safePull207()||!top207()||!gestureManager()?.canNavigate('refresh207',event.target,event)){
       indicator207('hidden');return true;
     }
     if(pullBusy207)return true;
@@ -622,7 +636,7 @@
       : current.mode === "settings"
         ? SETTINGS_BACK_THRESHOLD_PX
         : DRAWER_THRESHOLD_PX;
-    if(current.route){finish192(current.route,!current.canceled&&current.dx>=threshold);return;}
+    if(current.route){const commit=!current.canceled&&current.dx>=threshold;if(commit)markGestureBack230();finish192(current.route,commit);return;}
     if (current.canceled || current.dx < threshold) {
       if (current.modernSettings) resetModernSettingsVisual();
       if (current.mode === 'chat') resetChatBackVisual();
@@ -635,16 +649,17 @@
     }
     if (current.mode === "chat") {
       if (!chatIsOpen()) return;
+      markGestureBack230();
       document.activeElement?.blur?.();
       if(window.FPGroups230?.backExpressions()){resetChatBackVisual(false);return;}if (!commitChatBackVisual()) runExistingChatListExit();
       return;
     }
 
-    if(current.mode==="section-back"){document.activeElement?.blur?.();commitSectionBack209();return;}
+    if(current.mode==="section-back"){markGestureBack230();document.activeElement?.blur?.();commitSectionBack209();return;}
 
     if (current.mode === "settings") {
       if (!settingsIsOpen()) return;
-      document.activeElement?.blur?.();
+      markGestureBack230();document.activeElement?.blur?.();
 
       // The visible Back button already knows the correct parent page.
       // Triggering it keeps one-level hierarchical navigation.

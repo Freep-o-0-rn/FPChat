@@ -52,6 +52,11 @@ run(async({newClient,origin,errors})=>{
   await p.evaluate(()=>FPMessageContext216.back());
   await p.locator('.fp-g230-identity').click();
   await p.getByRole('tab',{name:'Ссылки',exact:true}).click();
+  const profileDocument=await p.evaluate(()=>performance.timeOrigin);
+  await p.reload();await ready();
+  await p.getByRole('tab',{name:'Ссылки',exact:true,selected:true}).waitFor();
+  assert.notEqual(await p.evaluate(()=>performance.timeOrigin),profileDocument);
+
   assert.equal((await native('.fp-g230-sheet-body')).context,true);
   await p.getByRole('button',{name:'Поиск',exact:true}).click();
   const input=p.locator('.fp-g230-modal:not([inert]) input').first();await input.waitFor();
@@ -69,6 +74,11 @@ run(async({newClient,origin,errors})=>{
   await message.waitFor();assert.equal(await p.inputValue('#groupMsgInput230'),'Saved group draft 230');
   assert.notEqual(await p.evaluate(()=>performance.timeOrigin),before);
   const groupDocument=await p.evaluate(()=>performance.timeOrigin);
+  await p.locator('#groupReload230').click();
+  await p.waitForFunction(()=>!document.querySelector('#groupReload230').disabled);
+  assert.equal(await p.evaluate(()=>performance.timeOrigin),groupDocument);
+  assert.equal(await p.evaluate(()=>FPGroups230.activeId()),group.id);
+
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:400}]});
   for(let i=1;i<=6;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+22*i,y:400}]});await p.waitForTimeout(20);}
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
@@ -85,13 +95,25 @@ run(async({newClient,origin,errors})=>{
   },mode);
   for(const mode of ['direct','private']){
     const id=await create(mode);
-    await p.evaluate(id=>openChat(id),id);await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    const listDocument=await p.evaluate(()=>performance.timeOrigin);
+    await p.evaluate(id=>{const link=document.createElement('a');link.href=location.origin+'/chat/'+id;document.body.append(link);link.click();link.remove();},id);
+    await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    assert.equal(await p.evaluate(()=>performance.timeOrigin),listDocument);
+
     assert.deepEqual(await headerSignature(),sharedHeader);
     assert.deepEqual(await native('#reloadBtn'),{context:true,drag:true,select:'none'});
     assert.deepEqual(await native('#msgInput'),{context:false,drag:false,select:'text'});
     await p.fill('#msgInput','Saved '+mode);await p.waitForTimeout(400);
     await p.reload();await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
     assert.equal(await p.inputValue('#msgInput'),'Saved '+mode);
+    const roomDocument=await p.evaluate(()=>performance.timeOrigin);
+    await p.locator('#reloadBtn').click();await p.waitForFunction(()=>!document.querySelector('#reloadBtn').disabled);
+    assert.equal(await p.evaluate(()=>performance.timeOrigin),roomDocument);
+    await p.locator('#roomInfo191').click();await p.locator('[data-media-kind191=video]').click();
+    await p.reload();await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    await p.locator('[data-media-kind191=video][aria-selected=true]').waitFor();
+    await p.keyboard.press('Escape');await p.waitForFunction(()=>!FPRoomMedia191.isOpen());
+
     await p.evaluate(()=>showChatsList());
   }
   console.log('PASS 230 reload restores authorised group/direct/private with drafts; list stays list');

@@ -120,7 +120,8 @@
 
   openChat = async function openChat170(roomId, options = {}) {
     if(typeof pendingGroupReload230!=='undefined')pendingGroupReload230=null;
-    if(!options?.notification){const p=window.FPAccount200?.readPush218();if(p?.type==='open-chat')window.FPAccount200.clearPush218(p);}
+    if(typeof navigationEpoch207!=='undefined')++navigationEpoch207;
+    if(!options?.notification)window.clearConversationPush230?.();
     closeMobileMenu();
 
     const normalizedRoomId = normalizeRoomId(roomId);
@@ -171,6 +172,7 @@
         return 'cancelled218';
       }
       cancelIfLatest(context, 'connection-error');
+      if(options?.notification)return 'history-retry218';
       alert('Не удалось подключиться к чату. Проверьте соединение.');
       setView('chats');
       return;
@@ -178,6 +180,7 @@
 
     if ([500, 502, 503].includes(response.status)) {
       cancelIfLatest(context, `http-${response.status}`);
+      if(options?.notification)return 'history-retry218';
       alert('Не удалось подключиться к чату. Проверьте соединение.');
       setView('chats');
       return;
@@ -198,6 +201,7 @@
 
     if (!response.ok) {
       cancelIfLatest(context, `http-${response.status}`);
+      if(options?.notification)return 'history-retry218';
       setView('chats');
       return;
     }
@@ -212,6 +216,7 @@
     if (!data || !Array.isArray(data.messages)) {
       diagnostic186?.fail(trace186,'join');
       cancelIfLatest(context, 'invalid-join-payload');
+      if(options?.notification)return 'history-retry218';
       alert('Не удалось загрузить чат.');
       setView('chats');
       return;

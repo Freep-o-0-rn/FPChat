@@ -91,8 +91,8 @@ assert.equal(occurrences(connection,'reconnectTimer = setTimeout(() => {'),1,'re
 pass('ConnectionManager owns socket slot/reconnect while app.js remains the single transport worker');
 
 // Sync coordinator remains a thin facade to existing workers.
-assert(sync.includes('return syncAllRoomsAfterReconnect(deviceId);'),'reconnect sync no longer delegates to existing worker');
-assert(sync.includes('return startAppSessionSync();'),'resume sync no longer delegates to existing worker');
+assert(sync.includes('syncAllRoomsAfterReconnect(deviceId)')&&sync.includes('recoverGroups()'),'reconnect sync no longer delegates to existing worker');
+assert(sync.includes('startAppSessionSync({resume:true})'),'resume sync no longer delegates to existing worker');
 assert.equal(count(sync,/setInterval\s*\(|setTimeout\s*\(|\bfetch\s*\(/g),0,'SyncCoordinator gained its own worker/timer/network path');
 assert.equal(occurrences(app,'window.FPSyncCoordinator176.syncAfterReconnect(safeDeviceId)'),1,'reconnect coordinator entry changed');
 assert.equal(occurrences(app,'window.FPSyncCoordinator176.syncAfterResume()'),1,'resume coordinator entry changed');

@@ -95,8 +95,8 @@ const awaitReady=app.indexOf('if(window.FPStartup174?.ready&&!(await FPStartup17
 const serviceWorker=app.indexOf('await registerServiceWorker();');
 const parseInvite=app.indexOf('const inv=parseInvite();');
 const parseChat=app.indexOf('const chat=parseChat();');
-const joinInvite=app.indexOf('await joinByInviteText(',parseInvite);
-const openDirectChat=app.indexOf('await openChat(chat);',parseChat);
+const joinInvite=app.indexOf("await routeConversationLink230({kind:'invite',id:inv.inviteCode})",parseInvite);
+const openDirectChat=app.indexOf("await routeConversationLink230({kind:'room',id:chat})",parseChat);
 
 assert(awaitReady>=0,'app no longer awaits FPStartup174.ready');
 assert(serviceWorker>awaitReady,'service-worker/update entry moved before owner readiness');
@@ -104,7 +104,8 @@ assert(parseInvite>awaitReady,'direct /i parsing moved before owner readiness');
 assert(parseChat>awaitReady,'direct /chat parsing moved before owner readiness');
 assert(parseInvite<parseChat,'direct entry parse order changed');
 assert(joinInvite>parseInvite,'direct /i no longer enters through existing joinByInviteText worker');
-assert(openDirectChat>parseChat,'direct /chat no longer enters through existing openChat worker');
+assert(openDirectChat>parseChat,'direct /chat no longer enters through existing route worker');
+assert(app.includes('await openChat(route.id)')&&app.includes("return joinByInviteText(location.origin+'/i/'+route.id)"),'route must delegate to existing authorised workers');
 
 for(const token of [
   'window.FPMediaManager177 = FPMediaManager177;',

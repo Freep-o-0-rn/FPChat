@@ -36,7 +36,7 @@ const execute=s=>vm.runInContext(s,helpers);
 for(const kind of ['room','group']){execute(`rememberReloadChat230('${kind}','test123')`);assert.equal(execute('readReloadChat230().kind'),kind);}
 local.set('fpchat:account200','b');assert.equal(execute('readReloadChat230()'),null);local.set('fpchat:account200','a');
 type='navigate';assert.equal(execute('readReloadChat230()'),null);type='reload';
-execute('pendingGroupReload230=readReloadChat230()');assert.equal(execute('takeGroupReload230()'),'test123');assert.equal(execute('takeGroupReload230()'),null);
+execute('pendingGroupReload230=readReloadChat230()');assert.equal(execute('takeGroupReload230().id'),'test123');assert.equal(execute('takeGroupReload230()'),null);
 execute('pendingGroupReload230=readReloadChat230()');app.state.view='settings';assert.equal(execute('takeGroupReload230()'),null);app.state.view='chats';
 execute('pendingGroupReload230=readReloadChat230();rememberReloadChat230(null)');assert.equal(execute('readReloadChat230()'),null);assert.equal(execute('takeGroupReload230()'),null);
 console.log('PASS 230 reload metadata scoped to tab/account, only reload, one-shot restore, explicit navigation invalidates');

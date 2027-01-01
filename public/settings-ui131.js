@@ -108,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'230.0.13');
+      const suffix='?v='+encodeURIComponent(release.build||'230.0.14');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -793,6 +793,8 @@
 
     window.FPDevices218={open:id=>{setView('settings');void renderDevices(id||null);}};
     renderSettings = function renderSettings131() { renderMain(); };
+    window.FPSettings131=Object.freeze({restore:page=>{if(state.view==='settings'&&!state.roomId){if(page&&page!=='main')openPage(page);else renderMain();}}});
+    const restored=window.takeSettingsReload230?.();if(restored)window.FPSettings131.restore(restored);
 
     // Account pages use an exclusive profile lock and run in a separate document.
     // Reopen only the requested settings screen after the chat shell is ready.

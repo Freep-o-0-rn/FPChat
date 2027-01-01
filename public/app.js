@@ -596,30 +596,74 @@ function showListPane(){els.appRoot?.setAttribute('data-pane','list'); els.appRo
 function showContentPane(){els.content?.classList.remove('chat-content');els.appRoot?.setAttribute('data-pane','content');}
 function leaveActiveChat(){window.FPRead216?.leave();++chatOpenToken;if(!state.roomId)return;flushDraft2202(state.roomId);const wasOpening=scrollCoordinator.isOpening();if(viewStateSaveTimer){clearTimeout(viewStateSaveTimer);viewStateSaveTimer=null;}if(!wasOpening)void saveViewStateNow({keepalive:true});scrollCoordinator.stop();resetUnreadDividerSession();if(unreadVisibleObserver){unreadVisibleObserver.disconnect();unreadVisibleObserver=null;}pendingIncomingReadIds=[];initialMessagesScrollPending=false;state.roomId=null;activeChatDeviceId=null;activeChatHistory=null;chatViewReadyRoomId=null;sendClientState();}
 function getSessionDeviceId(){if(state.roomId){const device=STORAGE.get(STORAGE.roomState(state.roomId))?.deviceId;if(device)return device;}const current=String(localStorage.getItem(STORAGE.deviceId)||'').trim(),pairs=getLocalRoomDevicePairs();const held=state.ws?.deviceId||stableWsDesiredDeviceId;if(held&&(held===current||pairs.some(p=>p.deviceId===held)))return held;return current||pairs[0]?.deviceId||'';}
-function hasKnownSessionRooms(){return Boolean(state.roomId||getLocalRoomDevicePairs().length);}
+function hasKnownSessionRooms(){return Boolean(state.roomId||getLocalRoomDevicePairs().length||window.FPGroups230?.hasMembership?.());}
 function startAppSessionSync({resume=false}={}){if(document.visibilityState!=='visible'||!hasKnownSessionRooms())return;const deviceId=getSessionDeviceId();if(!deviceId)return;updateAppSyncWatchdog();if(!resume&&state.ws?.readyState===WebSocket.OPEN&&state.ws.deviceId===deviceId){sendStableClientState();return Promise.resolve(true);}return reconcileKnownChats(deviceId);}
 // Per-tab, account-scoped navigation metadata only; no keys or message content.
 const reloadChatKey230='fpchat:reload-chat230';
-let pendingGroupReload230=null;
+let pendingGroupReload230=null,pendingSettingsReload230=null;
+const reloadPages230=new Set(['main','profile','devices200','security204','notifications','privacy','privacy-discovery217','privacy-presence217','privacy-photo217','blacklist','messages215','appearance','storage','about']);
+const reloadViews230=new Set(['contacts','create','join','restore','settings']);
+const reloadTabs230={room:new Set(['media','image','video','file','audio','checklist']),group:new Set(['members','media','voice','files','links'])};
 function reloadOwner230(){return (localStorage.getItem('fpchat:account200')||'')+'|'+(localStorage.getItem(STORAGE.deviceId)||'');}
+function storeReload230(route){
+  try{if(route)sessionStorage.setItem(reloadChatKey230,JSON.stringify({owner:reloadOwner230(),...route}));else sessionStorage.removeItem(reloadChatKey230);}catch{}
+}
 function rememberReloadChat230(kind,id){
   ++navigationEpoch207;
-  pendingGroupReload230=null;
+  pendingGroupReload230=null;pendingSettingsReload230=null;
   try{if(parseChat()&&(kind!=='room'||parseChat()!==id)){const url=new URL(location.href);url.pathname='/';history.replaceState(history.state,'',url.pathname+url.search+url.hash);}}catch{}
-  try{if(id)sessionStorage.setItem(reloadChatKey230,JSON.stringify({owner:reloadOwner230(),kind,id}));else sessionStorage.removeItem(reloadChatKey230);}catch{}
+  storeReload230(id?{kind,id}:null);
+}
+function validatedReload230(saved){
+  if(saved?.owner!==reloadOwner230()||typeof saved.id!=='string')return null;
+  if(['room','group'].includes(saved.kind)){
+    const panel=reloadTabs230[saved.kind].has(saved.panel)?saved.panel:null;
+    return {owner:saved.owner,kind:saved.kind,id:saved.id,...(panel?{panel}:{})};
+  }
+  if(saved.kind==='screen'&&reloadViews230.has(saved.id))return {owner:saved.owner,kind:'screen',id:saved.id,...(saved.id==='settings'?{page:reloadPages230.has(saved.page)?saved.page:'main'}:{})};
+  return null;
 }
 function readReloadChat230(){
   try{
     if(performance.getEntriesByType('navigation')[0]?.type!=='reload')return null;
-    const saved=JSON.parse(sessionStorage.getItem(reloadChatKey230)||'null');
-    return saved?.owner===reloadOwner230()&&typeof saved.id==='string'&&['room','group'].includes(saved.kind)?saved:null;
+    return validatedReload230(JSON.parse(sessionStorage.getItem(reloadChatKey230)||'null'));
   }catch{return null;}
+}
+function checkpointReload230(){
+  // Persist only authorised route IDs and allowlisted screen/tab names.
+  // Never capture input values, draft text, admin forms, keys or media URLs.
+  try{
+    const previous=validatedReload230(JSON.parse(sessionStorage.getItem(reloadChatKey230)||'null'));
+    const group=window.FPGroups230?.activeId?.();
+    if(group&&previous?.kind==='group'&&previous.id===group){
+      const panel=window.FPGroups230?.reloadPanel?.();storeReload230({kind:'group',id:group,...(reloadTabs230.group.has(panel)?{panel}:{})});return;
+    }
+    if(!group&&state.roomId&&previous?.kind==='room'&&previous.id===state.roomId){
+      const panel=window.FPRoomMedia191?.reloadPanel?.();storeReload230({kind:'room',id:state.roomId,...(reloadTabs230.room.has(panel)?{panel}:{})});return;
+    }
+    if(!state.roomId&&!window.FPGroups230?.isOpen()&&reloadViews230.has(state.view)){
+      const page=document.querySelector('.fp-settings131')?.dataset.page;storeReload230({kind:'screen',id:state.view,...(state.view==='settings'?{page:reloadPages230.has(page)?page:'main'}:{})});
+    }
+  }catch{}
+}
+function restoreRoomPanel230(target){
+  if(target?.kind==='room'&&target.id===state.roomId&&chatViewReadyRoomId===target.id&&reloadTabs230.room.has(target.panel))window.FPRoomMedia191?.open(target.id,target.panel);
 }
 function takeGroupReload230(){
   const target=pendingGroupReload230;pendingGroupReload230=null;
-  return target?.owner===reloadOwner230()&&state.view==='chats'&&!state.roomId&&!window.FPGroups230?.isOpen()&&els.appRoot?.dataset.pane==='list'&&!window.FPRoomContext170?.pending?.()&&(!window.FPLayer173?.topLayer?.()||window.FPLayer173.topLayer()==='base')?target.id:null;
+  return target?.owner===reloadOwner230()&&state.view==='chats'&&!state.roomId&&!window.FPGroups230?.isOpen()&&els.appRoot?.dataset.pane==='list'&&!window.FPRoomContext170?.pending?.()&&(!window.FPLayer173?.topLayer?.()||window.FPLayer173.topLayer()==='base')?target:null;
 }
-function setView(v){rememberReloadChat230(null);window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
+function takeSettingsReload230(){
+  const target=pendingSettingsReload230;pendingSettingsReload230=null;
+  return target?.owner===reloadOwner230()&&state.view==='settings'&&!state.roomId&&!window.FPGroups230?.isOpen()?target.page:null;
+}
+function clearConversationPush230(){
+  const account=window.FPAccount200,p=account?.readPush218?.();
+  if(p&&['open-chat','open-group230'].includes(p.type)){account.clearPush218(p);account.cleanPushUrl218();}
+}
+window.clearConversationPush230=clearConversationPush230;
+window.navigationGeneration230=()=>navigationEpoch207;
+function setView(v){if(window.fpNavigationReady230)clearConversationPush230();rememberReloadChat230(null);window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
 function isMobileViewport(){return window.matchMedia('(max-width: 900px)').matches;}
 function isBackGestureBlockedTarget(target){
   if(!target)return true;
@@ -698,7 +742,7 @@ function setupChatBackSwipe(chatView){
     swipe=null;
   };
   chatView.addEventListener('touchend',endSwipe,{passive:true});
-  chatView.addEventListener('touchcancel',endSwipe,{passive:true});
+  chatView.addEventListener('touchcancel',()=>{if(swipe){swipe=null;resetChatBackSwipe(chatView);}},{passive:true});
 }
 // Reuse the ordinary chat content pane for group conversation navigation.
 function openGroupPane230(){
@@ -765,7 +809,7 @@ function showBackExitToast(){
   clearTimeout(toast._timer);
   toast._timer=setTimeout(()=>{toast.classList.remove('show');},1800);
 }
-function handleAndroidBackNavigation(){
+function handleAndroidBackNavigation({exit=true}={}){
   if(window.FPMediaGallery217?.back())return true;
   const mediaClose=document.querySelector('.fp-gallery134 .media-viewer-close');if(mediaClose){mediaClose.click();return true;}
   if(window.FPBack192?.back())return true;
@@ -776,6 +820,9 @@ function handleAndroidBackNavigation(){
   if(window.FPPinsScreen115?.back())return true;
   if(window.FPRoomMedia191?.isOpen()){window.FPRoomMedia191.close();return true;}
   if(window.FPExpressions221?.back())return true;
+  if(els.context&&!els.context.classList.contains('hidden')){hideMenu();return true;}
+  if(window.FPMessageActions206?.backEdit?.()||window.FPGroups230?.backEdit?.())return true;
+  if(window.FPRoomContext170?.pending?.()){clearConversationPush230();showChatsList();return true;}
   if(window.FPGroups230?.back())return true;
   const sidebarOpen=els.sidebar?.classList.contains('open');
   if(sidebarOpen){closeMobileMenu();return true;}
@@ -783,6 +830,8 @@ function handleAndroidBackNavigation(){
   if(state.view==='settings'&&settingsBack){settingsBack.click();return true;}
   if(state.roomId){if(window.fpCommitChatBackTransition?.())return true;showChatsList();return true;}
   if(state.view&&state.view!=='chats'){if(window.fpCommitSectionBack209?.())return true;setView('chats');return true;}
+  if(els.appRoot?.dataset.pane==='content'){showChatsList();return true;}
+  if(!exit)return false;
   const now=Date.now();
   if(now-lastBackPressAt<BACK_EXIT_INTERVAL){lastBackPressAt=0;return false;}
   lastBackPressAt=now;
@@ -899,6 +948,46 @@ function renderMainChatsPlaceholder(){els.content?.classList.remove('chat-conten
 function parseInvite(){const m=location.pathname.match(/^\/i\/([A-Z0-9]{16,64})$/i);if(!m)return null; if(location.hash){return {error:'legacy'};} return {inviteCode:m[1]};}
 function getKnownDeviceIds(){const ids=new Set();const stableDeviceId=String(localStorage.getItem(STORAGE.deviceId)||'').trim();if(stableDeviceId)ids.add(stableDeviceId);for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(!key||!key.startsWith('fpchat:room:'))continue;const val=STORAGE.get(key);if(val?.deviceId)ids.add(String(val.deviceId));}return [...ids];}
 function parseChat(){const m=location.pathname.match(/^\/chat\/([A-Z0-9]{16})$/); return m?m[1]:null;}
+function parseConversationLink230(raw){
+  try{
+    const url=new URL(raw,location.origin);
+    if(url.origin!==location.origin||url.search)return null;
+    const chat=url.pathname.match(/^\/chat\/([A-Z0-9]{16})$/);
+    if(chat&&!url.hash)return {kind:'room',id:chat[1]};
+    const invite=url.pathname.match(/^\/i\/([A-Z0-9]{16,64})$/i);
+    if(invite&&!url.hash)return {kind:'invite',id:invite[1]};
+    const group=url.pathname==='/'?new URLSearchParams(url.hash.slice(1)).get('groupInvite230'):null;
+    if(/^[\w-]{43}$/.test(group||''))return {kind:'group-invite',id:group};
+  }catch{}
+  return null;
+}
+function showNoRoomAccess230(){
+  setView('chats');
+  els.content.innerHTML=`<div class='panel'><h2>Нет локального доступа к этому чату</h2><p>Восстановите доступ по recovery-коду или войдите по invite-ссылке</p><div class='panel-actions'><button id='goRestore' class='btn btn-primary'>Восстановить</button><button id='goJoinFromChat' class='btn btn-secondary'>Присоединиться по invite-ссылке</button><button id='goChatsList' class='btn btn-secondary'>К списку чатов</button></div></div>`;
+  bindClick('goRestore',()=>setView('restore'));bindClick('goJoinFromChat',()=>setView('join'));bindClick('goChatsList',()=>showChatsList());showContentPane();
+}
+async function routeConversationLink230(route){
+  if(!route)return false;
+  clearConversationPush230();++navigationEpoch207;
+  if(route.kind==='room'){
+    const access=STORAGE.get(STORAGE.roomState(route.id));
+    if(!access?.secret||!access?.deviceId){showNoRoomAccess230();return false;}
+    await openChat(route.id);return state.roomId===route.id;
+  }
+  if(route.kind==='invite')return joinByInviteText(location.origin+'/i/'+route.id);
+  if(route.kind==='group-invite'){
+    if(!window.FPGroups230?.enabled()){alert('Группы недоступны');return false;}
+    return window.FPGroups230.openInvite(route.id);
+  }
+  return false;
+}
+window.routeConversationLink230=routeConversationLink230;
+document.addEventListener('click',event=>{
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  const a=event.target?.closest?.('a[href]');if(!a||a.hasAttribute('download'))return;
+  const route=parseConversationLink230(a.href);if(!route)return;
+  event.preventDefault();event.stopPropagation();void routeConversationLink230(route);
+},true);
 function getInitialScrollTargetId(data){
   if(data?.viewState?.atBottom)return null;
   const savedAnchorId=Number(data?.viewState?.anchorMessageId);
@@ -1038,6 +1127,7 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
 }
 
 async function joinByInviteText(text){
+  ++navigationEpoch207;clearConversationPush230();
   const parsed=parseInviteInput(text);
   if(parsed?.error==='empty'){alert('Вставьте invite-ссылку');return false;}
   if(parsed?.error==='old_invite'){alert('Старая invite-ссылка больше не поддерживается. Попросите новую ссылку.');return false;}
@@ -2069,19 +2159,8 @@ function updateChatHeaderBadge230(){
 }
 window.updateChatHeaderBadge230=updateChatHeaderBadge230;
 async function refreshOpenChat206(button,view,deviceId){
-  return window.FPChatPresentation230.withRefresh(button,()=>isRoomViewCurrent170(view),async()=>{
-    const desired=getSessionDeviceId()||deviceId;
-    // HTTP refresh does not wait for reconnect, and the connection owner
-    // remains responsible for a missing or mismatched socket.
-    if(state.ws?.readyState!==WebSocket.OPEN||state.ws?.deviceId!==desired)
-      void ensureWsConnected(desired).then(ready=>{if(ready&&isRoomViewCurrent170(view))flushPendingReads(view.roomId,deviceId);}).catch(()=>{});
-    const synced=await syncRoomAfterReconnect(view.roomId,deviceId);
-    if(!isRoomViewCurrent170(view))return;
-    const mutations=await window.FPMessageActions206?.syncRoom(view.roomId,deviceId);
-
-    if(state.ws?.readyState===WebSocket.OPEN)flushPendingReads(view.roomId,deviceId);
-    return !!synced&&mutations!==false;
-  });
+  const current=()=>isRoomViewCurrent170(view);
+  return window.FPChatPresentation230.withRefresh(button,current,()=>window.FPSyncCoordinator176.refreshConversation({kind:'room',id:view.roomId,deviceId,current}));
 }
 async function syncRoomAfterReconnectWorker206(roomId,deviceId){
   let known=Number(lastKnownMessageIdByRoom.get(roomId)||0);
@@ -2134,7 +2213,7 @@ async function syncAllRoomsAfterReconnect(deviceId){
   if(stableWsSyncPromise)return stableWsSyncPromise;
   const rooms=[...new Set([...state.chats.map((chat)=>chat.roomId),...getLocalRoomDevicePairs().map((pair)=>pair.roomId),state.roomId].filter(Boolean))];
   rooms.sort((a,b)=>Number(b===state.roomId)-Number(a===state.roomId));
-  stableWsSyncPromise=syncRoomsLimited2011(rooms,async(roomId)=>{try{return await syncRoomAfterReconnect(roomId,STORAGE.get(STORAGE.roomState(roomId))?.deviceId||deviceId);}catch{return false;}}).then((results)=>results.every(Boolean)).finally(()=>{stableWsSyncPromise=null;});
+  stableWsSyncPromise=syncRoomsLimited2011(rooms,async(roomId)=>{try{return await window.FPSyncCoordinator176.room(roomId,STORAGE.get(STORAGE.roomState(roomId))?.deviceId||deviceId);}catch{return false;}}).then((results)=>results.every(Boolean)).finally(()=>{stableWsSyncPromise=null;});
   return stableWsSyncPromise;
 }
 let sessionSync2011=null;
@@ -2486,15 +2565,15 @@ document.addEventListener('touchcancel',()=>{edgeSwipe.tracking=false;},{passive
 let appResumeTimer174=null,appResumeWork174=null;
 const handleAppResume=()=>{
   if(appResumeWork174)return appResumeWork174;
-  if(document.visibilityState!=='visible')return;
-  checkAppVersionOnEntry();flushDirtyDrafts2202();flushPendingReads(state.roomId,activeChatDeviceId);updateAppSyncWatchdog();
-  const work=Promise.resolve(window.FPSyncCoordinator176.syncAfterResume()).finally(()=>{if(appResumeWork174===work)appResumeWork174=null;});
+  if(document.visibilityState!=='visible'||navigator.onLine===false)return;
+  checkAppVersionOnEntry();void dispatchConversationPush230(window.FPAccount200?.readPush218());flushDirtyDrafts2202();flushPendingReads(state.roomId,activeChatDeviceId);updateAppSyncWatchdog();
+  const work=Promise.resolve(window.FPSyncCoordinator176.syncAfterResume()).catch(()=>false).finally(()=>{if(appResumeWork174===work)appResumeWork174=null;});
   appResumeWork174=work;return work;
 };
 window.FPLifecycle170?.subscribe(event=>{
   if(['background','pagehide','beforeunload'].includes(event.lastType)){
     clearTimeout(appResumeTimer174);appResumeTimer174=null;
-    stopAppSyncWatchdog();flushDirtyDrafts2202(true);saveViewStateForLifecycle();sendClientState(false);return;
+    stopAppSyncWatchdog();flushDirtyDrafts2202(true);window.FPGroups230?.suspend?.();saveViewStateForLifecycle();checkpointReload230();sendClientState(false);return;
   }
   if(event.lastType==='offline'){if(hasKnownSessionRooms())setLocalConnectionState('disconnected');return;}
   if(!window.FPMediaSend170||!event.pageActive||event.visibility!=='visible')return;
@@ -2505,7 +2584,7 @@ window.FPLifecycle170?.subscribe(event=>{
   }
 });
 
-window.addEventListener('popstate',()=>{const handled=handleAndroidBackNavigation();if(handled){pushAppHistoryState();}});
+window.addEventListener('popstate',()=>{if(history.state?.fpchatGuard&&history.state.fpchatDocument===appHistoryDocument)return;const handled=window.FPBack192?.consumeNativeBack?.()||handleAndroidBackNavigation();if(handled)pushAppHistoryState();});
 
 document.querySelectorAll('.nav-btn').forEach(b=>b.onclick=()=>{setView(b.dataset.view); closeMobileMenu();});document.querySelectorAll('[data-tab201]').forEach(b=>b.onclick=()=>setView(b.dataset.tab201)); els.search.oninput=renderChats;
 document.addEventListener('click',(event)=>{const target=event.target?.closest?.('.chat-row,#createBtn,#joinBtn,#pasteJoinBtn,#restoreBtn');if(target)void maybeRequestNotificationsFromUserGesture();},true);
@@ -2529,11 +2608,11 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
   applyTheme(localStorage.getItem(STORAGE.theme)||'auto');
   const inv=parseInvite();
   const chat=parseChat();
-  const reload=!inv&&!chat&&!window.FPAccount200?.readPush218()&&!location.hash&&!location.search?readReloadChat230():null;
+  const reload=!inv&&!window.FPAccount200?.readPush218()&&!location.hash&&!location.search?readReloadChat230():null;
 
   if(inv){
     if(inv.error==='legacy'){alert('Старая invite-ссылка больше не поддерживается. Попросите новую ссылку.');hideBootSplash();return;}
-    await joinByInviteText(`${location.origin}/i/${inv.inviteCode}`);
+    await routeConversationLink230({kind:'invite',id:inv.inviteCode});
     hideBootSplash();
     return;
   }
@@ -2551,7 +2630,7 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
         const target=window.FPAccount200?.capturePush218();
         if(target)pendingRoomPush193=target;
         else {window.FPAccount200?.cleanPushUrl218();showChatsList();}
-      }else if(window.FPAccount200?.readPush218()?.type!=='open-chat')await openChat(chat);
+      }else if(window.FPAccount200?.readPush218()?.type!=='open-chat'){await routeConversationLink230({kind:'room',id:chat});restoreRoomPanel230(reload);}
       hideBootSplash();
       return;
     }
@@ -2560,26 +2639,25 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
       if(target){pendingRoomPush193=target;showChatsList();hideBootSplash();return;}
       window.FPAccount200?.cleanPushUrl218();showChatsList();hideBootSplash();return;
     }
-    els.content.innerHTML=`<div class='panel'><h2>Нет локального доступа к этому чату</h2><p>Восстановите доступ по recovery-коду или войдите по invite-ссылке</p><div class='panel-actions'><button id='goRestore' class='btn btn-primary'>Восстановить</button><button id='goJoinFromChat' class='btn btn-secondary'>Присоединиться по invite-ссылке</button><button id='goChatsList' class='btn btn-secondary'>К списку чатов</button></div></div>`;
-    bindClick('goRestore',()=>setView('restore'));bindClick('goJoinFromChat',()=>setView('join'));bindClick('goChatsList',()=>showChatsList());
-    showContentPane();
+    showNoRoomAccess230();
     hideBootSplash();
     return;
   }
 
   if(reload?.kind==='room'&&state.chats.some(c=>c.roomId===reload.id)&&STORAGE.get(STORAGE.roomState(reload.id))?.secret){
     await openChat(reload.id);
-    if(state.roomId===reload.id){hideBootSplash();return;}
+    if(state.roomId===reload.id){restoreRoomPanel230(reload);hideBootSplash();return;}
   }
+  if(reload?.kind==='screen'){setView(reload.id);if(reload.id==='settings'){pendingSettingsReload230=reload;window.FPSettings131?.restore?.(takeSettingsReload230());}hideBootSplash();return;}
   showChatsList();
   if(reload?.kind==='group')pendingGroupReload230=reload;
   if(!els.appRoot?.dataset.pane) showListPane();
   hideBootSplash();
 })().finally(()=>{
-  initialNavigation193Done=true;
+  initialNavigation193Done=true;window.fpNavigationReady230=true;
   const stored=window.FPAccount200?.readPush218();
-  const pending=pendingRoomPush193||(stored?.type==='open-chat'?stored:null);pendingRoomPush193=null;
-  if(pending)void openRoomFromPush193(pending);
+  const pending=stored||pendingRoomPush193;pendingRoomPush193=null;
+  if(pending)void dispatchConversationPush230(pending);
   window.dispatchEvent(new Event('fpchat:push-ready218'));
 });
 function urlB64ToUint8Array(base64String){const padding='='.repeat((4-base64String.length%4)%4);const base64=(base64String+padding).replace(/-/g,'+').replace(/_/g,'/');const rawData=atob(base64);return Uint8Array.from([...rawData].map(c=>c.charCodeAt(0)));}
@@ -2603,28 +2681,31 @@ async function refreshMainList207(){
   const result=status=>({status});
   if(!isMainListRefreshSafe207())return result('cancelled');
   if(appRefreshFlight207)return appRefreshFlight207;
+  const epoch=navigationEpoch207,current=()=>epoch===navigationEpoch207&&isMainListRefreshSafe207();
   const task=(async()=>{
     if(navigator.onLine===false)return result('offline');
     if(await checkAppVersionOnEntry('refresh'))return result('updated');
-    if(!isMainListRefreshSafe207())return result('cancelled');
+    if(!current())return result('cancelled');
     const account=window.FPAccount200;
     let succeeded=0,failed=0;
     // Refresh the account snapshot first, as it can add newly synced chats.
     if(account?.read?.(account.MARK))try{await account.sync();succeeded++;}catch{failed++;}
-    if(!isMainListRefreshSafe207())return result('cancelled');
+    if(!current())return result('cancelled');
     const desired=getSessionDeviceId();
     if(hasKnownSessionRooms()&&desired&&(state.ws?.readyState!==WebSocket.OPEN||state.ws.deviceId!==desired))
       void ensureWsConnected(desired).catch(()=>false);
     // The list only needs previews/unread counters, not the entire history
     // of every room nor a ready WebSocket. Background sync stays with its
     // existing reconnect owner and shares the unread worker if in progress.
-    const [rooms,system]=await Promise.all([
+    const [rooms,system,group]=await Promise.all([
       hasKnownSessionRooms()?refreshKnownChatsUnread({report219:true}):Promise.resolve({refreshed:0,superseded:0,failed:0}),
-      window.FPSystem144?.refresh({report219:true})||Promise.resolve(null)
+      window.FPSystem144?.refresh({report219:true})||Promise.resolve(null),
+      window.FPSyncCoordinator176?.refreshGroups()||Promise.resolve(null)
     ]);
     succeeded+=rooms.refreshed+rooms.superseded;failed+=rooms.failed;
     if(system){if(system.ok)succeeded++;else failed++;}
-    if(!isMainListRefreshSafe207())return result('cancelled');
+    if(group){if(group.ok)succeeded++;else failed++;}
+    if(!current())return result('cancelled');
     window.FPChatAvatars206?.resync({connection:true});
     renderChats();
     if(navigator.onLine===false)return result(succeeded?'partial':'offline');
@@ -2846,14 +2927,14 @@ async function openRoomFromPush193(data){
   if(account.shouldLock204())return true;
   if(!navigator.onLine)return true;
   pushOpening218=target.nonce;
-  const roomId=target.roomId;
+  const roomId=target.roomId,epoch=navigationEpoch207;
   try{
     let persisted=STORAGE.get(STORAGE.roomState(roomId));
     if((!persisted?.deviceId||!persisted?.secret)&&account.read(account.MARK)){
       try{await account.sync();}catch{return true;}
       persisted=STORAGE.get(STORAGE.roomState(roomId));
     }
-    if(account.readPush218()?.nonce!==target.nonce)return false;
+    if(account.readPush218()?.nonce!==target.nonce||epoch!==navigationEpoch207){account.clearPush218(target);return false;}
     if(!persisted?.deviceId||!persisted?.secret||target.recipient218&&target.recipient218!==persisted.deviceId){
       account.clearPush218(target);account.cleanPushUrl218();showChatsList();
       alert('Нет доступа к чату из уведомления. Проверьте аккаунт или восстановите доступ.');return false;
@@ -2874,13 +2955,26 @@ async function openRoomFromPush193(data){
   finally{if(pushOpening218===target.nonce)pushOpening218=null;}
   return true;
 }
+async function dispatchConversationPush230(target){
+  const account=window.FPAccount200;
+  if(!target||!['open-chat','open-group230'].includes(target.type)||account?.readPush218()?.nonce!==target.nonce)return false;
+  if(!initialNavigation193Done){pendingRoomPush193=target;return true;}
+  if(account.shouldLock204()||navigator.onLine===false)return true;
+  if(target.type==='open-chat')return openRoomFromPush193(target);
+  const api=window.FPGroups230;
+  if(!api?.enabled())return true; // group catalogue init will consume the same stored intent
+  if(pushOpening218===target.nonce)return true;
+  pushOpening218=target.nonce;
+  try{return await api.openPush(target);}finally{if(pushOpening218===target.nonce)pushOpening218=null;}
+}
+window.dispatchConversationPush230=dispatchConversationPush230;
 if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('message',event=>{
-  const data=event.data||{};if(data.type!=='open-chat')return;
+  const data=event.data||{};if(!['open-chat','open-group230'].includes(data.type))return;
   const target=window.FPAccount200?.rememberPush218(data);
   event.ports?.[0]?.postMessage({accepted:!!target});
-  if(target)void openRoomFromPush193(target);
+  if(target)void dispatchConversationPush230(target);
 });}
-window.addEventListener('online',()=>{const p=window.FPAccount200?.readPush218();if(p?.type==='open-chat')void openRoomFromPush193(p);});
+window.addEventListener('online',()=>{const p=window.FPAccount200?.readPush218();if(p)void dispatchConversationPush230(p);});
 async function createImageBitmapFromFile(file){return new Promise((resolve,reject)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{URL.revokeObjectURL(url);resolve(img);};img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('image decode failed'));};img.src=url;});}
 function fitSize(w,h,maxSide){const scale=Math.min(1,maxSide/Math.max(w,h));return {w:Math.max(1,Math.round(w*scale)),h:Math.max(1,Math.round(h*scale))};}
 async function createImageThumbBlob(file,withLocalPreview=false){

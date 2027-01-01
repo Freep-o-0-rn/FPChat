@@ -66,7 +66,7 @@ function open(room,initialKind='media'){
    info.append(el('small','','Приватная комната · '+sync+until));
  }
  const tabs=el('nav','fp-media191-tabs'),content=el('div','fp-media191-content'),footer=el('footer','fp-media191-footer'),label=el('span','','Страница 1');
- const a={room,view,root,content,kind:initialKind==='image'?'image':'media',cursor:null,next:null,stack:[],urls:new Set(),controller:new AbortController(),trigger:document.getElementById('roomInfo191'),pageLabel:label,release:null};
+ const a={room,view,root,content,kind:['media','image','video','file','audio','checklist'].includes(initialKind)?initialKind:'media',cursor:null,next:null,stack:[],urls:new Set(),controller:new AbortController(),trigger:document.getElementById('roomInfo191'),pageLabel:label,release:null};
  a.prev=button('‹ Новее',()=>{if(a.stack.length)void load(a,a.stack.pop());});
  a.more=button('Старее ›',()=>{if(a.next){a.stack.push(a.cursor);void load(a,a.next);}});
  footer.append(a.prev,label,a.more);const panel=el('div','fp-media191-panel');panel.append(head,info,tabs,content,footer);root.append(panel);root.onclick=e=>{if(e.target===root)close();};
@@ -84,6 +84,6 @@ function invalidate(room,id){
  if(a.refreshTimer)clearTimeout(a.refreshTimer);
  a.refreshTimer=setTimeout(()=>{if(live(a))void load(a,a.cursor,true);},180);
 }
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.querySelector('.media-viewer-overlay')){e.preventDefault();close();}},true);
-window.FPRoomMedia191=Object.freeze({open,close,invalidate,showPhotos(room){if(active?.room===room){if(active.kind!=='image')active.root.querySelector('[data-media-kind191=image]')?.click();}else open(room,'image');},isOpen:()=>!!active});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&active&&!document.querySelector('.media-viewer-overlay')){if(window.FPBack192?.back()||!window.FPBack192&&(close(),true)){e.preventDefault();e.stopImmediatePropagation();}}},true);
+window.FPRoomMedia191=Object.freeze({open,close,invalidate,showPhotos(room){if(active?.room===room){if(active.kind!=='image')active.root.querySelector('[data-media-kind191=image]')?.click();}else open(room,'image');},reloadPanel:()=>active?.kind||null,isOpen:()=>!!active});
 })();
