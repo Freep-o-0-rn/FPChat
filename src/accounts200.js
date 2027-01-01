@@ -1069,6 +1069,6 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
     check(groups230&&sameSite(req),'FORWARD_FORBIDDEN',403);
     groups230.authorizeRoomForward(req,source,kind,room,device);
   }
-  return {guard,socket,privacy215,groupSource230,canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
+  return {guard,socket,privacy215,groupSource230,groupActivity230:groups230?.groupActivity,tickGroupScheduled230:()=>groups230?.tickScheduled(),canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
 }
 module.exports={installAccounts};

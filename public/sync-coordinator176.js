@@ -21,7 +21,13 @@
       const result=target.kind==='group'?await groups()?.syncCurrent(target.id,{catalog:true}):
         target.kind==='room'?await room(target.id,target.deviceId,target.current):false;
       if(!target.current())return false;
-      if(target.kind==='room'&&state.ws?.readyState===WebSocket.OPEN)flushPendingReads(target.id,target.deviceId);
+      if(target.kind==='room'){
+      if(state.ws?.readyState===WebSocket.OPEN)flushPendingReads(target.id,target.deviceId);
+      await window.FPMessagePins230?.refresh();
+      if(!target.current())return false;
+      await window.FPScheduled193?.refresh();
+      if(!target.current())return false;
+    }
       return result===true;
     }catch{return false;}
   }

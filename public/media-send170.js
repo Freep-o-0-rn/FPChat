@@ -389,7 +389,7 @@
       if(preview.media230){
         guard();preview.groupError='';
         await preview.media230.transfer(preview,operation.signal,guard,(phase,percent)=>{if(tracked(preview))setStatus(preview,phase,percent);});
-        guard();finish(preview,'sent');status='sent';return;
+        guard();status=preview.dueAt!=null?'scheduled':'sent';finish(preview,status);return;
       }
       for(let i=0;i<items.length;i++){
         guard();const item=items[i],bytes=weight(item);
@@ -465,8 +465,8 @@
     const context=currentContext();
     if((!context&&!preview.media230)||!register(preview,context)||!access(preview))return;
     if(preview.media230){
-      if(dueAt!==null||!liveView(preview))return;
-      try{preview.media230.prepare(preview);}catch(e){notice228(preview.media230.error(e));return;}
+      if(!liveView(preview))return;
+      try{preview.media230.prepare(preview,dueAt);}catch(e){notice228(preview.media230.error(e));return;}
     }
     const plainCaption=String(preview.caption||'').trim();
     const animatedWebP=preview.ingress228&&!preview.media230?preview.items.flatMap((i,index)=>i.animation228&&i.kind==='image'&&i.file.type==='image/webp'?[index]:[]):[];

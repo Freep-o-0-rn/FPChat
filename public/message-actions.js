@@ -267,7 +267,7 @@
       const el = typeof findMessageElement === 'function' ? findMessageElement(id, message.client_message_id) : null;
       if (el) {
         const textEl = el.querySelector('.message-text');
-        if (textEl) textEl.textContent = text;
+        if(textEl){const markup=window.FPChatPresentation230?.mentionMarkup(text);if(markup!=null)textEl.innerHTML=markup;else textEl.textContent=text;}
         applyEditedLabel(el, message.edited_at || new Date().toISOString());
         try { refreshReplyBlocks(document.getElementById('messages')); } catch {}
       }
@@ -453,23 +453,28 @@
     document.querySelector('.message-delete-overlay')?.remove();
   }
 
-  function openDeleteDialog(messageId, mine, {allOnly=false}={}) {
+  function openDeleteDialog(messageId,mine,{allOnly=false,group=null}={}) {
     const id = numericId(messageId);
-    const roomId = String(state?.roomId || '');
-    if (!id || !roomId || allOnly&&!mine) return;
+    const roomId=group?.roomId||String(state?.roomId||'');
+    if(!id||!roomId||allOnly&&!mine||group&&!group.current())return;
     closeContext();
     closeDeleteDialog();
     const overlay = document.createElement('div');
     overlay.className = 'message-delete-overlay';
-    overlay.innerHTML = `<div class="message-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="messageDeleteTitle"><div class="message-delete-title" id="messageDeleteTitle">Удалить сообщение?</div><div class="message-delete-text">${allOnly?'Сообщение будет удалено у всех целиком, включая все фотографии и другие вложения альбома.':mine ? 'Выберите, где удалить это сообщение.' : 'Сообщение будет удалено только у вас.'}</div><div class="message-delete-actions">${allOnly?'':'<button type="button" data-delete-scope="self">Удалить у меня</button>'}${mine ? '<button type="button" class="danger" data-delete-scope="all">Удалить у всех</button>' : ''}<button type="button" class="cancel" data-delete-cancel>Отмена</button></div></div>`;
+    overlay.innerHTML = `<div class="message-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="messageDeleteTitle"><div class="message-delete-title" id="messageDeleteTitle">Удалить сообщение?</div><div class="message-delete-text">${group?'Сообщение будет удалено у всех участников группы.':allOnly?'Сообщение будет удалено у всех целиком, включая все фотографии и другие вложения альбома.':mine ? 'Выберите, где удалить это сообщение.' : 'Сообщение будет удалено только у вас.'}</div><div class="message-delete-actions">${allOnly?'':'<button type="button" data-delete-scope="self">Удалить у меня</button>'}${mine ? '<button type="button" class="danger" data-delete-scope="all">Удалить у всех</button>' : ''}<button type="button" class="cancel" data-delete-cancel>Отмена</button></div></div>`;
     document.body.appendChild(overlay);
+    group?.signal?.addEventListener('abort',()=>overlay.remove(),{once:true});
     overlay.addEventListener('click', (event) => { if (event.target === overlay) closeDeleteDialog(); });
     overlay.querySelector('[data-delete-cancel]')?.addEventListener('click', closeDeleteDialog);
     overlay.querySelectorAll('[data-delete-scope]').forEach((button) => {
       button.addEventListener('click', async () => {
         const scope = button.dataset.deleteScope === 'all' ? 'all' : 'self';
         overlay.querySelectorAll('button').forEach((item) => { item.disabled = true; });
-        await deleteMessage(roomId, id, scope, overlay);
+        if(group){
+          if(!group.current()){overlay.remove();return;}
+          try{await group.remove(id);overlay.remove();}
+          catch{if(group.current()&&overlay.isConnected){overlay.querySelectorAll('button').forEach(item=>item.disabled=false);alert('Не удалось удалить сообщение. Проверьте права и соединение.');}}
+        }else await deleteMessage(roomId,id,scope,overlay);
       });
     });
   }
@@ -591,7 +596,7 @@
       return true;
     } catch {return false;}
   }
-  window.FPMessageActions206=Object.freeze({syncRoom,backEdit:()=>{if(!editState)return false;cancelEdit(true);return true;},deleteMediaForAll:(messageId)=>openDeleteDialog(messageId,true,{allOnly:true})});
+  window.FPMessageActions206=Object.freeze({syncRoom,backEdit:()=>{if(!editState)return false;cancelEdit(true);return true;},deleteMediaForAll:(messageId)=>openDeleteDialog(messageId,true,{allOnly:true}),deleteGroup:(messageId,group)=>openDeleteDialog(messageId,true,{allOnly:true,group})});
 
   async function syncAllRooms({ force = false } = {}) {
     if (syncAllInFlight) return syncAllInFlight;

@@ -116,3 +116,15 @@ body .fp-g230-section{border-radius:var(--fp-radius215)}
 @media(prefers-reduced-motion:reduce){
   :is(.fp-g230-sheet,.fp-profile144-sheet,.fp-fwd214-panel,.fp221-dialog,.fp-read216-sheet,.fp-reaction-details188-sheet,.media-preview-sheet){animation:none}
 }
+
+.message-text .fp-mention230 { color:var(--accent); font-weight:600; }
+.fp-mention230-list {
+  flex:0 0 auto; max-height:180px; overflow:auto; padding:4px 8px;
+  background:var(--panel); border-top:1px solid var(--border); overscroll-behavior:contain;
+}
+.fp-mention230-list button {
+  display:block; width:100%; min-height:38px; padding:7px 10px;
+  border:0; border-radius:10px; background:transparent; color:var(--text);
+  text-align:left; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.fp-mention230-list button:hover,.fp-mention230-list button:focus-visible {background:color-mix(in srgb,var(--accent) 14%,transparent)}

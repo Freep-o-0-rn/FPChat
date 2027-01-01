@@ -183,6 +183,49 @@ run(async({browser,newClient,origin,errors,temp})=>{
   await contextForward.waitFor({state:'visible'});
   await b.evaluate(()=>FPMessageContext216.back());
   console.log('PASS 230 existing account privacy toggles update group read time and forwarding');
+  // Shared pin dialog/list, and private pin ownership in the same group.
+  await a.waitForTimeout(450);
+  await secretA.click({button:'right'});
+  await a.getByRole('button',{name:'Закрепить',exact:true}).click();
+  await a.getByRole('button',{name:'Закрепить у всех',exact:true}).click();
+  await a.locator('.chat-pin-bar').filter({hasText:'secret-after-join-230'}).waitFor();
+  await b.locator('.chat-pin-bar').filter({hasText:'secret-after-join-230'}).waitFor({timeout:20000});
+  await a.locator('.chat-pin-all').click();
+  await a.locator('.fp-pins114-card').filter({hasText:'secret-after-join-230'}).waitFor();
+  await a.locator('.fp-pins114-back').click();
+  await call(a,'thread/pin',{id,messageId:secretId,scope:'shared',action:'remove'});
+  await a.getByRole('button',{name:'Обновить',exact:true}).click();
+  await a.locator('.chat-pin-bar').waitFor({state:'detached'});
+  await b.locator('.chat-pin-bar').waitFor({state:'detached',timeout:20000});
+  await secretB.click({button:'right'});
+  await b.getByRole('button',{name:'Закрепить',exact:true}).click();
+  await b.getByRole('button',{name:'Закрепить у себя',exact:true}).click();
+  await b.locator('.chat-pin-bar').waitFor();
+  assert.equal((await call(a,'thread/pins',{id})).pins.length,0);
+  assert.equal((await call(b,'thread/pins',{id})).pins.length,1);
+  await call(b,'thread/pin',{id,messageId:secretId,scope:'personal',action:'remove'});
+  console.log('PASS 230.0.15 shared pin UI, list and personal scope');
+  // The ordinary send button opens the very same scheduled dialog.
+  await a.locator('#groupMsgInput230').fill('scheduled-in-group-230');
+  const sendButton=a.locator('#groupSendBtn230');
+  await sendButton.hover();await a.mouse.down();await a.waitForTimeout(650);await a.mouse.up();
+  await a.locator('.fp-scheduled193-overlay').waitFor();
+  await a.locator('.fp-scheduled193-panel').getByText('Отправить позже').click();
+  await a.getByRole('button',{name:'Запланировать',exact:true}).click();
+  await a.locator('.fp-scheduled193-overlay').waitFor({state:'detached'});
+  const queue=await call(a,'scheduled/list',{id});assert.equal(queue.items.length,1);
+  assert(!JSON.stringify(queue).includes('scheduled-in-group-230'));
+  assert.equal((await call(b,'scheduled/list',{id})).items.length,0);
+  await a.locator('.fp-g230-composer .fp-scheduled193-calendar').click();
+  await a.locator('.fp-scheduled193-row').filter({hasText:'scheduled-in-group-230'}).getByRole('button',{name:'Изменить',exact:true}).click();
+  await a.getByLabel('Текст сообщения').fill('scheduled-edited-in-group-230');
+  await a.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await a.locator('.fp-scheduled193-row').filter({hasText:'scheduled-edited-in-group-230'}).getByRole('button',{name:'Отправить сейчас',exact:true}).click();
+  await a.getByText('Нет отложенных сообщений',{exact:true}).waitFor();
+  await a.evaluate(()=>FPScheduled193.close());
+  await b.locator('.fp-g230-feed').getByText('scheduled-edited-in-group-230',{exact:true}).waitFor({timeout:20000});
+  console.log('PASS 230.0.15 shared scheduler UI, encrypted private queue, edit and send now');
+
 
 
   await send(b,'reply-from-member-230');

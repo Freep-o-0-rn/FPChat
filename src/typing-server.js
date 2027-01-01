@@ -1,5 +1,5 @@
 /* Build 165: transient typing/media/voice activity transport with user-block privacy. */
-function installTypingServer({ wss, q, sendToRoomParticipants, isRoomOpen, userBlocks }) {
+function installTypingServer({ wss, q, sendToRoomParticipants, isRoomOpen, userBlocks, groupActivity }) {
   if (!wss || !q || !sendToRoomParticipants) throw new Error('typing server dependencies are missing');
   if (wss.__fpTypingInstalled) return;
   wss.__fpTypingInstalled = true;
@@ -24,6 +24,7 @@ function installTypingServer({ wss, q, sendToRoomParticipants, isRoomOpen, userB
   }
 
   function broadcast(roomPublicId, deviceId, displayName, activity = '') {
+    if(roomPublicId.startsWith('group230:')){groupActivity?.broadcast(roomPublicId.slice(9),deviceId,activity);return;}
     sendToRoomParticipants(roomPublicId, {
       type: 'typing:update',
       roomId: roomPublicId,
@@ -59,18 +60,20 @@ function installTypingServer({ wss, q, sendToRoomParticipants, isRoomOpen, userB
     if (userBlocks && !userBlocks.roomSendGuard(room.id, ws.deviceId).ok) return;
     if (ws.visible !== true || ws.activeRoomId !== room.public_id) return;
 
-    const roomMap = getRoomMap(room.public_id);
+    pulse(ws,room.public_id,participant.display_name,activity);
+  }
+  function pulse(ws,roomId,displayName,activity){
+    const roomMap=getRoomMap(roomId);
     let entry = roomMap.get(ws.deviceId);
     if (!entry) {
-      entry = { displayName: participant.display_name || '', sockets: new Set(), timer: null, activity };
+      entry = { displayName: displayName || '', sockets: new Set(), timer: null, activity };
       roomMap.set(ws.deviceId, entry);
     }
-    entry.displayName = participant.display_name || entry.displayName || '';
+    entry.displayName = displayName || entry.displayName || '';
     entry.activity = activity;
     entry.sockets.add(ws);
-    armTimeout(room.public_id, ws.deviceId, entry);
-
-    broadcast(room.public_id, ws.deviceId, entry.displayName, activity);
+    armTimeout(roomId,ws.deviceId,entry);
+    broadcast(roomId,ws.deviceId,entry.displayName,activity);
   }
 
   function stopActivitySocket(ws, roomPublicId, expectedActivity = '') {
@@ -104,7 +107,8 @@ function installTypingServer({ wss, q, sendToRoomParticipants, isRoomOpen, userB
         const activeRoomId = payload.visible === true && typeof payload.activeRoomId === 'string'
           ? payload.activeRoomId.slice(0, 64)
           : null;
-        stopAllForSocket(ws, activeRoomId);
+        const group=payload.visible===true&&typeof payload.group230==='string'&&/^[a-f0-9-]{36}$/i.test(payload.group230)?'group230:'+payload.group230:null;
+        stopAllForSocket(ws,group||activeRoomId);
         return;
       }
 
@@ -120,6 +124,12 @@ function installTypingServer({ wss, q, sendToRoomParticipants, isRoomOpen, userB
 
       const roomPublicId = String(payload.roomId || '').slice(0, 64);
       if (!roomPublicId) return;
+      if(roomPublicId.startsWith('group230:')){
+        if(isStart){const activity=payload.type==='typing:start'?'typing':safeActivity(payload.activity),actor=groupActivity?.authorize(ws,roomPublicId.slice(9),activity);
+          if(actor)pulse(ws,roomPublicId,actor.name,activity);
+        }else stopActivitySocket(ws,roomPublicId,payload.type==='typing:stop'?'typing':safeActivity(payload.activity));
+        return;
+      }
       const room = q.findRoomByPublicId.get(roomPublicId);
       if (!room) return;
       const participant = q.findParticipant.get(room.id, ws.deviceId);

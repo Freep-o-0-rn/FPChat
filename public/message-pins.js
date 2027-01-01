@@ -9,6 +9,16 @@
   let attachedWs = null;
   let scrollRaf = 0;
   let screenState = null;
+  let groupContext=null,groupVersion=null,groupTicket=0,groupFlight=null;
+  const groupId=ctx=>ctx?.roomId;
+  const liveGroup=()=>groupContext?.current()?groupContext:null;
+  function activeContext(){
+    const group=liveGroup();if(group)return group;
+    const id=roomId(),device=roomDevice(id),feed=document.getElementById('messages'),panel=document.querySelector('.chat-view');
+    if(!id||!device||!feed||!panel)return null;
+    const owner=localStorage.getItem('fpchat:account200')||'';
+    return {roomId:id,feed,panel,current:()=>roomId()===id&&roomDevice(id)===device&&feed.isConnected&&(localStorage.getItem('fpchat:account200')||'')===owner};
+  }
 
   function numericId(value) {
     const id = Number(value);
@@ -73,7 +83,9 @@
   }
 
   async function setPins(id, rawPins) {
+    const device=roomDevice(id),owner=localStorage.getItem('fpchat:account200')||'';
     const pins = await hydratePins(id, rawPins);
+    if(!device||roomDevice(id)!==device||(localStorage.getItem('fpchat:account200')||'')!==owner)return [];
     pinsByRoom.set(id, pins);
     if (roomId() === id) {
       renderPinBar();
@@ -87,13 +99,16 @@
     const deviceId = roomDevice(id);
     if (!id || !deviceId) return [];
     if (syncByRoom.has(id)) return syncByRoom.get(id);
+    const owner=localStorage.getItem('fpchat:account200')||'';
     const task = (async () => {
       try {
         const query = new URLSearchParams({ deviceId });
         const response = await fetch(`/api/rooms/${encodeURIComponent(id)}/pins?${query}`, { cache: 'no-store' });
+        if(response.status===403||response.status===404){pinsByRoom.delete(id);if(roomId()===id)renderPinBar();return [];}
         if (!response.ok) return pinsByRoom.get(id) || [];
         const data = await response.json().catch(() => null);
         if (!data?.ok) return pinsByRoom.get(id) || [];
+        if(roomDevice(id)!==deviceId||(localStorage.getItem('fpchat:account200')||'')!==owner)return [];
         return await setPins(id, data.pins);
       } catch {
         return pinsByRoom.get(id) || [];
@@ -115,22 +130,21 @@
     return pin?.shared ? 'shared' : 'personal';
   }
 
-  function firstVisibleMessageId() {
-    const box = document.getElementById('messages');
+  function firstVisibleMessageId(box) {
     if (!box) return null;
     const boxRect = box.getBoundingClientRect();
-    const messages = [...box.querySelectorAll('.bubble-wrap.msg[data-message-id],.bubble-wrap.msg[data-id]')];
+    const messages = [...box.querySelectorAll('.bubble-wrap.msg[data-message-id],.bubble-wrap.msg[data-id],.fp-g230-message[data-message230]')];
     for (const message of messages) {
       const rect = message.getBoundingClientRect();
-      if (rect.bottom >= boxRect.top + 4) return numericId(message.dataset.messageId || message.dataset.id);
+      if (rect.bottom >= boxRect.top + 4) return numericId(message.dataset.message230 || message.dataset.messageId || message.dataset.id);
     }
     const last = messages[messages.length - 1];
-    return numericId(last?.dataset?.messageId || last?.dataset?.id);
+    return numericId(last?.dataset?.message230 || last?.dataset?.messageId || last?.dataset?.id);
   }
 
-  function activePin(pins) {
+  function activePin(pins,box) {
     if (!pins.length) return null;
-    const topId = firstVisibleMessageId();
+    const topId = firstVisibleMessageId(box);
     if (!topId) return pins[pins.length - 1];
     let selected = pins[0];
     for (const pin of pins) {
@@ -145,9 +159,9 @@
   }
 
   async function jumpToNextPinnedMessage(bar) {
-    const id = roomId();
-    const pins = pinsByRoom.get(id) || [];
-    if (!id || !bar || !pins.length) return;
+    const ctx=activeContext(),id=ctx?.roomId;
+    const pins=pinsByRoom.get(id)||[];
+    if(!ctx||!bar||!pins.length)return;
 
     const signature = pinCycleSignature(pins);
     let index = Number(bar.dataset.pinCycleNextIndex);
@@ -157,13 +171,11 @@
     const pin = pins[index];
     bar.dataset.pinCycleSignature = signature;
     bar.dataset.pinCycleNextIndex = String(index > 0 ? index - 1 : pins.length - 1);
-    await jumpToMessage(pin.messageId);
+    if(ctx.current())if(ctx.group230)await ctx.jump(pin.messageId);else await jumpToMessage(pin.messageId);
   }
 
   function renderPinBar() {
-    const id = roomId();
-    const view = document.querySelector('.chat-view');
-    const box = document.getElementById('messages');
+    const ctx=activeContext(),id=ctx?.roomId,view=ctx?.panel,box=ctx?.feed;
     if (!id || !view || !box) {
       document.querySelector('.chat-pin-bar')?.remove();
       return;
@@ -173,17 +185,17 @@
       view.querySelector('.chat-pin-bar')?.remove();
       return;
     }
-    const pin = activePin(pins) || pins[0];
+    const pin = activePin(pins,box) || pins[0];
     let bar = view.querySelector(':scope > .chat-pin-bar');
     if (!bar) {
       bar = document.createElement('div');
       bar.className = 'chat-pin-bar';
       bar.innerHTML = '<button type="button" class="chat-pin-main"><span class="chat-pin-rail" aria-hidden="true"></span><span class="chat-pin-copy"><span class="chat-pin-title"></span><span class="chat-pin-preview"></span></span></button><button type="button" class="chat-pin-all" aria-label="Все закреплённые сообщения"><span class="chat-pin-stack" aria-hidden="true">▤</span><span class="chat-pin-count"></span></button>';
-      view.insertBefore(bar, box);
+      view.insertBefore(bar,ctx.group230?ctx.before||box:box);
       bar.querySelector('.chat-pin-main')?.addEventListener('click', () => {
         void jumpToNextPinnedMessage(bar);
       });
-      bar.querySelector('.chat-pin-all')?.addEventListener('click', openPinsScreen);
+      bar.querySelector('.chat-pin-all')?.addEventListener('click',()=>window.FPPinsScreen115?.open(activeContext())||(!liveGroup()&&openPinsScreen()));
     }
     const effective = displayScope(pin);
     bar.dataset.messageId = String(pin.messageId);
@@ -197,8 +209,7 @@
     bar.classList.toggle('is-personal', effective === 'personal');
   }
 
-  function bindPinScroll() {
-    const box = document.getElementById('messages');
+  function bindPinScroll(box = document.getElementById('messages')) {
     if (!box || box.dataset.fpPinsScroll === '1') return;
     box.dataset.fpPinsScroll = '1';
     box.addEventListener('scroll', () => {
@@ -257,7 +268,7 @@
     const menu = root.querySelector(MENU);
     const clone = root.querySelector(COPY);
     const id = numericId(clone?.dataset?.messageId || clone?.dataset?.id);
-    if (!menu || !clone || !id || clone.classList.contains('system-event-wrap')) return;
+    if (!menu || !clone || !id || root.dataset.fpGroup230 || clone.classList.contains('system-event-wrap')) return;
     let button = menu.querySelector('[data-fp-message-action="pin"]');
     if (!button) {
       button = createPinAction();
@@ -276,14 +287,18 @@
     document.querySelector('.message-pin-overlay')?.remove();
   }
 
-  function openPinDialog(messageId) {
-    const id = roomId();
-    if (!id || !numericId(messageId)) return;
+  function openPinDialog(messageId,ctx=activeContext()) {
+    const id=ctx?.roomId;
+    if(!ctx?.current()||!numericId(messageId))return;
     closePinDialog();
     const pin = pinForMessage(id, messageId);
     const overlay = document.createElement('div');
     overlay.className = 'message-pin-overlay';
     overlay.innerHTML = `<div class="message-pin-dialog" role="dialog" aria-modal="true"><div class="message-pin-title">Закрепить сообщение</div><div class="message-pin-text">Общий закреп видят оба участника. Личный закреп виден только вам.</div><div class="message-pin-actions"><button type="button" data-pin-scope="shared" data-pin-action="${pin?.shared ? 'remove' : 'add'}">${pin?.shared ? 'Открепить у всех' : 'Закрепить у всех'}</button><button type="button" data-pin-scope="personal" data-pin-action="${pin?.personal ? 'remove' : 'add'}">${pin?.personal ? 'Открепить у себя' : 'Закрепить у себя'}</button><button type="button" class="cancel" data-pin-cancel>Отмена</button></div></div>`;
+    if(ctx.group230){
+      overlay.querySelector('.message-pin-text').textContent='Общий закреп видят участники с доступом к сообщению. Личный закреп виден только вам.';
+      if(!ctx.canShared())overlay.querySelector('[data-pin-scope=shared]')?.remove();
+    }
     document.body.appendChild(overlay);
     overlay.addEventListener('click', (event) => { if (event.target === overlay) closePinDialog(); });
     overlay.querySelector('[data-pin-cancel]')?.addEventListener('click', closePinDialog);
@@ -292,8 +307,8 @@
         overlay.querySelectorAll('button').forEach((item) => { item.disabled = true; });
         const scope = button.dataset.pinScope === 'personal' ? 'personal' : 'shared';
         const action = button.dataset.pinAction === 'remove' ? 'remove' : 'add';
-        const ok = await mutatePin(id, messageId, scope, action);
-        if (ok) closePinDialog();
+        const ok=ctx.current()&&await mutateContext(ctx,messageId,scope,action);
+        if(ok&&overlay.isConnected)overlay.remove();
         else overlay.querySelectorAll('button').forEach((item) => { item.disabled = false; });
       });
     });
@@ -322,6 +337,44 @@
     }
   }
 
+  async function refreshGroup(ctx,version=null){
+    if(!ctx?.current()||groupContext!==ctx)return [];
+    if(version!==null&&groupVersion===version)return pinsByRoom.get(ctx.roomId)||[];
+    if(groupFlight?.ctx===ctx&&groupFlight.version===version)return groupFlight.task;
+    const ticket=++groupTicket;
+    const task=(async()=>{
+      const pins=await ctx.list();
+      if(!ctx.current()||groupContext!==ctx||ticket!==groupTicket)return pinsByRoom.get(ctx.roomId)||[];
+      pinsByRoom.set(ctx.roomId,pins);groupVersion=pins.some(p=>p.unavailable)?null:version;
+      renderPinBar();window.FPPinsScreen115?.update(ctx,pins);return pins;
+    })().finally(()=>{if(groupFlight?.task===task)groupFlight=null;});
+    groupFlight={ctx,version,task};return task;
+  }
+  async function mutateContext(ctx,messageId,scope,action){
+    if(!ctx?.current())return false;
+    if(!ctx.group230)return mutatePin(ctx.roomId,messageId,scope,action);
+    const ticket=++groupTicket;
+    try{
+      const pins=await ctx.mutate(messageId,scope,action);
+      if(!ctx.current()||ctx!==groupContext)return false;
+      if(ticket===groupTicket){pinsByRoom.set(ctx.roomId,pins);groupVersion=null;renderPinBar();window.FPPinsScreen115?.update(ctx,pins);}
+      return true;
+    }catch(e){if(ctx.current())alert(e?.message==='GROUP_PIN_LIMIT'?'Достигнут лимит закрепов.':'Не удалось изменить закреп. Проверьте права и соединение.');return false;}
+  }
+  window.FPMessagePins230=Object.freeze({
+    current:activeContext,
+    pin:(ctx,id)=>pinForMessage(ctx?.roomId,id),
+    open:openPinDialog,
+    async list(ctx){if(!ctx?.current())return [];return ctx.group230?refreshGroup(ctx):fetchPins(ctx.roomId);},
+    mutate:mutateContext,
+    bindGroup(ctx,version){if(!ctx.current())return;if(groupContext!==ctx){groupContext=ctx;groupVersion=null;bindPinScroll(ctx.feed);}void refreshGroup(ctx,version).catch(()=>{});},
+    leaveGroup(ctx){
+      if(!ctx||ctx!==groupContext)return;groupContext=null;groupVersion=null;groupFlight=null;++groupTicket;
+      pinsByRoom.delete(ctx.roomId);closePinDialog();window.FPPinsScreen115?.closeGroup(ctx);
+    },
+    // Explicit refresh uses the same pin fetch owner as automatic invalidation.
+    refresh(){const ctx=activeContext();return ctx?this.list(ctx):Promise.resolve([]);}
+  });
   function closePinsScreen() {
     document.querySelector('.message-pins-screen')?.remove();
     screenState = null;
@@ -437,7 +490,7 @@
 
   function syncCurrentChat() {
     const id = roomId();
-    if (!id || !document.querySelector('.chat-view')) return;
+    if (!id || !document.querySelector('.chat-view') || liveGroup()) return;
     bindPinScroll();
     void fetchPins(id);
   }
@@ -474,7 +527,7 @@
     if (event?.detail?.stage === 'ready') syncCurrentChat();
     if (event?.detail?.stage === 'left') {
       document.querySelector('.chat-pin-bar')?.remove();
-      closePinsScreen();
+      closePinsScreen();closePinDialog();
     }
   }, { passive: true });
 
@@ -485,6 +538,7 @@
     }
   }, true);
 
+  window.addEventListener('fpchat:account-change',()=>{pinsByRoom.clear();syncByRoom.clear();closePinDialog();closePinsScreen();});
   attachCurrentWs();
   document.querySelectorAll(ROOT).forEach(decorateContext);
   syncCurrentChat();

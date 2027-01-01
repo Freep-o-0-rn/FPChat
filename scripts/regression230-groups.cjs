@@ -31,7 +31,7 @@ async function fixture(enabled){
   async function deny(route,body,person,code,status){
     const x=await request('groups230/'+route,body,person);assert.equal(x.status,status,route+' '+JSON.stringify(x.body));assert.equal(x.body.code,code,route);
   }
-  return {db,origin,request,ok,deny,sockets,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
+  return {db,origin,request,ok,deny,sockets,accounts,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
 }
 async function main(){
   const disabled=await fixture(false);
@@ -348,6 +348,104 @@ async function main(){
     await deny('thread/message',{id:group.id,messageId:before.id},b,'GROUP_MESSAGE_NOT_FOUND',404);
     await deny('thread/pin',{id:group.id,messageId:before.id},b,'GROUP_FORBIDDEN',403);
     console.log('PASS 230 group message epoch, idempotency, hidden history, key recipient coverage, sender ownership, read and reaction boundaries');
+    // Step 3: a shared pin is a role action; personal pins stay sender-only.
+    db.prepare('UPDATE group_threads230 SET pin_message=?,pin_epoch=? WHERE group_id=?').run(before.id,1,group.id);
+    require('../src/groups230-messaging').ensureMessaging(db);
+    assert.deepEqual((await ok('thread/pins',{id:group.id},b)).pins,[]);
+    assert.equal((await ok('thread/pins',{id:group.id},a)).pins[0].messageId,before.id);
+    await ok('thread/pin',{id:group.id,messageId:next.id,scope:'shared',action:'add'},a);
+    assert.equal((await ok('thread/pins',{id:group.id},a)).pins.length,2);
+    assert.deepEqual((await ok('thread/pins',{id:group.id},b)).pins.map(x=>x.messageId),[next.id]);
+    await deny('thread/pin',{id:group.id,messageId:next.id,scope:'shared',action:'remove'},b,'GROUP_FORBIDDEN',403);
+    await deny('thread/pin',{id:group.id,messageId:before.id,scope:'personal',action:'add'},b,'GROUP_MESSAGE_NOT_FOUND',404);
+    const auditBefore=db.prepare("SELECT count(*) n FROM group_audit230 WHERE group_id=? AND action='pin'").get(group.id).n;
+    const both=(await ok('thread/pin',{id:group.id,messageId:next.id,scope:'personal',action:'add'},b)).pins[0];
+    assert.equal(both.shared,true);assert.equal(both.personal,true);
+    assert.equal((await ok('thread/pins',{id:group.id},a)).pins.find(x=>x.messageId===next.id).personal,false);
+    assert.equal(db.prepare("SELECT count(*) n FROM group_audit230 WHERE group_id=? AND action='pin'").get(group.id).n,auditBefore);
+    await ok('thread/pin',{id:group.id,messageId:next.id,scope:'shared',action:'remove'},a);
+    assert.equal((await ok('thread/pins',{id:group.id},b)).pins[0].personal,true);
+    await ok('thread/pin',{id:group.id,messageId:before.id,scope:'shared',action:'remove'},a);
+    require('../src/groups230-messaging').ensureMessaging(db);
+    assert.equal((await ok('thread/pins',{id:group.id},a)).pins.length,0);
+    const pinnedTemp=(await ok('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher()},a)).message;
+    await ok('thread/pin',{id:group.id,messageId:pinnedTemp.id,scope:'shared',action:'add'},a);
+    await ok('thread/pin',{id:group.id,messageId:pinnedTemp.id,scope:'personal',action:'add'},b);
+    const revised=cipher();
+    await ok('thread/edit',{id:group.id,messageId:pinnedTemp.id,change:pinnedTemp.change,sealed:revised},a);
+    assert.equal((await ok('thread/pins',{id:group.id},b)).pins.find(x=>x.messageId===pinnedTemp.id).message.sealed,revised);
+    await ok('thread/delete',{id:group.id,messageId:pinnedTemp.id},a);
+    assert.equal((await ok('thread/pins',{id:group.id},b)).pins.some(x=>x.messageId===pinnedTemp.id),false);
+    await deny('thread/pins',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    console.log('PASS 230.0.15 multiple pins, legacy migration, owner-only scope, hidden history, edit/delete and ACL');
+
+    // Real group queue routes and worker; time is advanced for only the fixture row.
+    const planned={id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher(),replyId:next.id,dueAt:Date.now()+3600000};
+    const queued=(await ok('scheduled/create',planned,a)).item;
+    assert.equal(queued.sealed,planned.sealed);assert.equal(queued.revision,1);assert.equal(queued.replyToMessageId,next.id);
+    assert.equal((await ok('scheduled/create',planned,a)).item.clientId,planned.clientId);
+    assert.equal((await ok('scheduled/list',{id:group.id},b)).items.length,0);
+    assert.equal((await ok('thread/sync',{id:group.id},b)).scheduledCount,0);
+    assert.equal((await ok('thread/sync',{id:group.id},a)).scheduledCount,1);
+    await deny('scheduled/list',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    await deny('scheduled/delete',{id:group.id,clientId:planned.clientId,revision:1},b,'NOT_FOUND',404);
+    await deny('thread/send',planned,a,'GROUP_MESSAGE_CONFLICT',409);
+    await deny('scheduled/update',{id:group.id,clientId:planned.clientId,revision:99,sendNow:true},a,'REVISION_CONFLICT',409);
+    const revisedPlan={id:group.id,clientId:planned.clientId,epoch:rev,revision:1,sealed:cipher(),dueAt:Date.now()+7200000};
+    const updated=(await ok('scheduled/update',revisedPlan,a)).item;
+    assert.equal(updated.revision,2);assert.equal(updated.sealed,revisedPlan.sealed);
+    assert.equal(db.prepare('SELECT count(*) n FROM group_messages230 WHERE client_id=?').get(planned.clientId).n,0);
+    db.prepare('UPDATE group_scheduled230 SET due_ms=? WHERE client_id=?').run(Date.now()-1,planned.clientId);
+    f.accounts.tickGroupScheduled230();f.accounts.tickGroupScheduled230();
+    assert.equal((await ok('scheduled/list',{id:group.id},a)).items.length,0);
+    assert.equal(db.prepare('SELECT count(*) n FROM group_messages230 WHERE client_id=? AND sealed=?').get(planned.clientId,revisedPlan.sealed).n,1);
+    assert.equal((await ok('thread/sync',{id:group.id},a)).messages.find(x=>x.clientId===planned.clientId).replyId,next.id);
+    assert.equal((await ok('scheduled/create',planned,a)).published,true);
+    const filePlan={...planned,kind:'files',clientId:uuid()};
+    const upload=await ok('attachment/upload',{...filePlan,sealed:cipher(128)},a);
+    filePlan.attachments=[upload.attachmentId];
+    await ok('scheduled/create',filePlan,a);
+    await deny('attachment/get',{id:group.id,attachmentId:upload.attachmentId},a,'GROUP_ATTACHMENT_NOT_FOUND',404);
+    await ok('attachment/cancel',{id:group.id,attachmentId:upload.attachmentId},a);
+    assert.equal(db.prepare('SELECT scheduled FROM group_attachments230 WHERE id=?').get(upload.attachmentId).scheduled,1);
+    const published=(await ok('scheduled/update',{id:group.id,clientId:filePlan.clientId,revision:1,sendNow:true},a));
+    assert.equal(published.published,true);
+    assert((await ok('attachment/get',{id:group.id,attachmentId:upload.attachmentId},b)).sealed);
+    const cancelled={...filePlan,clientId:uuid()};
+    const unused=await ok('attachment/upload',{...cancelled,sealed:cipher(128)},a);cancelled.attachments=[unused.attachmentId];
+    await ok('scheduled/create',cancelled,a);
+    await ok('scheduled/delete',{id:group.id,clientId:cancelled.clientId,revision:1},a);
+    assert.equal(db.prepare('SELECT count(*) n FROM group_attachments230 WHERE id=?').get(unused.attachmentId).n,0);
+    const rotatePlan={...planned,clientId:uuid(),dueAt:Date.now()+3600000};
+    await ok('scheduled/create',rotatePlan,a);
+    console.log('PASS 230.0.15 sender-only queue, deduplication, revisions, timed publish, media reservation/send-now/cancel');
+
+    // Group typing shares the existing socket heartbeat owner, not a group poll.
+    const {EventEmitter}=require('node:events'),wss=new EventEmitter();
+    require('../src/typing-server').installTypingServer({wss,q:{},sendToRoomParticipants(){throw Error('group routed into legacy room');},groupActivity:f.accounts.groupActivity230});
+    function ws(person){
+      const socket=new EventEmitter();Object.assign(socket,{deviceId:person.principal,visible:true,activeGroup230:group.id,readyState:1,session200:'session',expires200:Date.now()+DAY,events:[],send(v){this.events.push(JSON.parse(v));}});
+      wss.emit('connection',socket);f.sockets.set(person.principal,new Set([socket]));return socket;
+    }
+    const wa=ws(a),wb=ws(b),wc=ws(c),pulse=(socket,type='typing:start')=>socket.emit('message',Buffer.from(JSON.stringify({type,roomId:'group230:'+group.id})));
+    pulse(wa);assert.equal(wb.events.at(-1).displayName,a.name);assert.equal(wb.events.at(-1).deviceId,group.me.id);assert.equal(wc.events.length,0);assert(!JSON.stringify(wb.events).includes(a.principal));
+    pulse(wa,'typing:stop');assert.equal(wb.events.at(-1).typing,false);
+    const received=wb.events.length;pulse(wc);assert.equal(wb.events.length,received);
+    wa.visible=false;pulse(wa);assert.equal(wb.events.length,received);wa.visible=true;
+    db.prepare('INSERT INTO chat_request_blocks(blocker_device_id,blocked_device_id) VALUES(?,?)').run(b.principal,a.principal);
+    pulse(wa);assert.equal(wb.events.length,received);
+    assert.equal((await ok('thread/mention-candidates',{id:group.id},b)).people.some(x=>x.username===a.username),false);
+    pulse(wa,'typing:stop');
+    db.prepare('DELETE FROM chat_request_blocks WHERE blocker_device_id=? AND blocked_device_id=?').run(b.principal,a.principal);
+    assert.equal((await ok('thread/mention-candidates',{id:group.id},b)).people.some(x=>x.username===a.username),true);
+    await deny('thread/mention-candidates',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    await ok('anonymous',{id:group.id,enabled:true},a);const beforeAnonymous=wb.events.filter(e=>e.type==='typing:update').length;
+    pulse(wa);assert.equal(wb.events.filter(e=>e.type==='typing:update').length,beforeAnonymous);
+    assert.equal((await ok('thread/mention-candidates',{id:group.id},b)).people.some(x=>x.username===a.username),false);
+    await ok('anonymous',{id:group.id,enabled:false},a);
+    for(const sock of [wa,wb,wc])sock.emit('close');f.sockets.clear();
+    console.log('PASS 230.0.15 group typing/mentions: active membership, socket scope, stop, blocks and anonymous admin privacy');
+
     // Structured content shares legacy validation and is encrypted using
     // the current group epoch, including subsequent edits after membership changes.
     const field=(epoch=rev)=>{const [iv,ciphertext]=cipher().split('.');return {epoch,token:uuid(),iv,ciphertext};};
@@ -394,6 +492,16 @@ async function main(){
     await deny('attachment/get',{id:group.id,attachmentId:media.attachmentId},b,'GROUP_MEMBER_REQUIRED',403);
     await deny('thread/send',{id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher()},a,'GROUP_EPOCH_CHANGED',409);
     await publish(group.id,a,3);
+    db.prepare('UPDATE group_scheduled230 SET due_ms=? WHERE client_id=?').run(Date.now()-1,rotatePlan.clientId);
+    f.accounts.tickGroupScheduled230();
+    const failedPlan=(await ok('scheduled/list',{id:group.id},a)).items.find(x=>x.clientId===rotatePlan.clientId);
+    assert.equal(failedPlan.error,'GROUP_EPOCH_CHANGED');
+    assert.equal(db.prepare('SELECT count(*) n FROM group_messages230 WHERE client_id=?').get(rotatePlan.clientId).n,0);
+    await ok('scheduled/update',{id:group.id,clientId:rotatePlan.clientId,revision:failedPlan.revision,epoch:3,sealed:cipher(),dueAt:Date.now()+3600000},a);
+    await ok('scheduled/update',{id:group.id,clientId:rotatePlan.clientId,revision:failedPlan.revision+1,sendNow:true},a);
+    assert.equal(db.prepare('SELECT epoch FROM group_messages230 WHERE client_id=?').get(rotatePlan.clientId).epoch,3);
+    console.log('PASS 230.0.15 expired epoch blocks queued publication until explicit re-encryption');
+
     await deny('location/update',{id:group.id,messageId:liveId,op:'update',revision:1,point:field(rev)},a,'GROUP_EPOCH_CHANGED',409);
     const rotatedLive=await ok('location/update',{id:group.id,messageId:liveId,op:'update',revision:1,point:field(3)},a);
     assert.equal(rotatedLive.location.point.epoch,3);

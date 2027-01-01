@@ -21,11 +21,12 @@
   const baseXhrSend = xhrProto?.send;
 
   function currentRoomId() {
-    try { return String(state?.roomId || ''); } catch { return ''; }
+    try { const group=window.FPGroups230?.activityContext?.();return group?.roomId||String(state?.roomId||''); }catch{return '';}
   }
 
   function currentDeviceId(roomId = currentRoomId()) {
-    if (!roomId) return '';
+    if(!roomId)return '';
+    if(roomId.startsWith('group230:'))return window.FPGroups230?.activityContext?.()?.memberId||'';
     try { return String(STORAGE.get(STORAGE.roomState(roomId))?.deviceId || '').trim(); } catch { return ''; }
   }
 
@@ -70,7 +71,7 @@
 
   function pulseLocalTyping(input) {
     const roomId = currentRoomId();
-    if (!roomId || document.visibilityState !== 'visible' || input?.disabled || hasLocalMediaUpload(roomId)) {
+    if(!roomId||document.visibilityState!=='visible'||input?.disabled||hasLocalMediaUpload(roomId)||roomId.startsWith('group230:')&&!window.FPGroups230?.activityContext?.()?.canType()) {
       stopLocalTyping();
       return;
     }
@@ -159,7 +160,7 @@
       localMediaUploads.delete(roomId);
       sendSignal('activity:stop', roomId, entry.lastActivity || kind);
       if (roomId === currentRoomId() && document.visibilityState === 'visible') {
-        const input = document.getElementById('msgInput');
+        const input = document.getElementById('groupMsgInput230')||document.getElementById('msgInput');
         if (document.activeElement === input && String(input?.value || '').length > 0) pulseLocalTyping(input);
       }
     }, MEDIA_STOP_GRACE_MS);
@@ -257,8 +258,17 @@
     return 'печатает…';
   }
 
+  const groupRoom=id=>id.startsWith('group230:');
+  const activityKey=(roomId,deviceId)=>groupRoom(roomId)?roomId+'|'+deviceId:roomId;
   function renderRemoteActivity() {
     const roomId = currentRoomId();
+    if(groupRoom(roomId)){
+      const entries=[...remoteActivity.values()].filter(e=>e.roomId===roomId&&e.expiresAt>Date.now());
+      const context=window.FPGroups230?.activityContext?.();
+      if(context?.roomId!==roomId)return false;
+      context.render(entries.length>1?entries.length+' участников печатают…':entries.length===1?(entries[0].displayName+' '+activityLabel(entries[0].activity)):'');
+      return entries.length>0;
+    }
     const entry = remoteActivity.get(roomId);
     if (!roomId || !entry || entry.expiresAt <= Date.now() || isRoomClosed()) return false;
     const line = document.getElementById('presenceLine');
@@ -291,26 +301,26 @@
   }
 
   function clearRemoteActivity(roomId, deviceId = '') {
-    const entry = remoteActivity.get(roomId);
+    const key=activityKey(roomId,deviceId),entry=remoteActivity.get(key);
     if (!entry || (deviceId && entry.deviceId !== deviceId)) return;
     if (entry.timer) clearTimeout(entry.timer);
-    remoteActivity.delete(roomId);
-    if (roomId === currentRoomId()) restorePresence();
+    remoteActivity.delete(key);
+    if(roomId===currentRoomId()){if(groupRoom(roomId))renderRemoteActivity();else restorePresence();}
   }
 
   function setRemoteActivity(roomId, deviceId, displayName, activity = 'typing') {
     if (!roomId || !deviceId || deviceId === currentDeviceId(roomId)) return;
-    clearRemoteActivity(roomId);
+    clearRemoteActivity(roomId,groupRoom(roomId)?deviceId:undefined);
     const safeActivity = ['typing', 'photo', 'video', 'media', 'recording_audio', 'audio'].includes(activity) ? activity : 'typing';
     const entry = {
-      deviceId,
+      roomId,deviceId,
       displayName: String(displayName || ''),
       activity: safeActivity,
       expiresAt: Date.now() + REMOTE_SAFETY_MS,
       timer: null
     };
     entry.timer = setTimeout(() => clearRemoteActivity(roomId, deviceId), REMOTE_SAFETY_MS);
-    remoteActivity.set(roomId, entry);
+    remoteActivity.set(activityKey(roomId,deviceId),entry);
     if (roomId === currentRoomId()) renderRemoteActivity();
   }
 
@@ -320,7 +330,7 @@
     if (!payload || payload.type !== 'typing:update') return;
     const roomId = String(payload.roomId || '');
     const deviceId = String(payload.deviceId || '');
-    if (!roomId || !deviceId) return;
+    if(!roomId||!deviceId||groupRoom(roomId)&&roomId!==currentRoomId())return;
     const activity = String(payload.activity || (payload.typing === true ? 'typing' : ''));
     if (payload.typing === true || activity) setRemoteActivity(roomId, deviceId, payload.displayName, activity || 'typing');
     else clearRemoteActivity(roomId, deviceId);
@@ -337,14 +347,15 @@
     ws.addEventListener('message', handleWsMessage);
     ws.addEventListener('open', () => {
       for (const [roomId, entry] of localMediaUploads) sendMediaPulse(roomId, entry);
-      const input = document.getElementById('msgInput');
+      const input=document.getElementById('groupMsgInput230')||document.getElementById('msgInput');
       if (!hasLocalMediaUpload() && document.activeElement === input && String(input?.value || '').length > 0) pulseLocalTyping(input);
     }, { once: true });
   }
 
   function syncRoomTransition() {
     const roomId = currentRoomId();
-    if (activeTypingRoomId && activeTypingRoomId !== roomId) stopLocalTyping(activeTypingRoomId);
+    if(activeTypingRoomId&&activeTypingRoomId!==roomId)stopLocalTyping(activeTypingRoomId);
+    for(const e of remoteActivity.values())if(groupRoom(e.roomId)&&e.roomId!==roomId)clearRemoteActivity(e.roomId,e.deviceId);
     if (!renderRemoteActivity() && !isRoomClosed() && baseRenderPresenceStatus) {
       try { baseRenderPresenceStatus(); } catch {}
     }
@@ -361,17 +372,17 @@
   }
 
   document.addEventListener('input', (event) => {
-    if (event.target?.id !== 'msgInput' || !event.isTrusted) return;
+    if(!['msgInput','groupMsgInput230'].includes(event.target?.id)||!event.isTrusted) return;
     pulseLocalTyping(event.target);
   }, true);
 
   document.addEventListener('submit', (event) => {
-    if (event.target?.id !== 'sendForm') return;
+    if(!['sendForm','groupSendForm230'].includes(event.target?.id)) return;
     stopLocalTyping();
   }, true);
 
   document.addEventListener('focusout', (event) => {
-    if (event.target?.id !== 'msgInput') return;
+    if(!['msgInput','groupMsgInput230'].includes(event.target?.id)) return;
     scheduleStop();
   }, true);
 
@@ -380,8 +391,7 @@
       stopLocalTyping();stopAllLocalMedia();
     } else if (event.lastType === 'foreground') {
       attachCurrentWs();
-      const entry = remoteActivity.get(currentRoomId());
-      if (entry?.expiresAt > Date.now()) renderRemoteActivity();
+      renderRemoteActivity();
     } else if (event.lastType === 'offline') {
       typingStarted=false;lastStartSentAt=0;clearStopTimer();
       for(const entry of localMediaUploads.values()){
@@ -401,5 +411,7 @@
     if (event?.detail?.stage === 'ready' || event?.detail?.stage === 'left') syncRoomTransition();
   }, { passive: true });
 
+  window.addEventListener('fpchat:account-change',()=>{stopLocalTyping();stopAllLocalMedia();for(const e of remoteActivity.values())clearTimeout(e.timer);remoteActivity.clear();});
+  window.FPTyping230=Object.freeze({transition:syncRoomTransition,render:renderRemoteActivity,stop:stopLocalTyping});
   attachCurrentWs();
 })();

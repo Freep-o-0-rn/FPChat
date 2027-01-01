@@ -3079,7 +3079,7 @@ function renderMediaPreviewModal(){
  const saveGIF=canSaveGIF&&root.querySelector('.fp-media228-save input');if(saveGIF)saveGIF.onchange=()=>{if(!preview.started)preview.saveGIF228=saveGIF.checked;};
  const captionInput=root.querySelector('.media-caption-input');captionInput.readOnly=locked;root.querySelector('.media-caption-input').oninput=e=>{if(!preview.started){if(window.FPMediaSend170?.isTracked(preview))window.FPMediaSend170.editCaption229(preview,e.target.value);else preview.caption=e.target.value;}};
  root.querySelector('.media-send-btn').onclick=()=>sendMediaFromPreview(root);
- if(!locked&&!preview.media230)window.FPScheduled193?.bindMedia(root,preview);
+ if(!locked)window.FPScheduled193?.bindMedia(root,preview);
  if(selection&&!locked){captionInput.focus({preventScroll:true});captionInput.setSelectionRange(selection[0],selection[1],selection[2]);captionInput.scrollTop=selection[3];}
  window.FPMediaSend170?.updatePreview(preview);
 }

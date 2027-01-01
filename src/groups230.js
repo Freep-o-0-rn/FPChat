@@ -197,6 +197,36 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
       if(extra)sendInvalidation(extra,id,keys);
     });
   }
+  // The existing typing server owns heartbeat/expiry/socket cleanup. This
+  // adapter only authorises current group members and projects safe identities.
+  function activityMember(g,p){
+    const account=accountFor(p);
+    if(account&&account.principal!==p)return null;
+    const aliases=account?ownerDevices(account.account):[p];
+    if(banned(g,{aliases})||aliases.some(id=>id!==p&&member(g.id,id)))return null;
+    return member(g.id,p);
+  }
+  function activitySocket(g,m,ws){return ws.deviceId===m.principal&&ws.readyState===1&&ws.visible===true&&ws.activeGroup230===g.id&&
+    (m.guest?ws.groupGuestVerified230:ws.session200&&ws.expires200>now());}
+  const groupActivity={
+    authorize(ws,id,activity){
+      try{const g=findGroup(id),m=activityMember(g,ws.deviceId),right={typing:'text',photo:'photo_video',video:'photo_video',media:'photo_video',recording_audio:'voice',audio:'voice'}[activity];
+        if(!m||m.anonymous||!right||!canMember(g,m,right)||!activitySocket(g,m,ws))return null;
+        return {name:memberDto(m).name};
+      }catch{return null;}
+    },
+    broadcast(id,principal,activity){
+      try{const g=findGroup(id),sender=activityMember(g,principal);if(!sender||sender.anonymous)return;
+        for(const target of activeMembers(id)){
+          if(target.id===sender.id||!activityMember(g,target.principal))continue;
+          const hidden=photoAccess.relation(target.principal,principal).blocked;
+          if(!presencePrivacy.project({device_id:principal,online:true},target.principal,{hidden,nowMs:now()}).online)continue;
+          const payload=JSON.stringify({type:'typing:update',roomId:'group230:'+id,deviceId:sender.id,displayName:memberDto(sender).name,typing:!!activity,activity:activity||null});
+          for(const ws of sockets.get(target.principal)||[])if(activitySocket(g,target,ws))try{ws.send(payload);}catch{}
+        }
+      }catch{}
+    }
+  };
   const touch=(g,change=false)=>{const result=sql('UPDATE groups230 SET revision=revision+1,membership_revision=membership_revision+?,updated=? WHERE id=?').run(change?1:0,now(),g.id);notify(g.id,null,change);return result;};
   const event=(p,g,action,ref,payload={})=>events.add({
     deviceId:p,eventType:'group230_'+action,refType:'group230',refId:ref,
@@ -331,7 +361,7 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
     const a=actor(req,b);limit?.('groups230-principal:'+a.principal,240);return fn(a,b,req);
   });
   const messaging=require('./groups230-messaging').installMessaging({
-    db,roomQueries,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,
+    db,roomQueries,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,notifyPersonal:(g,m)=>queueMicrotask(()=>{if(db.open)sendInvalidation(m.principal,g.id);}),
     notifyMessage:(groupId,messageId,sender)=>queueMicrotask(()=>{if(db.open)notifyGroupMessage?.({groupId,messageId,sender});})
   });
   route('create',(a,b)=>tx(()=>{
@@ -360,6 +390,12 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
     const g=findGroup(b.id),m=mine(g,a);
     if(!m){check(g.kind!=='private','GROUP_NOT_FOUND',404);return {group:publicDto(g,a)};}
     mustNotBan(g,a);return {group:fullDto(g,a,m)};
+  });
+  route('thread/mention-candidates',(a,b)=>{
+    const g=findGroup(b.id),m=needMember(g,a);
+    check(canMember(g,m,'text'),'GROUP_FORBIDDEN',403);
+    return {people:activeMembers(g.id).filter(target=>target.id!==m.id&&!target.anonymous&&!!activityMember(g,target.principal)&&!photoAccess.relation(m.principal,target.principal).blocked)
+      .map(memberDto).filter(target=>!!target.username).map(target=>({id:target.id,name:target.name,username:target.username}))};
   });
   route('members',(a,b)=>{
     const g=findGroup(b.id),m=needMember(g,a);
@@ -634,6 +670,6 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
     check(policy.owner(a.principal)===policy.owner(device,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
     messaging.authorizeForward(a,source,kind);
   }
-  return {authorizeRoomForward,close:()=>{clearInterval(purge);messaging.close();}};
+  return {authorizeRoomForward,groupActivity,tickScheduled:messaging.tickScheduled,close:()=>{clearInterval(purge);messaging.close();}};
 }
 module.exports={ensureGroups230,installGroups230,ADMIN_RIGHTS,MEMBER_RIGHTS,DEFAULT_RIGHTS,LIMIT};

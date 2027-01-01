@@ -348,7 +348,7 @@
     back(){
       if(window.FPMediaGallery217?.back())return true;
       if(animation192?.committing)return true;
-      const route=resolve192();if(!route)return false;
+      const route=resolve192();if(!route)return !!window.FPChatPresentation230?.dismissMentions();
       restore192();swipe=null;route.close();return true;
     }
   });

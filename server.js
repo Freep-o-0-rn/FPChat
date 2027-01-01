@@ -1627,7 +1627,7 @@ installTypingServer({
   q,
   sendToRoomParticipants,
   isRoomOpen,
-  userBlocks: fpUserBlocks165
+  userBlocks: fpUserBlocks165,groupActivity:accounts200.groupActivity230
 });
 installUsernameServer({
   app,
@@ -1681,7 +1681,7 @@ installVoiceServer({
 
 require('./src/scheduled-messages193').installScheduled193({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, messageToDto,
-  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,
+  broadcastRoomMessage, broadcastUnreadState, sendPushForMessage, cleanupMedia:cleanupPendingMediaFiles179,tickGroupScheduled:accounts200.tickGroupScheduled230,
   mediaThumbnailUrl:media=>media.media_kind==='file'?null:`${domainMigration195 ? '' : PUBLIC_BASE_URL || ''}/api/media/${media.public_id}/thumb`
 });
 

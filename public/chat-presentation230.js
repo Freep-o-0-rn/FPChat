@@ -51,8 +51,50 @@
     bubble.className=group?'fp-g230-bubble bubble':'bubble';
     row.append(bubble);return {row,bubble};
   }
-  function textMarkup(value,group=false){return '<div class="'+(group?'fp-g230-text ':'')+'message-text">'+escape(value)+'</div>';}
-  function textNode(value,group=false){const node=document.createElement('div');node.className=(group?'fp-g230-text ':'')+'message-text';node.textContent=String(value??'');return node;}
+  // Mentions remain encrypted message text. Render them consistently without
+  // creating executable links or exposing a hidden identity to the server.
+  function mentionMarkup(value){
+    const text=String(value??''),re=/(^|[^\p{L}\p{N}_@])(@[a-z0-9_]{1,32})(?![a-z0-9_])/giu;
+    let out='',last=0;
+    for(const m of text.matchAll(re)){out+=escape(text.slice(last,m.index))+escape(m[1])+'<span class="fp-mention230">'+escape(m[2])+'</span>';last=m.index+m[0].length;}
+    return out+escape(text.slice(last));
+  }
+  function textMarkup(value,group=false){return '<div class="'+(group?'fp-g230-text ':'')+'message-text">'+mentionMarkup(value)+'</div>';}
+  function textNode(value,group=false){const node=document.createElement('div');node.className=(group?'fp-g230-text ':'')+'message-text';const text=String(value??'');if(text.includes('@'))node.innerHTML=mentionMarkup(text);else node.textContent=text;return node;}
+  let mentionPopup=null;
+  function dismissMentions(){
+    if(!mentionPopup)return false;
+    const close=mentionPopup.dismiss;mentionPopup=null;close();return true;
+  }
+  function bindMentions(input,{current,signal,candidates}){
+    if(!input||signal?.aborted)return;
+    let ticket=0,timer=null,popup=null;
+    const context=()=>{const end=input.selectionStart??0;if(end!==input.selectionEnd)return null;
+      const found=/(^|[^\p{L}\p{N}_@])@([a-z0-9_]{0,32})$/iu.exec(input.value.slice(0,end));return found?{end,start:end-found[2].length-1,q:found[2].toLowerCase()}:null;};
+    const hide=()=>{++ticket;clearTimeout(timer);popup?.remove();if(mentionPopup?.node===popup)mentionPopup=null;popup=null;};
+    function update(){
+      hide();const token=context();if(!token||!current()||document.activeElement!==input||input.disabled)return;
+      const id=ticket;
+      timer=setTimeout(async()=>{
+        let people;try{people=await candidates();}catch{return;}
+        const now=context();if(!now||id!==ticket||!current()||document.activeElement!==input||now.end!==token.end||now.q!==token.q)return;
+        const matches=people.filter(p=>/^[a-z0-9_]{1,32}$/i.test(p.username||'')&&p.username.toLowerCase().startsWith(now.q)).slice(0,6);
+        if(!matches.length)return;
+        dismissMentions();popup=document.createElement('div');popup.className='fp-mention230-list';popup.setAttribute('aria-label','Упоминания');
+        for(const p of matches){
+          const b=document.createElement('button');b.type='button';b.textContent=(p.name?p.name+' · ':'')+'@'+p.username;
+          b.addEventListener('pointerdown',e=>e.preventDefault());
+          b.onclick=()=>{const t=context();if(!t||!current())return hide();input.setRangeText('@'+p.username+' ',t.start,t.end,'end');hide();input.focus();input.dispatchEvent(new Event('input',{bubbles:true}));};
+          popup.append(b);
+        }
+        input.closest('form')?.before(popup);mentionPopup={node:popup,dismiss:hide};
+      },180);
+    }
+    input.addEventListener('input',update,{signal});input.addEventListener('blur',hide,{signal});
+    input.addEventListener('compositionstart',hide,{signal});input.addEventListener('compositionend',update,{signal});
+    input.closest('form')?.addEventListener('submit',hide,{signal,capture:true});
+    signal?.addEventListener('abort',hide,{once:true});
+  }
   function replyMarkup({id,author,preview,group=false}){
     return '<button type="button" class="reply-block" data-'+(group?'reply-message230':'reply-message-id')+'="'+escape(id)+'"><div class="reply-block-author">'+escape(author)+'</div><div class="reply-block-preview">'+escape(preview)+'</div></button>';
   }
@@ -60,5 +102,5 @@
     const detail={read:['read','#3390ec','Прочитано'],delivered:['read','#9aa0a6','Доставлено'],sent:['sent','currentColor','Отправлено']}[status]||['pending','currentColor','Отправляется'];
     return '<span class="fp-chat-receipt230" data-fp-receipt230="'+escape(status)+'" role="img" aria-label="'+detail[2]+'" style="color:'+detail[1]+'">'+icon(detail[0])+'</span>';
   }
-  window.FPChatPresentation230=Object.freeze({headerMarkup,badge,withRefresh,messageShell,textMarkup,textNode,replyMarkup,icon,menuIcon,receipt});
+  window.FPChatPresentation230=Object.freeze({headerMarkup,badge,withRefresh,messageShell,textMarkup,textNode,mentionMarkup,bindMentions,dismissMentions,replyMarkup,icon,menuIcon,receipt});
 })();

@@ -51,6 +51,19 @@ function ensureMessaging(db){
     CREATE INDEX IF NOT EXISTS group_attachments230_message ON group_attachments230(message_id);
     CREATE INDEX IF NOT EXISTS group_attachments230_cleanup ON group_attachments230(created,message_id);
     CREATE INDEX IF NOT EXISTS group_attachments230_owner ON group_attachments230(group_id,owner,message_id);
+    CREATE TABLE IF NOT EXISTS group_pins230(
+      group_id TEXT NOT NULL REFERENCES groups230(id), message_id INTEGER NOT NULL REFERENCES group_messages230(id),
+      owner TEXT NOT NULL, pinned_at INTEGER NOT NULL, PRIMARY KEY(group_id,message_id,owner)
+    );
+    CREATE INDEX IF NOT EXISTS group_pins230_owner ON group_pins230(group_id,owner);
+    CREATE TABLE IF NOT EXISTS group_scheduled230(
+      group_id TEXT NOT NULL REFERENCES groups230(id), sender TEXT NOT NULL REFERENCES group_members230(id),
+      client_id TEXT NOT NULL, epoch INTEGER NOT NULL, kind TEXT NOT NULL, sealed TEXT NOT NULL,
+      attachments TEXT NOT NULL, reply_id INTEGER, due_ms INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+      error TEXT, retry_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(group_id,sender,client_id), FOREIGN KEY(group_id,epoch) REFERENCES group_epochs230(group_id,epoch)
+    );
+    CREATE INDEX IF NOT EXISTS group_scheduled230_due ON group_scheduled230(due_ms,retry_at) WHERE error IS NULL;
     CREATE TABLE IF NOT EXISTS group_reads230(
       message_id INTEGER NOT NULL REFERENCES group_messages230(id), member_id TEXT NOT NULL REFERENCES group_members230(id),
       read_at INTEGER NOT NULL, PRIMARY KEY(message_id,member_id)
@@ -64,10 +77,15 @@ function ensureMessaging(db){
       muted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(group_id,member_id)
     );
   `);
+  if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="scheduled"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 0");
+  // Consume legacy single shared pin atomically; restarts must not recreate a removed pin.
+  db.transaction(()=>{
+    db.exec("INSERT OR IGNORE INTO group_pins230(group_id,message_id,owner,pinned_at) SELECT t.group_id,m.id,'',m.created FROM group_threads230 t JOIN group_messages230 m ON m.group_id=t.group_id AND m.id=t.pin_message WHERE m.deleted=0; UPDATE group_threads230 SET pin_message=NULL,pin_epoch=NULL WHERE pin_message IS NOT NULL");
+  }).immediate();
   if(!db.prepare("PRAGMA table_info(group_messages230)").all().some(c=>c.name==="forward_author"))db.exec("ALTER TABLE group_messages230 ADD COLUMN forward_author TEXT");
 }
 function installMessaging(ctx){
-  const {db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage,memberDto,audit,fullDto,idName,accountFor,banned,notify,notifyMessage}=ctx;
+  const {db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,notifyPersonal,notifyMessage}=ctx;
   ensureMessaging(db);
   const dir=path.resolve(process.env.FPCHAT_UPLOAD_DIR||path.join(__dirname,'../data/uploads'),'groups230');
   fs.mkdirSync(dir,{recursive:true});
@@ -190,6 +208,13 @@ function installMessaging(ctx){
       return false;
     }catch{return true;}
   }
+  function pinRows(g,m){
+    return sql(`SELECT r.id,r.edited,max(p.owner='') shared,max(p.owner=?) personal
+      FROM group_pins230 p JOIN group_messages230 r ON r.id=p.message_id AND r.group_id=p.group_id
+      WHERE p.group_id=? AND (p.owner='' OR p.owner=?) AND r.deleted=0 AND r.epoch>=?
+      GROUP BY r.id ORDER BY r.id`).all(m.id,g.id,m.id,m.history_floor);
+  }
+  function pins(g,m){return pinRows(g,m).map(r=>({messageId:r.id,shared:!!r.shared,personal:!!r.personal,message:dto(g,m,msg(g,r.id))}));}
   function preview(g,m){
     const last=sql('SELECT * FROM group_messages230 WHERE group_id=? AND epoch>=? AND deleted=0 ORDER BY id DESC LIMIT 1').get(g.id,m.history_floor);
     const unread=sql(`SELECT count(*) n,min(id) first FROM group_messages230 x WHERE group_id=? AND epoch>=? AND deleted=0 AND sender!=?
@@ -263,7 +288,7 @@ function installMessaging(ctx){
     const pending=sql(`SELECT DISTINCT r.epoch FROM group_key_requests230 r JOIN group_envelopes230 x ON x.group_id=r.group_id AND x.epoch=r.epoch
       JOIN group_members230 m ON m.id=r.recipient WHERE r.group_id=? AND x.recipient=? AND m.active=1 AND m.history_floor<=r.epoch
       ORDER BY r.epoch DESC LIMIT 4`).all(g.id,m.id).map(x=>x.epoch);
-    const pin=t.pin_message?msg(g,t.pin_message):null;
+    const pinned=pinRows(g,m);
     // Refresh just the visible single-reader receipts when the existing
     // always-show setting requests them, without fetching the history again.
     const readPolicy=[];
@@ -276,14 +301,16 @@ function installMessaging(ctx){
       }
     }
     return {group:fullDto(g,a,m),messages:selected.map(r=>dto(g,m,r)),change:next,more,readPolicy,
-      pin:pin&&pin.epoch>=m.history_floor&&!pin.deleted?pin.id:null,pendingEpochs:pending,
+      pin:pinned.filter(p=>p.shared).at(-1)?.id||null,
+      pinsVersion:JSON.stringify(pinned.map(p=>[p.id,p.shared,p.personal,p.edited])),scheduledCount:sql("SELECT count(*) n FROM group_scheduled230 WHERE group_id=? AND sender=? AND epoch>=?").get(g.id,m.id,m.history_floor).n,pendingEpochs:pending,
       epochReady:!!envelope(g.id,g.membership_revision,m.id),preview:preview(g,m)};
   }));
   route('thread/message',(a,b)=>{const {g,m}=getMember(a,b);return {message:dto(g,m,visible(g,m,b.messageId))};});
-  route('thread/send',(a,b)=>tx(()=>{
+  function prepareSend(a,b,{scheduled=false,fromQueue=false}={}){
     const {g,m}=getMember(a,b),client=uuid(b.clientId),e=int(b.epoch);
     const existing=sql('SELECT * FROM group_messages230 WHERE group_id=? AND sender=? AND client_id=?').get(g.id,m.id,client);
-    if(existing){check(existing.epoch>=m.history_floor,'GROUP_HISTORY_FORBIDDEN',403);return {message:dto(g,m,existing),...structured.result(g,m,existing),duplicate:true};}
+    if(existing){check(existing.epoch>=m.history_floor,'GROUP_HISTORY_FORBIDDEN',403);return {g,m,existing};}
+    if(!fromQueue&&!scheduled)check(!scheduledRow(g,m,client),'GROUP_MESSAGE_CONFLICT',409);
     const kind=b.kind;
     check(['text',...KIND,'location','checklist'].includes(kind),'GROUP_VALUE');
     allowCurrent(g,m,e,kind);packed(b.sealed,MAX_BODY);
@@ -294,10 +321,13 @@ function installMessaging(ctx){
     check(reference?kind==='gif_sticker'&&files.length===0:KIND.includes(kind)?files.length>0:files.length===0,'GROUP_ATTACHMENT');
     for(const file of files){
       const f=sql('SELECT * FROM group_attachments230 WHERE id=?').get(uuid(file));
-      check(f&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&f.kind===kind,'GROUP_ATTACHMENT',409);
+      check(f&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&!!f.scheduled===fromQueue&&f.kind===kind,'GROUP_ATTACHMENT',409);
     }
     let reply=null,forwarded=null,forwardAuthor=null;
-    if(b.replyId!=null)reply=visible(g,m,b.replyId).id;
+    if(b.replyId!=null){
+      if(fromQueue){const r=msg(g,int(b.replyId));if(r&&!r.deleted&&r.epoch>=m.history_floor)reply=r.id;}
+      else reply=visible(g,m,b.replyId).id;
+    }
     if(b.forward){
       check(!structured.kinds.has(kind),'GROUP_FORWARD_TYPE',403);
       check(canMember(g,m,'forward'),'GROUP_FORBIDDEN',403);
@@ -314,6 +344,11 @@ function installMessaging(ctx){
         forwarded=b.forward.hidden?'':row.forwarded??publicSender(row,src,sm).name;
       }
     }
+    return {g,m,client,e,kind,initial,files,reply,forwarded,forwardAuthor};
+  }
+  function sendPrepared(prepared,b){
+    const {g,m,existing,client,e,kind,initial,files,reply,forwarded,forwardAuthor}=prepared;
+    if(existing)return {message:dto(g,m,existing),...structured.result(g,m,existing),duplicate:true};
     if(!canMember(g,m,'bypass_slow')&&g.slow_seconds>0){
       const last=sql('SELECT created FROM group_messages230 WHERE group_id=? AND sender=? ORDER BY created DESC LIMIT 1').get(g.id,m.id);
       check(!last||last.created+g.slow_seconds*1000<=now(),'GROUP_SLOW_MODE',429);
@@ -321,10 +356,84 @@ function installMessaging(ctx){
     const change=seq(g),stamp=now();
     const id=Number(sql(`INSERT INTO group_messages230(group_id,client_id,sender,epoch,kind,sealed,anonymous,created,reply_id,forwarded,forward_author,change_seq)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(g.id,client,m.id,e,kind,b.sealed,m.anonymous&&canMember(g,m,'anonymous')?1:0,stamp,reply,forwarded,forwardAuthor,change).lastInsertRowid);
-    for(const f of files)sql('UPDATE group_attachments230 SET message_id=? WHERE id=?').run(id,f);
+    for(const f of files)sql('UPDATE group_attachments230 SET message_id=?,scheduled=0 WHERE id=?').run(id,f);
     structured.write(g,id,kind,initial);
     const created=msg(g,id);notify(g.id);notifyMessage?.(g.id,id,m.id);return {message:dto(g,m,created),...structured.result(g,m,created),duplicate:false};
+  }
+  route('thread/send',(a,b)=>tx(()=>sendPrepared(prepareSend(a,b),b)));
+  // Sender-only durable queue. Its due worker is called by the EXISTING 193
+  // scheduler; publication uses the same group send executor (including epoch,
+  // visibility and slow-mode checks), never re-encrypts on the server.
+  const scheduledRow=(g,m,client)=>sql('SELECT * FROM group_scheduled230 WHERE group_id=? AND sender=? AND client_id=?').get(g.id,m.id,client);
+  const queueDto=r=>({clientId:r.client_id,epoch:r.epoch,kind:r.kind,sealed:r.sealed,replyToMessageId:r.reply_id,dueAt:r.due_ms,revision:r.revision,error:r.error,type:r.kind==='text'?'text':'media',media:JSON.parse(r.attachments).map(id=>({id,media_kind:r.kind==='files'?'file':r.kind==='voice'?'audio':r.kind==='gif_sticker'?'gif':'media'}))});
+  const queueTime=v=>{check(Number.isSafeInteger(v)&&v>now()&&v<=now()+366*DAY,'INVALID_CONTENT_OR_TIME');return v;};
+  const queueDelete=r=>sql('DELETE FROM group_scheduled230 WHERE group_id=? AND sender=? AND client_id=?').run(r.group_id,r.sender,r.client_id);
+  function discardScheduled(r){
+    const removed=[];for(const id of JSON.parse(r.attachments))if(sql('DELETE FROM group_attachments230 WHERE id=? AND group_id=? AND owner=? AND message_id IS NULL AND scheduled=1').run(id,r.group_id,r.sender).changes)removed.push(id);
+    queueDelete(r);
+    queueMicrotask(()=>{for(const id of removed)try{fs.unlinkSync(fileName(id));}catch{}});
+  }
+  route('scheduled/list',(a,b)=>{
+    const {g,m}=getMember(a,b);
+    return {items:sql('SELECT * FROM group_scheduled230 WHERE group_id=? AND sender=? AND epoch>=? ORDER BY due_ms,client_id').all(g.id,m.id,m.history_floor).map(queueDto),serverTime:now()};
+  });
+  route('scheduled/create',(a,b)=>tx(()=>{
+    const {g,m}=getMember(a,b),client=uuid(b.clientId);
+    const existing=scheduledRow(g,m,client);
+    if(existing){check(existing.epoch>=m.history_floor,'GROUP_HISTORY_FORBIDDEN',403);return {item:queueDto(existing)};}
+    const prepared=prepareSend(a,b,{scheduled:true});
+    if(prepared.existing)return {published:true};
+    check(['text','photo_video','files','gif_sticker'].includes(prepared.kind)&&!b.forward&&!b.expressionRef,'GROUP_VALUE');
+    const due=queueTime(b.dueAt);
+    check(sql('SELECT count(*) n FROM group_scheduled230 WHERE group_id=? AND sender=?').get(g.id,m.id).n<100,'QUEUE_LIMIT',409);
+    sql('INSERT INTO group_scheduled230(group_id,sender,client_id,epoch,kind,sealed,attachments,reply_id,due_ms) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(g.id,m.id,client,prepared.e,prepared.kind,b.sealed,JSON.stringify(prepared.files),prepared.reply,due);
+    for(const id of prepared.files)check(sql('UPDATE group_attachments230 SET scheduled=1 WHERE id=? AND scheduled=0 AND message_id IS NULL').run(id).changes===1,'GROUP_ATTACHMENT',409);
+    return {item:queueDto(scheduledRow(g,m,client))};
   }));
+  function publishScheduled(a,row){
+    const payload={id:row.group_id,clientId:row.client_id,epoch:row.epoch,kind:row.kind,sealed:row.sealed,replyId:row.reply_id,attachments:JSON.parse(row.attachments)};
+    const result=sendPrepared(prepareSend(a,payload,{fromQueue:true}),payload);
+    queueDelete(row);return result;
+  }
+  function scheduledActor(row){
+    const m=byMember(row.group_id,row.sender);
+    check(m?.active,'GROUP_MEMBER_REQUIRED',403);
+    const a=accountFor(m.principal);
+    check(!a||a.principal===m.principal,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+    return {principal:m.principal,account:a?.account||null,aliases:a?ownerDevices(a.account):[m.principal]};
+  }
+  route('scheduled/update',(a,b)=>tx(()=>{
+    const {g,m}=getMember(a,b),row=scheduledRow(g,m,uuid(b.clientId));
+    check(row&&row.epoch>=m.history_floor,'NOT_FOUND',404);check(row.revision===b.revision,'REVISION_CONFLICT',409);
+    if(b.sendNow===true){const res=publishScheduled(a,row);return {published:true,messageId:res.message.id};}
+    const epoch=int(b.epoch);
+    // Media ciphertext is bound to the original epoch in its AAD. Never
+    // publish old-epoch attachments as new-epoch content.
+    check(row.kind==='text'||row.epoch===epoch,'GROUP_EPOCH_CHANGED',409);
+    allowCurrent(g,m,epoch,row.kind);packed(b.sealed,MAX_BODY);const due=queueTime(b.dueAt);
+    sql('UPDATE group_scheduled230 SET epoch=?,sealed=?,due_ms=?,revision=revision+1,error=NULL,retry_at=0 WHERE group_id=? AND sender=? AND client_id=?')
+      .run(epoch,b.sealed,due,g.id,m.id,row.client_id);
+    return {item:queueDto(scheduledRow(g,m,row.client_id))};
+  }));
+  route('scheduled/delete',(a,b)=>tx(()=>{
+    const {g,m}=getMember(a,b),row=scheduledRow(g,m,uuid(b.clientId));
+    check(row&&row.epoch>=m.history_floor,'NOT_FOUND',404);check(row.revision===b.revision,'REVISION_CONFLICT',409);discardScheduled(row);return {};
+  }));
+  function tickScheduled(){
+    if(!db.open)return;
+    for(const row of sql('SELECT * FROM group_scheduled230 WHERE error IS NULL AND due_ms<=? AND retry_at<=? ORDER BY due_ms LIMIT 100').all(now(),now())){
+      try{tx(()=>{const live=sql('SELECT * FROM group_scheduled230 WHERE group_id=? AND sender=? AND client_id=?').get(row.group_id,row.sender,row.client_id);if(live&&live.revision===row.revision)publishScheduled(scheduledActor(live),live);});}
+      catch(e){
+        const code=e.code||e.message;
+        // A temporary slow-mode limit should delay, not drop, the message.
+        if(code==='GROUP_SLOW_MODE')sql('UPDATE group_scheduled230 SET retry_at=? WHERE group_id=? AND sender=? AND client_id=? AND revision=?').run(now()+1000,row.group_id,row.sender,row.client_id,row.revision);
+        else if(['GROUP_EPOCH_CHANGED','GROUP_FORBIDDEN','GROUP_MEMBER_REQUIRED','GROUP_NOT_FOUND','GROUP_IDENTITY_MIGRATION_REQUIRED','GROUP_ATTACHMENT','GROUP_HISTORY_FORBIDDEN'].includes(code))
+          sql('UPDATE group_scheduled230 SET error=?,revision=revision+1 WHERE group_id=? AND sender=? AND client_id=? AND revision=?').run(code,row.group_id,row.sender,row.client_id,row.revision);
+        else console.warn('[group scheduled193] retry next tick',code);
+      }
+    }
+  }
   route('thread/edit',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
     check(row.sender===m.id&&row.epoch===g.membership_revision&&!structured.kinds.has(row.kind),'GROUP_FORBIDDEN',403);
@@ -340,16 +449,28 @@ function installMessaging(ctx){
     sql('UPDATE group_messages230 SET deleted=1,sealed=?,change_seq=? WHERE id=?').run('',seq(g),row.id);
     sql('DELETE FROM group_reactions230 WHERE message_id=?').run(row.id);
     sql('DELETE FROM group_attachments230 WHERE message_id=?').run(row.id);
-    sql('UPDATE group_threads230 SET pin_message=NULL,pin_epoch=NULL WHERE group_id=? AND pin_message=?').run(g.id,row.id);
+    sql('DELETE FROM group_pins230 WHERE group_id=? AND message_id=?').run(g.id,row.id);
     if(row.sender!==m.id)audit(g,m,'delete_message',String(row.id));
     queueMicrotask(()=>{for(const f of attachments)try{fs.unlinkSync(fileName(f.id));}catch{}});
     notify(g.id);return {message:dto(g,m,msg(g,row.id))};
   }));
+  route('thread/pins',(a,b)=>{const {g,m}=getMember(a,b);return {pins:pins(g,m)};});
   route('thread/pin',(a,b)=>tx(()=>{
-    const {g,m}=getMember(a,b);check(canMember(g,m,'pin'),'GROUP_FORBIDDEN',403);
-    const row=b.messageId==null?null:visible(g,m,b.messageId);thread(g);
-    sql('UPDATE group_threads230 SET pin_message=?,pin_epoch=? WHERE group_id=?').run(row?.id||null,row?.epoch||null,g.id);
-    audit(g,m,'pin',row?String(row.id):null);notify(g.id);return {};
+    const {g,m}=getMember(a,b),scope=b.scope??'shared',action=b.action??(b.messageId==null?'remove':'add');
+    check(['shared','personal'].includes(scope)&&['add','remove'].includes(action),'GROUP_VALUE');
+    if(scope==='shared')check(canMember(g,m,'pin'),'GROUP_FORBIDDEN',403);
+    const owner=scope==='shared'?'':m.id;
+    const id=b.messageId??(scope==='shared'?pinRows(g,m).filter(p=>p.shared).at(-1)?.id:null);
+    const row=id==null?null:visible(g,m,id);
+    check(row||action==='remove','GROUP_VALUE');let changed=false;
+    if(row&&action==='add'){
+      const already=sql('SELECT 1 FROM group_pins230 WHERE group_id=? AND message_id=? AND owner=?').get(g.id,row.id,owner);
+      if(!already){check(sql('SELECT count(*) n FROM group_pins230 WHERE group_id=? AND owner=?').get(g.id,owner).n<100,'GROUP_PIN_LIMIT',409);changed=!!sql('INSERT INTO group_pins230 VALUES(?,?,?,?)').run(g.id,row.id,owner,now()).changes;}
+    }else if(row)changed=!!sql('DELETE FROM group_pins230 WHERE group_id=? AND message_id=? AND owner=?').run(g.id,row.id,owner).changes;
+    if(changed&&scope==='shared'){audit(g,m,'pin',row?String(row.id):null,{action});notify(g.id);}
+    if(changed&&scope==='personal')notifyPersonal?.(g,m);
+    // No group broadcast or public audit entry for personal pins.
+    return {pins:pins(g,m)};
   }));
   route('thread/react',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
@@ -382,7 +503,7 @@ function installMessaging(ctx){
   route('attachment/upload',(a,b)=>{
     const {g,m}=getMember(a,b),e=int(b.epoch),client=uuid(b.clientId),kind=b.kind;check(KIND.includes(kind),'GROUP_VALUE');allowCurrent(g,m,e,kind);
     const ciphertext=packed(b.sealed,MAX_FILE+16,17),id=random();
-    check(sql('SELECT count(*) n FROM group_attachments230 WHERE group_id=? AND owner=? AND message_id IS NULL').get(g.id,m.id).n<12,'GROUP_ATTACHMENT_LIMIT',409);
+    check(sql('SELECT count(*) n FROM group_attachments230 WHERE group_id=? AND owner=? AND message_id IS NULL AND scheduled=0').get(g.id,m.id).n<12,'GROUP_ATTACHMENT_LIMIT',409);
     check(sql('SELECT COALESCE(sum(size),0) n FROM group_attachments230 WHERE group_id=?').get(g.id).n+Buffer.byteLength(ciphertext)<=512*1024*1024,'GROUP_STORAGE_LIMIT',409);
     try{
       // UUID path, encrypted bytes only. Create exclusively; no overwrite.
@@ -404,18 +525,20 @@ function installMessaging(ctx){
   });
   route('attachment/cancel',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),id=uuid(b.attachmentId);
-    const removed=sql('DELETE FROM group_attachments230 WHERE id=? AND group_id=? AND owner=? AND message_id IS NULL').run(id,g.id,m.id);
+    const removed=sql('DELETE FROM group_attachments230 WHERE id=? AND group_id=? AND owner=? AND message_id IS NULL AND scheduled=0').run(id,g.id,m.id);
     if(removed.changes)queueMicrotask(()=>{try{fs.unlinkSync(fileName(id));}catch{}});
     return {};
   }));
   const purge=()=>{
     if(!db.open)return;
+    for(const row of sql(`SELECT s.* FROM group_scheduled230 s JOIN group_members230 m ON m.id=s.sender JOIN groups230 g ON g.id=s.group_id WHERE m.active=0 OR g.state='deleted' OR s.epoch<m.history_floor LIMIT 100`).all())tx(()=>discardScheduled(row));
+    sql("DELETE FROM group_pins230 WHERE owner IN(SELECT id FROM group_members230 WHERE active=0)").run();
     const rows=sql(`SELECT f.id FROM group_attachments230 f JOIN groups230 g ON g.id=f.group_id
-      WHERE (f.message_id IS NULL AND f.created<?) OR g.state='deleted' LIMIT 100`).all(now()-DAY);
+      WHERE (f.message_id IS NULL AND f.scheduled=0 AND f.created<?) OR g.state='deleted' LIMIT 100`).all(now()-DAY);
     for(const f of rows){sql('DELETE FROM group_attachments230 WHERE id=?').run(f.id);try{fs.unlinkSync(fileName(f.id));}catch{}}
     sql("DELETE FROM group_key_requests230 WHERE recipient IN(SELECT id FROM group_members230 WHERE active=0)").run();
   };
   const timer=setInterval(purge,60000);timer.unref();
-  return {preview,authorizeForward,close:()=>clearInterval(timer)};
+  return {preview,authorizeForward,tickScheduled,close:()=>clearInterval(timer)};
 }
 module.exports={installMessaging,ensureMessaging,MAX_FILE,EMOJI};

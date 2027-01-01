@@ -50,10 +50,10 @@ assert(voice.includes("roomId: rec.roomId"),'voice source room capture changed')
 assert(voice.includes("showPreview(data);"),'voice failed-send preview fallback missing');
 assert(!voice.includes('clientMessageId'),'voice must not gain text clientMessageId in 177.16');
 
-assert(typing.includes("if (event.target?.id !== 'msgInput' || !event.isTrusted) return;"),
+assert(typing.includes("if(!['msgInput','groupMsgInput230'].includes(event.target?.id)||!event.isTrusted) return;"),
   'trusted text typing gate changed');
 assert(typing.includes("sendSignal('typing:start', roomId, 'typing')"),'text typing start changed');
-assert(typing.includes("if (event.target?.id !== 'sendForm') return;")&&typing.includes("stopLocalTyping();"),
+assert(typing.includes("if(!['sendForm','groupSendForm230'].includes(event.target?.id)) return;")&&typing.includes("stopLocalTyping();"),
   'text submit typing stop changed');
 assert(typing.includes("beginMediaUpload(media.roomId, media.kind);"),'media activity start transport hook missing');
 assert(typing.includes("finishMediaUpload(media.roomId, media.kind);"),'media activity finish transport hook missing');

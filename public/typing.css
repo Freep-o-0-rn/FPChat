@@ -13,3 +13,12 @@
 @media (prefers-reduced-motion: reduce) {
   #presenceLine.fp-typing-active .fp-typing-label { animation: none; }
 }
+
+.fp-g230-identity small.fp-typing-label {
+  color: var(--accent, #3390ec);
+  font-weight: 650;
+  animation: fp-typing-soft-pulse 1.15s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fp-g230-identity small.fp-typing-label { animation:none; }
+}

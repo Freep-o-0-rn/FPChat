@@ -931,7 +931,7 @@
   });
 
   // Back/Escape must remain responsive during the action-only guard.
-  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,openGroup:node=>openContext(node,node),closeGroup:id=>{if(contextState?.group230?.id!==id)return false;closeContext();return true;},back:()=>{if(!contextState)return false;closeContext();return true;}});
+  window.FPMessageContext216=Object.freeze({copyImage:copyImage217,copyText,openGroup:node=>openContext(node,node),closeGroup:id=>{if(contextState?.group230?.id!==id)return false;closeContext();return true;},back:()=>{if(!contextState)return false;closeContext();return true;}});
 
   window.FPDOM173?.on?.('chat', 'unmounted', () => {
     closeContextBoundary178();

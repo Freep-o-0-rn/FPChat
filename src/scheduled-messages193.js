@@ -1,7 +1,7 @@
 'use strict';
 
 // Durable sender-only queue. Only ciphertext, IV and routing metadata are stored.
-function installScheduled193({app,db,q,isRoomOpen,userBlocks,messageToDto,broadcastRoomMessage,broadcastUnreadState,sendPushForMessage,cleanupMedia,mediaThumbnailUrl}) {
+function installScheduled193({app,db,q,isRoomOpen,userBlocks,messageToDto,broadcastRoomMessage,broadcastUnreadState,sendPushForMessage,cleanupMedia,mediaThumbnailUrl,tickGroupScheduled}) {
   db.exec("CREATE TABLE IF NOT EXISTS scheduled_messages193 (id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, sender_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE, client_id TEXT NOT NULL, ciphertext TEXT NOT NULL, iv TEXT NOT NULL, reply_id INTEGER, due_ms INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1, error TEXT, UNIQUE(room_id,sender_id,client_id)); CREATE INDEX IF NOT EXISTS idx_scheduled193_due ON scheduled_messages193(due_ms) WHERE error IS NULL");
   if(!db.prepare('PRAGMA table_info(scheduled_messages193)').all().some(c=>c.name==='message_type')) db.exec("ALTER TABLE scheduled_messages193 ADD COLUMN message_type TEXT NOT NULL DEFAULT 'text'");
   db.exec("CREATE TABLE IF NOT EXISTS scheduled_media_sent193(room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,sender_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,client_id TEXT NOT NULL,message_id INTEGER NOT NULL,PRIMARY KEY(room_id,sender_id,client_id))");
@@ -136,6 +136,7 @@ function installScheduled193({app,db,q,isRoomOpen,userBlocks,messageToDto,broadc
         try{publish(commit(row.id,Date.now()));}catch(error){console.warn('[scheduled193] retry next tick',error.message);}
       }
     }catch(error){console.warn('[scheduled193] scan failed',error.message);}
+    try{tickGroupScheduled?.();}catch(error){console.warn('[scheduled193] group scan failed',error.message);}
   }
   const timer=setInterval(tick,1000);timer.unref();
   tick();

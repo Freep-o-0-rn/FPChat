@@ -40,7 +40,7 @@
   }
 
   // Build 193: scheduled text uses this existing text-send owner, not a second submit handler.
-  const scheduledForms = new WeakSet();
+  const scheduledForms = new WeakMap();
   let scheduledOverlay = null;
   const scheduleStyle=document.createElement('style');
   scheduleStyle.textContent=
@@ -50,7 +50,11 @@
   document.head.appendChild(scheduleStyle);
   const node193=(tag,cls='',text='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
   const button193=(text,action,cls='')=>{const b=node193('button',cls,text);b.type='button';b.onclick=action;return b;};
-  const live193=a=>scheduledOverlay===a&&contexts.isCurrent(a.context)&&a.form.isConnected&&(!a.media||mediaPreviewState===a.media.preview);
+  const current193=c=>c?.group230?c.current():contexts.isCurrent(c);
+  const device193=c=>c.group230?'group230':roomStoredDevice(c.roomId);
+  const input193=(form,c)=>form.querySelector(c.group230?'#groupMsgInput230':'#msgInput');
+  const snapshot193=(form,c)=>c.group230?c.snapshot():{text:String(input193(form,c)?.value||''),replyId:ensureDraftState(c.roomId).replyTo?.messageId||null};
+  const live193=a=>scheduledOverlay===a&&current193(a.context)&&a.form.isConnected&&(!a.media||mediaPreviewState===a.media.preview);
   const editable193=form=>form.isConnected&&!form.closest('.room-closed,.fp-editing-message')&&!form.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing');
   function close193(){
     const a=scheduledOverlay;if(!a)return;
@@ -78,26 +82,27 @@
   function validScheduledTime193(ms){const now=Date.now();return Number.isSafeInteger(ms)&&ms>now&&ms<=now+366*86400000;}
   const dateError193='Укажите будущую дату и время (не более года).';
   async function request193(context,deviceId,method='GET',id='',body=null,signal){
+    if(context.group230)return context.request(method,id,body,signal);
     const url='/api/rooms/'+encodeURIComponent(context.roomId)+'/scheduled'+(id?'/'+encodeURIComponent(id):'')+(method==='GET'?'?deviceId='+encodeURIComponent(deviceId):'');
     const response=await fetch(url,{method,cache:'no-store',signal,...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceId})})});
     const data=await response.json().catch(()=>null);
     if(!response.ok||!data?.ok)throw Error(data?.error||'NETWORK_ERROR');
     return data;
   }
-  const error193=error=>({MEDIA_UNAVAILABLE:'Вложения недоступны. Выберите их заново.',INVALID_CONTENT_OR_TIME:'Укажите будущее время (не более года) и непустой текст.',REVISION_CONFLICT:'Сообщение изменено. Откройте список заново.',ROOM_UNAVAILABLE:'Чат недоступен для отправки.',NOT_FOUND:'Сообщение уже отправлено или удалено.',QUEUE_LIMIT:'Лимит: 100 сообщений.',ACCESS_REVOKED:'Доступ к чату закрыт.'}[error?.message]||'Не удалось выполнить действие. Попробуйте ещё раз.');
+  const error193=error=>({MEDIA_UNAVAILABLE:'Вложения недоступны. Выберите их заново.',INVALID_CONTENT_OR_TIME:'Укажите будущее время (не более года) и непустой текст.',REVISION_CONFLICT:'Сообщение изменено. Откройте список заново.',ROOM_UNAVAILABLE:'Чат недоступен для отправки.',NOT_FOUND:'Сообщение уже отправлено или удалено.',QUEUE_LIMIT:'Лимит: 100 сообщений.',ACCESS_REVOKED:'Доступ к чату закрыт.',GROUP_EPOCH_CHANGED:'Ключ группы изменился. Перезапланируйте текст; вложения необходимо загрузить заново.',GROUP_FORBIDDEN:'Недостаточно прав для отправки.',GROUP_MEMBER_REQUIRED:'Вы больше не участник группы.',GROUP_SLOW_MODE:'Подождите до следующей отправки.',GROUP_ATTACHMENT:'Вложения недоступны.',GROUP_NOT_FOUND:'Группа недоступна.',GROUP_IDENTITY_MIGRATION_REQUIRED:'Восстановите доступ к группе после переноса профиля.',GROUP_KEY_WAIT:'Ожидание ключа группы.'}[error?.message]||'Не удалось выполнить действие. Попробуйте ещё раз.');
   async function refreshCount193(form,context){
-    const button=form.querySelector('.fp-scheduled193-calendar'),deviceId=roomStoredDevice(context.roomId);
-    if(!button||!deviceId||!contexts.isCurrent(context))return;
+    const button=form.querySelector('.fp-scheduled193-calendar'),deviceId=device193(context);
+    if(!button||!deviceId||!current193(context))return;
     const countRequest=Number(button.dataset.request193||0)+1;button.dataset.request193=String(countRequest);
     try{
       const data=await request193(context,deviceId,'GET','',null,context.signal);
-      if(!contexts.isCurrent(context)||!button.isConnected||Number(button.dataset.request193)!==countRequest)return;
+      if(!current193(context)||!button.isConnected||Number(button.dataset.request193)!==countRequest)return;
       if(data.items.length)button.dataset.count=String(data.items.length);else delete button.dataset.count;
     }catch{}
   }
   function open193(form,context,mode,media=null){
-    if(!contexts.isCurrent(context)||!editable193(form)||sendingForms.has(form))return;
-    const deviceId=roomStoredDevice(context.roomId);if(!deviceId)return;
+    if(!current193(context)||!editable193(form)||sendingForms.has(form)||context.group230&&!context.eligible(mode,!!media))return;
+    const deviceId=device193(context);if(!deviceId)return;
     close193();
     const focused=document.activeElement;if(focused?.matches('input,textarea,[contenteditable]'))focused.blur();
     const root=node193('div','fp-scheduled193-overlay'),panel=node193('section','fp-scheduled193-panel');
@@ -109,8 +114,7 @@
     const fit=()=>{if(!live193(a))return;if(vv){Object.assign(root.style,{inset:'auto',top:vv.offsetTop+'px',left:vv.offsetLeft+'px',width:vv.width+'px',height:vv.height+'px'});}};
     fit();vv?.addEventListener('resize',fit,{signal:a.controller.signal});vv?.addEventListener('scroll',fit,{signal:a.controller.signal});
     context.signal?.addEventListener('abort',()=>{if(scheduledOverlay===a)close193();},{once:true,signal:a.controller.signal});
-    const input=form.querySelector('#msgInput');
-    a.snapshot={text:String(input?.value||''),replyId:ensureDraftState(context.roomId).replyTo?.messageId||null,clientId:crypto.randomUUID()};
+    a.snapshot={...snapshot193(form,context),clientId:crypto.randomUUID()};
     if(mode==='menu'&&(a.media||a.snapshot.text.trim()))menu193(a);else void list193(a);
   }
   function header193(a,title){
@@ -146,13 +150,13 @@
       loading.textContent='';loading.hidden=true;
       if(!data.items.length)a.panel.append(node193('div','','Нет отложенных сообщений'));
       for(const item of data.items){
-        let text;try{text=await decryptText(item.iv,item.ciphertext,a.context.key);}catch{text=null;}
+        let text,plain;try{if(a.context.group230){plain=await a.context.decrypt(item);text=String(plain.text||'');}else text=await decryptText(item.iv,item.ciphertext,a.context.key);}catch{text=null;}
         if(!live193(a)||!loading.isConnected)return;
         const row=node193('div','fp-scheduled193-row'),actions=node193('div','fp-scheduled193-actions');
         row.append(node193('small','',new Date(item.dueAt).toLocaleString('ru-RU')),node193('div','fp-scheduled193-text',text??'Не удалось расшифровать'));
-        if(item.type==='media')row.append(node193('small','','Вложения: '+item.media.length+' · '+item.media.map(m=>m.media_kind==='file'?'Файл':m.media_kind==='video'?'Видео':'Фото').join(', ')));
-        if(item.error)row.append(node193('div','fp-scheduled193-error','Отправка не выполнена: чат недоступен.'));
-        const edit=button193('Изменить',()=>edit193(a,item,text));edit.disabled=text===null;
+        if(item.type==='media')row.append(node193('small','','Вложения: '+item.media.length+' · '+item.media.map(m=>m.media_kind==='file'?'Файл':m.media_kind==='video'?'Видео':m.media_kind==='gif'?'GIF':m.media_kind==='media'?'Медиа':'Фото').join(', ')));
+        if(item.error)row.append(node193('div','fp-scheduled193-error','Отправка не выполнена: '+error193(Error(item.error))));
+        const edit=button193('Изменить',()=>edit193(a,item,text,plain));edit.disabled=text===null||a.context.group230&&!a.context.canEdit(item);
         actions.append(edit,button193('Отправить сейчас',()=>void mutate193(a,item,'PATCH',{sendNow:true})),button193('Удалить',()=>{if(confirm('Удалить отложенное сообщение?'))void mutate193(a,item,'DELETE',{});}));
         row.append(actions);a.panel.append(row);
       }
@@ -168,7 +172,7 @@
     catch(error){if(live193(a))alert(error193(error));}
     finally{a.busy=false;void refreshCount193(a.form,a.context);}
   }
-  function edit193(a,item=null,plain=null){
+  function edit193(a,item=null,plain=null,groupPlain=null){
     if(!live193(a))return;
     header193(a,item?'Изменить сообщение':'Отправить позже');
     const text=node193('textarea');text.value=item?plain:a.snapshot.text;text.setAttribute('aria-label','Текст сообщения');text.maxLength=12000;
@@ -180,42 +184,46 @@
       if(!validScheduledTime193(dueAt)){error.textContent=dateError193;return;}
       if(!value&&item?.type!=='media'){error.textContent='Введите текст сообщения.';return;}
       a.busy=true;save.disabled=true;error.textContent='';
-      const operation=contexts.beginOperation(a.context.roomId,'scheduled-text193');
+      const operation=a.context.group230?null:contexts.beginOperation(a.context.roomId,'scheduled-text193');
       try{
-        const encrypted=await encryptForKey(a.context.key,value);
+        const encrypted=a.context.group230?await a.context.encrypt(value,item,groupPlain,a.snapshot.clientId):await encryptForKey(a.context.key,value);
         if(!live193(a))return;
         const data=await window.FPSendManager177.dispatch(()=>request193(a.context,a.deviceId,item?'PATCH':'POST',item?.clientId||'',{...encrypted,dueAt,...(item?{revision:item.revision}:{clientId:a.snapshot.clientId,replyToMessageId:a.snapshot.replyId})},a.controller.signal));
         if(!data?.ok)return;
         if(!item&&live193(a)){
-          const input=a.form.querySelector('#msgInput'),draft=ensureDraftState(a.context.roomId);
+          if(a.context.group230)a.context.consume(a.snapshot);
+          else {const input=a.form.querySelector('#msgInput'),draft=ensureDraftState(a.context.roomId);
           if(input?.value===a.snapshot.text&&(draft.replyTo?.messageId||null)===a.snapshot.replyId){
             input.value='';draft.text='';draft.replyTo=null;updateReplyComposerBar();window.FPComposer177?.syncUI?.(a.form);autoResizeMessageInput(input);
             void clearDraftOnServer(a.context.roomId);
-          }
+          }}
           close193();
         }else if(live193(a))await list193(a);
       }catch(e){if(live193(a))error.textContent=error193(e);}
-      finally{finish(operation,'complete');a.busy=false;save.disabled=false;void refreshCount193(a.form,a.context);}
+      finally{if(operation)finish(operation,'complete');a.busy=false;save.disabled=false;void refreshCount193(a.form,a.context);}
     },'fp-scheduled193-primary');
     a.panel.append(text,dateWrap,error,save,button193('Назад',()=>item?void list193(a):menu193(a)));
   }
   function bindScheduled193(form,context){
-    if(scheduledForms.has(form))return;
-    const send=form.querySelector('#sendBtn');if(!send)return;
-    scheduledForms.add(form);
+    if(scheduledForms.get(form)===context)return;
+    const send=form.querySelector(context.group230?'#groupSendBtn230':'#sendBtn');if(!send||context.signal?.aborted)return;
+    form.querySelector('.fp-scheduled193-calendar')?.remove();scheduledForms.set(form,context);
     const calendar=button193('',()=>open193(form,context,'list'),'fp-scheduled193-calendar');
     calendar.setAttribute('aria-label','Отложенные сообщения');
     calendar.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><circle cx="14" cy="15" r="3"/><path d="M14 13v2l1 1"/></svg>';
     send.before(calendar);
-    bindPress193(send,context,()=>editable193(form),()=>open193(form,context,'menu'),'chat');
-    const timer=setInterval(()=>{if(!form.isConnected||!contexts.isCurrent(context)){clearInterval(timer);return;}if(document.visibilityState==='visible')void refreshCount193(form,context);},10000);
-    context.signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});
+    bindPress193(send,context,()=>editable193(form)&&(!context.group230||context.eligible('menu',false)),()=>open193(form,context,'menu'),'chat');
+    // Group count is refreshed by its existing sync worker; room retains its
+    // sender-only polling. No additional group timer.
+    const timer=context.group230?null:setInterval(()=>{if(!form.isConnected||!current193(context)){clearInterval(timer);return;}if(document.visibilityState==='visible')void refreshCount193(form,context);},10000);
+    context.signal?.addEventListener('abort',()=>{clearInterval(timer);if(scheduledForms.get(form)===context){scheduledForms.delete(form);calendar.remove();}},{once:true});
     void refreshCount193(form,context);
   }
   function bindPress193(send,context,eligible,open,layer){
     let press=null,suppressUntil=0;
+    const on=(type,handler,capture=false)=>send.addEventListener(type,handler,{capture,signal:context.signal});
     function cancel(){if(!press)return;clearTimeout(press.timer);const lease=press.lease;press=null;lease?.release();}
-    send.addEventListener('pointerdown',e=>{
+    on('pointerdown',e=>{
       cancel();suppressUntil=0;
       if(e.button!==0||!e.isPrimary||send.disabled||send.closest('[data-forward214]')||!eligible())return;
       if(e.pointerType!=='mouse'&&window.FPGesture135?.currentLayer(e,send)!==layer)return;
@@ -225,25 +233,31 @@
         if(!p.lease){cancel();return;}
       }
       p.timer=setTimeout(()=>{
-        if(press!==p||!contexts.isCurrent(context)||!eligible()||send.disabled||send.closest('[data-forward214]')){cancel();return;}
+        if(press!==p||!current193(context)||!eligible()||send.disabled||send.closest('[data-forward214]')){cancel();return;}
         if(p.lease&&!p.lease.claim()){cancel();return;}
         suppressUntil=Date.now()+1200;
         cancel();open();
       },500);
     });
-    send.addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel();});
-    send.addEventListener('pointerup',cancel);send.addEventListener('pointercancel',cancel);send.addEventListener('pointerleave',cancel);
-    send.addEventListener('click',e=>{if(scheduledOverlay||Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();suppressUntil=0;}},true);
-    send.addEventListener('contextmenu',e=>{if(send.disabled||send.closest('[data-forward214]')||!eligible())return;e.preventDefault();if(scheduledOverlay)return;cancel();suppressUntil=Date.now()+1200;open();});
+    on('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel();});
+    on('pointerup',cancel);on('pointercancel',cancel);on('pointerleave',cancel);
+    on('click',e=>{if(scheduledOverlay||Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();suppressUntil=0;}},true);
+    on('contextmenu',e=>{if(send.disabled||send.closest('[data-forward214]')||!eligible())return;e.preventDefault();if(scheduledOverlay)return;cancel();suppressUntil=Date.now()+1200;open();});
     context.signal?.addEventListener('abort',cancel,{once:true});
   }
   function bindMedia193(root,preview){
-    const context=contexts.current(),form=document.getElementById('sendForm'),send=root?.querySelector('.media-send-btn');
-    if(!context||!form||!send)return;
-    bindPress193(send,context,()=>mediaPreviewState===preview&&!preview.sending&&!preview.committed&&!preview.cancelled,()=>open193(form,context,'menu',{root,preview}),'modal');
+    const group=preview?.media230?window.FPGroups230?.scheduledContext?.():null;
+    const context=group||(!preview?.media230&&contexts.current()),form=group?.form||document.getElementById('sendForm'),send=root?.querySelector('.media-send-btn');
+    if(!context||!form||!send||group&&preview.roomId!==group.roomId)return;
+    bindPress193(send,context,()=>mediaPreviewState===preview&&!preview.sending&&!preview.committed&&!preview.cancelled&&(!group||group.eligible('menu',true)),()=>open193(form,context,'menu',{root,preview}),'modal');
   }
   window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&scheduledOverlay){if(window.FPBack192?.back()||!window.FPBack192&&(close193(),true)){e.preventDefault();e.stopImmediatePropagation();}}},true);
-  window.FPScheduled193=Object.freeze({close:close193,isOpen:()=>Boolean(scheduledOverlay),bindMedia:bindMedia193,refresh:()=>{const form=document.getElementById('sendForm'),context=contexts.current();if(form&&context)void refreshCount193(form,context);}});
+  window.FPScheduled193=Object.freeze({close:close193,isOpen:()=>Boolean(scheduledOverlay),bindMedia:bindMedia193,
+    bindGroup:(context,count)=>{if(!context?.group230)return;bindScheduled193(context.form,context);
+      const button=context.form.querySelector('.fp-scheduled193-calendar');
+      if(button&&Number.isSafeInteger(count)){button.dataset.request193=String(Number(button.dataset.request193||0)+1);if(count)button.dataset.count=String(count);else delete button.dataset.count;}
+    },
+    refresh:()=>{const group=window.FPGroups230?.scheduledContext?.(),form=group?.form||document.getElementById('sendForm'),context=group||contexts.current();if(form&&context)return refreshCount193(form,context);}});
 
   async function submit(event) {
     event.preventDefault();
@@ -374,7 +388,10 @@
     boundForms.set(form, context);
     form.dataset.fpTextSend170 = String(context.generation);
     form.onsubmit = dispatchSubmit;
-    bindScheduled193(form, context);
+    bindScheduled193(form,context);
+    window.FPChatPresentation230?.bindMentions(form.querySelector('#msgInput'),{current:()=>contexts.isCurrent(context),signal:context.signal,
+      candidates:async()=>{const face=window.FPChatAvatars206?.roomFace(context.roomId);return face&&!face.privateRoom&&face.username?[{username:face.username,name:face.displayName}]:[];}});
+
     return true;
   }
 

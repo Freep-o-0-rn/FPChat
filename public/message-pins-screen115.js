@@ -19,38 +19,6 @@
     try { return String(STORAGE.get(STORAGE.roomState(roomId))?.deviceId || '').trim(); } catch { return ''; }
   }
 
-  function mediaFallback(message, text = '') {
-    const plain = String(text || '').trim();
-    if (plain) return plain;
-    const media = Array.isArray(message?.media) ? message.media : [];
-    if (media.some(m=>m?.media_kind==='file')) return media.length===1?'Файл':'Файлы';
-    if (media.length > 1) return 'Альбом';
-    if (media[0]?.media_kind === 'video') return 'Видео';
-    if (media.length === 1) return 'Фото';
-    return 'Медиа';
-  }
-
-  async function fetchPins(roomId) {
-    const deviceId = roomDevice(roomId);
-    if (!roomId || !deviceId) return [];
-    const query = new URLSearchParams({ deviceId });
-    const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/pins?${query}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error('pins request failed');
-    const data = await response.json();
-    if (!data?.ok || !Array.isArray(data.pins)) throw new Error('invalid pins response');
-    const pins = [];
-    for (const raw of data.pins) {
-      const message = raw?.message;
-      const messageId = numericId(raw?.messageId || message?.id);
-      if (!messageId || !message || message.type === 'system') continue;
-      let text = '';
-      try { text = await decryptRoomText(roomId, message); } catch {}
-      const preview = message.type === 'media' ? mediaFallback(message, text) : (String(text || '').trim() || 'Сообщение недоступно');
-      pins.push({ ...raw, messageId, message, preview, searchText: `${message.sender_name || ''} ${preview}`.toLocaleLowerCase('ru-RU') });
-    }
-    return pins.sort((a, b) => a.messageId - b.messageId);
-  }
-
   function closeScreen() {
     closeActionSheet();
     document.querySelector('.fp-pins114-delete-overlay')?.remove();
@@ -73,11 +41,16 @@
     else closeScreen();
     return true;
   }
-  window.FPPinsScreen115 = Object.freeze({backRoot,back});
+  window.FPPinsScreen115=Object.freeze({backRoot,back,open:openScreen,
+    closeGroup:ctx=>{if(view?.ctx===ctx)closeScreen();},
+    update:(ctx,pins)=>{if(view?.ctx===ctx&&ctx.current()){view.pins=pins;render();}}
+  });
 
   async function showInChat(messageId) {
-    closeScreen();
+    const ctx=view?.ctx;closeScreen();
     await new Promise((resolve) => requestAnimationFrame(resolve));
+    if(!ctx?.current())return;
+    if(ctx.group230){await ctx.jump(messageId);return;}
     if (typeof findAndFocusReplyMessage === 'function') await findAndFocusReplyMessage(messageId);
   }
 
@@ -108,7 +81,7 @@
   }
 
   function isMine(pin) {
-    return String(pin?.message?.sender_device_id || '') === roomDevice(view?.roomId || currentRoomId());
+    return view?.ctx.group230?!!pin.mine:String(pin?.message?.sender_device_id || '') === roomDevice(view?.roomId || currentRoomId());
   }
 
   function blobToDataUrl(blob) {
@@ -247,7 +220,9 @@
     card.querySelector('.fp-pins114-text').textContent = pin.preview;
     card.querySelector('.fp-pins114-time').textContent = typeof formatMessageTime === 'function' ? formatMessageTime(pin.message?.created_at) : '';
     bindCard(card, pin);
-    if (thumb) void loadThumb(pin, card);
+    // Group thumbnails require their own E2EE attachment access. Show the
+    // existing media fallback rather than fetching a legacy thumbnail URL.
+    if(thumb&&!view?.ctx.group230)void loadThumb(pin,card);
     return card;
   }
 
@@ -281,18 +256,18 @@
     const requestedView = view;
     if (!requestedView) return;
     try {
-      const pins = await fetchPins(requestedView.roomId);
-      if (view !== requestedView) return;
+      const pins=await window.FPMessagePins230.list(requestedView.ctx);
+      if(view!==requestedView||!requestedView.ctx.current())return;
       requestedView.pins = pins;
       render();
     } catch {}
   }
 
-  async function openScreen() {
-    const roomId = currentRoomId();
-    if (!roomId) return;
+  async function openScreen(ctx=window.FPMessagePins230?.current()) {
+    const roomId=ctx?.roomId;
+    if(!ctx?.current())return;
     closeScreen();
-    view = { roomId, filter: 'all', search: '', pins: [] };
+    view = { roomId,ctx,filter: 'all', search: '', pins: [] };
     const root = document.createElement('div');
     root.className = 'fp-pins114-screen';
     root.innerHTML = '<div class="fp-pins114-panel"><div class="fp-pins114-header"><button type="button" class="fp-pins114-back" aria-label="Назад">←</button><div class="fp-pins114-heading">Закреплено 0</div><span></span></div><div class="fp-pins114-tabs" role="tablist"><button type="button" role="tab" data-filter="all"><span>Все</span><span class="fp-pins114-tab-count">0</span></button><button type="button" role="tab" data-filter="shared"><span>Общие</span><span class="fp-pins114-tab-count">0</span></button><button type="button" role="tab" data-filter="personal"><span>Личные</span><span class="fp-pins114-tab-count">0</span></button></div><div class="fp-pins114-search-wrap"><input class="fp-pins114-search" type="search" placeholder="Поиск в закреплённых" autocomplete="off"></div><div class="fp-pins114-list"></div></div>';
@@ -327,9 +302,9 @@
     const list = sheet.querySelector('.fp-pins114-action-list');
     list.appendChild(menuButton('Показать в чате', 'show'));
     if (pin.personal) list.appendChild(menuButton('Открепить у себя', 'unpin-personal'));
-    if (pin.shared) list.appendChild(menuButton('Открепить у всех', 'unpin-shared'));
-    list.appendChild(menuButton('Удалить у меня', 'delete-self', true));
-    if (isMine(pin)) list.appendChild(menuButton('Удалить у всех', 'delete-all', true));
+    if(pin.shared&&(!view.ctx.group230||view.ctx.canShared()))list.appendChild(menuButton('Открепить у всех','unpin-shared'));
+    if(!view.ctx.group230)list.appendChild(menuButton('Удалить у меня','delete-self',true));
+    if(view.ctx.group230?pin.canDelete:isMine(pin))list.appendChild(menuButton('Удалить у всех','delete-all',true));
     list.appendChild(menuButton('Отмена', 'cancel'));
     overlay.appendChild(sheet); document.body.appendChild(overlay);
     requestAnimationFrame(clearNativeSelection);
@@ -348,15 +323,9 @@
     }));
   }
 
-  async function unpin(messageId, scope) {
-    if (!view) return false;
-    const deviceId = roomDevice(view.roomId);
-    try {
-      const response = await fetch(`/api/rooms/${encodeURIComponent(view.roomId)}/messages/${messageId}/pins/${scope}`, {
-        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId })
-      });
-      return response.ok;
-    } catch { return false; }
+  async function unpin(messageId,scope){
+    const ctx=view?.ctx;
+    return !!ctx?.current()&&window.FPMessagePins230.mutate(ctx,messageId,scope,'remove');
   }
 
   function openDeleteConfirm(pin, scope) {
@@ -365,7 +334,7 @@
     const overlay = document.createElement('div');
     overlay.className = 'fp-pins114-delete-overlay';
     const all = scope === 'all';
-    overlay.innerHTML = `<div class="fp-pins114-delete-dialog"><div class="fp-pins114-delete-title">${all ? 'Удалить сообщение у всех?' : 'Удалить сообщение у вас?'}</div><div class="fp-pins114-delete-text">${all ? 'Сообщение будет удалено для обоих участников. Отменить это действие нельзя.' : 'Сообщение исчезнет только у вас.'}</div><div class="fp-pins114-delete-actions"><button type="button" class="danger" data-confirm>${all ? 'Удалить у всех' : 'Удалить у меня'}</button><button type="button" data-cancel>Отмена</button></div></div>`;
+    overlay.innerHTML = `<div class="fp-pins114-delete-dialog"><div class="fp-pins114-delete-title">${all ? 'Удалить сообщение у всех?' : 'Удалить сообщение у вас?'}</div><div class="fp-pins114-delete-text">${all ? (view?.ctx.group230?'Сообщение будет удалено для всех участников. Отменить это действие нельзя.':'Сообщение будет удалено для обоих участников. Отменить это действие нельзя.') : 'Сообщение исчезнет только у вас.'}</div><div class="fp-pins114-delete-actions"><button type="button" class="danger" data-confirm>${all ? 'Удалить у всех' : 'Удалить у меня'}</button><button type="button" data-cancel>Отмена</button></div></div>`;
     document.body.appendChild(overlay);
     requestAnimationFrame(clearNativeSelection);
     const close = () => overlay.remove();
@@ -380,7 +349,8 @@
   }
 
   async function deleteMessage(messageId, scope) {
-    if (!view) return false;
+    if(!view?.ctx.current())return false;
+    if(view.ctx.group230){try{return await view.ctx.remove(messageId);}catch{return false;}}
     const deviceId = roomDevice(view.roomId);
     try {
       const response = await fetch(`/api/rooms/${encodeURIComponent(view.roomId)}/messages/${messageId}`, {
@@ -392,7 +362,7 @@
   }
 
   function handleWs(event) {
-    if (!view) return;
+    if (!view||view.ctx.group230) return;
     let payload; try { payload = JSON.parse(event.data); } catch { return; }
     if (String(payload?.roomId || '') !== view.roomId) return;
     if (payload.type === 'pins:changed' || payload.type === 'message:edited' || payload.type === 'message:deleted') void refresh();
@@ -440,7 +410,7 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape'||event.defaultPrevented||window.FPBack192) return;
     if (back()) event.preventDefault();
   }, true);
 
@@ -449,9 +419,10 @@
   window.addEventListener('fpchat:room-open170', (event) => {
     const stage = event?.detail?.stage;
     const roomId = String(event?.detail?.roomId || '');
-    if (stage === 'left') closeScreen();
+    if(stage==='left'&&!view?.ctx.group230)closeScreen();
     if (stage === 'ready' && view && view.roomId === roomId) void refresh();
   }, { passive: true });
 
+  window.addEventListener('fpchat:account-change',()=>{closeScreen();thumbCache.clear();});
   attachWs();
 })();
