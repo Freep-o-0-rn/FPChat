@@ -53,7 +53,7 @@ const prependStart = owner.indexOf('preservePrepend(', focusStart);
 const focus = owner.slice(focusStart, prependStart);
 assert(focus.includes('this.isOpening())return false;'), 'focus can now override opening');
 const prepend = owner.slice(prependStart);
-assert(prepend.includes("if(!isCurrentMessagesBox(box)||this.phase==='opening')return;"), 'prepend can now override opening');
+assert(prepend.includes("if((!isCurrentMessagesBox(box)&&!(this.box===box&&isCurrentGroupScrollBox(box,this.roomId)))||this.phase==='opening')return;"), 'prepend may override opening or write a stale room/group');
 
 assert(app.includes("function restoreMessagesViewState(box,viewState){const target=getViewStateMessageElement(box,viewState);if(!target||!isCurrentMessagesBox(box)||scrollCoordinator.isOpening())return false;"), 'saved/runtime restore no longer respects opening/current box');
 assert(app.includes("return scrollCoordinator.write(box,box.scrollTop+targetTop-boxTop-offset,'auto');"), 'saved/runtime restore bypasses FPScroll173');

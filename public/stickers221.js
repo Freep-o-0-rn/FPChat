@@ -792,7 +792,7 @@ function messageMenu(context,menu,build,closeContext,sourceFile){
     const saved=arr('klipy-favorite').includes(slug);
     menu.prepend(build(svg('bookmark'),saved?'Убрать из избранного':'В избранное',()=>{if(saved)write(scoped('klipy-favorite'),arr('klipy-favorite').filter(id=>id!==slug));else push('klipy-favorite',slug);closeContext();}));return;
   }
-  const id=row.dataset.expressionAsset221,pack=row.dataset.expressionPack221,roomId=state.roomId;
+  const group=context.group230,id=row.dataset.expressionAsset221,pack=row.dataset.expressionPack221,roomId=group?'group230:'+group.id:state.roomId;
   if(id){
     const favorite=build(svg('bookmark'),'В избранное',async()=>{closeContext();try{await mark({id},'favorite');}catch{alert('Этот стикер недоступен в каталоге. Можно сохранить собственную копию, если пересылка разрешена.');}});
     menu.append(favorite);favorite.hidden=true;
@@ -801,11 +801,11 @@ function messageMenu(context,menu,build,closeContext,sourceFile){
   if(pack){const open=build('▦','Открыть набор',()=>{closeContext();openPack(pack);});menu.append(open);open.hidden=true;void api('pack',{id:pack}).then(()=>{if(open.isConnected)open.hidden=false;}).catch(()=>{});}
   if(account()&&sourceFile){
     const save=build(svg('plus'),p==='gif'?'Добавить GIF':'Сохранить стикер',async()=>{
-      const view=captureRoomView170();closeContext();
-      if(p==='gif'){void addOriginalGIF2271(sourceFile,{name:'GIF',allowed:()=>isRoomViewCurrent170(view)});return;}
-      try{const file=await sourceFile();chooseEditor('sticker','',file);}catch{alert('Изображение недоступно или пересылка запрещена.');}
+      const view=group?null:captureRoomView170(),current=()=>group?group.current():isRoomViewCurrent170(view);closeContext();
+      if(p==='gif'){void addOriginalGIF2271(sourceFile,{name:'GIF',allowed:current});return;}
+      try{const file=await sourceFile();if(current())chooseEditor('sticker','',file);}catch{if(current())alert('Изображение недоступно или пересылка запрещена.');}
     });
-    save.hidden=true;menu.append(save);void window.FPForward214?.eligible(roomId,[context.messageId]).then(ok=>{if(save.isConnected&&state.roomId===roomId)save.hidden=!ok;});
+    save.hidden=true;menu.append(save);void window.FPForward214?.eligible(roomId,[context.messageId]).then(ok=>{if(save.isConnected&&(group?group.current():state.roomId===roomId))save.hidden=!ok;});
   }
 }
 

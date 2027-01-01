@@ -48,9 +48,9 @@ assert(keyboard.includes('window.FPViewport136 = Object.freeze({'),'FPViewport13
 assert(!keyboard.includes('box.scrollTop ='),'keyboard-state owner started writing message scroll');
 
 // Keyboard CSS geometry is conditional CSS driven by keyboard state.
-assert(keyboard.includes('html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .composer'),'keyboard composer CSS selector missing');
+assert(keyboard.includes('html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer'),'keyboard composer CSS selector missing');
 assert(keyboard.includes('padding-bottom: 8px !important;'),'keyboard composer padding rule changed');
-assert(keyboard.includes('html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport .chat-view .new-messages-pill'),'keyboard pill CSS selector missing');
+assert(keyboard.includes('html.fp-os-ios.fp-keyboard-open #appRoot.fpchat-mobile-chat-viewport :is(.chat-view,.fp-g230-shell[data-group-chat230]) .new-messages-pill'),'keyboard pill CSS selector missing');
 assert(keyboard.includes('bottom: calc(72px + var(--fp-media212-dock-space, 0px)) !important;'),'keyboard pill bottom rule changed');
 
 // Safe-area geometry is static CSS/browser env input, not a JS viewport writer.
@@ -74,9 +74,12 @@ assert.equal(backSwipeRefs,1,'settings-ui131 installBackSwipe became active/call
 assert(app.includes('if(window.FPGesture135)return;'),'legacy chat transform fallback lost its gesture-owner guard');
 assert(app.includes('chatView.style.transform=`translateX(${translate}px)`;'),'legacy chat fallback transform missing');
 
-// message-context direct scroll belongs to a distinct overlay scroll container.
+// The context overlay has its own scroll container but no longer writes scroll offsets.
+// The message background can advance while a context menu is open.
 assert(context.includes("const scroll = root.querySelector('.message-context-scroll');"),'message-context scroll container missing');
-assert(context.includes('scroll.scrollTop = Math.min('),'message-context overlay scroll write missing');
+assert(!/\.scrollTop\s*[+]?=|\.scrollTo\s*\(|\.scrollIntoView\s*\(/.test(context),'message-context must not perform its own scroll writes');
+const groups=read('public/groups230.js');
+assert(!/\.scrollTop\s*[+]?=|\.scrollTo\s*\(|\.scrollIntoView\s*\(/.test(groups),'group feed must not perform its own scroll writes');
 
 // Public owner map must continue distinguishing these three responsibilities.
 assert(viewport.includes("geometry: 'viewport-fix158'"),'FPViewport173 geometry owner label changed');

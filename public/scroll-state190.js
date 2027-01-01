@@ -12,14 +12,14 @@ function compare(a,b){
 function valid(p){return !!p&&(p.atBottom===true||Number.isSafeInteger(p.anchorMessageId)&&p.anchorMessageId>0);}
 function choose(local,remote){return valid(local)&&(!valid(remote)||compare(local,remote)>=0)?local:valid(remote)?remote:null;}
 function create(owner,deps){
-  const {storage,request,now=Date.now,delay=setTimeout,cancel=clearTimeout,writer,rows,isCurrent,isBottom}=deps;
+  const {storage,request,now=Date.now,delay=setTimeout,cancel=clearTimeout,writer,rows,isCurrent,isBottom,shouldSync=()=>true,idOf=n=>Number(n.dataset.messageId)}=deps;
   let active=null,clock=0,epoch=0;
   const memory=new Map(),pending=new Map(),timers=new Map(),inFlight=new Map();
   const key=(room,device)=>'fpchat:scroll190:'+encodeURIComponent(room)+':'+encodeURIComponent(device);
   function read(k){let disk=null;try{disk=JSON.parse(storage.getItem(k)||'null');}catch{}return choose(memory.get(k),disk);}
   function save(k,p){const last=read(k);if(last&&compare(last,p)>0)return last;memory.set(k,p);try{storage.setItem(k,JSON.stringify(p));}catch{}return p;}
   function cancelTimer(k){if(timers.has(k)){cancel(timers.get(k));timers.delete(k);}}
-  function select(room,device,remote){const k=key(room,device),p=choose(read(k),remote);if(p){clock=Math.max(clock,Number(p.positionVersion)||0);save(k,p);if(Number(p.positionVersion)>0&&compare(p,remote)>0){pending.set(k,{room,device,p});queue(k);}}return p;}
+  function select(room,device,remote){const k=key(room,device),p=choose(read(k),remote);if(p){clock=Math.max(clock,Number(p.positionVersion)||0);save(k,p);if(shouldSync(room)&&Number(p.positionVersion)>0&&compare(p,remote)>0){pending.set(k,{room,device,p});queue(k);}}return p;}
   function queue(k){cancelTimer(k);timers.set(k,delay(()=>{timers.delete(k);void sync(k);},400));}
   async function sync(k,keepalive=false){
     cancelTimer(k);const item=pending.get(k);if(!item)return;
@@ -37,12 +37,12 @@ function create(owner,deps){
   function retry(){for(const k of pending.keys())void sync(k);}
   function snapshots(box){
     const rect=box.getBoundingClientRect();
-    const all=rows(box).filter(n=>Number.isSafeInteger(Number(n.dataset.messageId))&&Number(n.dataset.messageId)>0);
+    const all=rows(box).filter(n=>Number.isSafeInteger(idOf(n))&&idOf(n)>0);
     let lo=0,hi=all.length;
     while(lo<hi){const mid=(lo+hi)>>1;if(all[mid].getBoundingClientRect().bottom>rect.top)hi=mid;else lo=mid+1;}
     const first=Math.min(lo,Math.max(0,all.length-1));
     const candidates=[...all.slice(first,first+4),...all.slice(Math.max(0,first-1),first)];
-    return candidates.map(n=>({id:Number(n.dataset.messageId),offset:n.getBoundingClientRect().top-rect.top}));
+    return candidates.map(n=>({id:idOf(n),offset:n.getBoundingClientRect().top-rect.top}));
   }
   function capture(a){a.anchors=snapshots(a.box);a.top=a.box.scrollTop;a.height=a.box.scrollHeight;a.client=a.box.clientHeight;return a;}
   function position(a){if(a.mode==='FOLLOW_BOTTOM'&&isBottom(a.box))return {atBottom:true,anchorMessageId:null,anchorOffsetPx:0};const x=a.anchors[0];return x?{atBottom:false,anchorMessageId:x.id,anchorOffsetPx:Math.round(x.offset)}:null;}
@@ -54,7 +54,7 @@ function create(owner,deps){
     clock=Math.max(Math.floor(now()*1000),clock+1,(Number(prev?.positionVersion)||0)+1);
     const p={...pos,positionVersion:clock,positionWriter:writer};
     const selected=save(a.key,p);a.dirty=false;
-    if(compare(selected,p)!==0)return;
+    if(compare(selected,p)!==0||!shouldSync(a.room))return;
     pending.set(a.key,{room:a.room,device:a.device,p});queue(a.key);
   }
   // A raw/native scroll without a known gesture can update the live view,
@@ -100,7 +100,7 @@ function create(owner,deps){
     const rect=a.box.getBoundingClientRect();
     const all=rows(a.box);
     let match=null,node=null;
-    for(const candidate of a.anchors){const found=all.find(n=>Number(n.dataset.messageId)===candidate.id);if(found){match=candidate;node=found;break;}}
+    for(const candidate of a.anchors){const found=all.find(n=>idOf(n)===candidate.id);if(found){match=candidate;node=found;break;}}
     if(node){const delta=node.getBoundingClientRect().top-rect.top-match.offset;if(Math.abs(delta)>0.5)owner.write(a.box,a.box.scrollTop+delta,'auto','layout');else capture(a);}
     else capture(a);
   }

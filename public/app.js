@@ -1258,10 +1258,38 @@ function syncUnreadDivider(box=document.getElementById('messages')){
   if(divider.nextElementSibling!==target)box.insertBefore(divider,target);
 }
 function getViewStateMessageElement(box,viewState){const anchorId=viewState?.anchorMessageId;if(!box||anchorId==null)return null;return [...box.querySelectorAll('.msg[data-message-id]')].find(node=>node.dataset.messageId===String(anchorId))||null;}
+// The existing scroll owner accepts an authorised group feed as well as a
+// room feed. Group checkpoints are local-only until a group view-state API exists.
+function isCurrentGroupScrollBox(box,room){
+  const view=window.FPGroups230?.scrollContext();
+  return !!view&&view.feed===box&&room==='group230:'+view.id;
+}
+const isGroupScrollBox=box=>!!box?.matches?.('.fp-g230-feed');
+const groupScrollRows=box=>Array.from(box.querySelectorAll(':scope > .fp-g230-message[data-message230]'));
 const scrollCoordinator={phase:'idle',roomId:null,box:null,generation:0,pendingBottom:false,
   isOpening(box=this.box){return this.phase==='opening'&&(!box||box===this.box);},
-  write(box,top,behavior='auto',reason='position'){if(!isCurrentMessagesBox(box))return false;const max=Math.max(0,box.scrollHeight-box.clientHeight);const next=Math.max(0,Math.min(Number(top)||0,max));if(behavior==='smooth')box.scrollTo({top:next,behavior:'smooth'});else box.scrollTop=next;this.positionState?.afterWrite(box,behavior,reason);return true;},
+  write(box,top,behavior='auto',reason='position'){if(!isCurrentMessagesBox(box)&&!(this.box===box&&isCurrentGroupScrollBox(box,this.roomId)))return false;const max=Math.max(0,box.scrollHeight-box.clientHeight);const next=Math.max(0,Math.min(Number(top)||0,max));if(behavior==='smooth')box.scrollTo({top:next,behavior:'smooth'});else box.scrollTop=next;this.positionState?.afterWrite(box,behavior,reason);return true;},
   begin(box,roomId){this.stop();this.box=box;this.roomId=roomId;this.phase='opening';this.generation+=1;box.dataset.scrollPhase='opening';},
+  beginGroup(box,roomId){if(!isCurrentGroupScrollBox(box,roomId))return;this.begin(box,roomId);},
+  groupCheckpoint(box,memberId){return this.box===box&&isCurrentGroupScrollBox(box,this.roomId)&&memberId?this.positionState?.select(this.roomId,memberId,null):null;},
+  applyGroupInitial(box,memberId,viewState,unreadId){
+    if(this.box!==box||this.phase!=='opening'||!isCurrentGroupScrollBox(box,this.roomId)||!memberId)return false;
+    const available=groupScrollRows(box),wanted=Number(viewState?.anchorMessageId);
+    const exact=available.find(n=>Number(n.dataset.message230)===wanted);
+    const target=exact||available.find(n=>Number(n.dataset.message230)>wanted);
+    if(!viewState?.atBottom&&wanted>0&&target){
+      this.write(box,box.scrollTop+target.getBoundingClientRect().top-box.getBoundingClientRect().top-(exact?(Number(viewState.anchorOffsetPx)||0):0),'auto');
+    }else if(!viewState&&Number(unreadId)>0){
+      const unread=available.find(n=>Number(n.dataset.message230)>=Number(unreadId));
+      if(unread)this.write(box,box.scrollTop+unread.getBoundingClientRect().bottom-box.getBoundingClientRect().top-box.clientHeight+8,'auto');
+      else this.write(box,box.scrollHeight,'auto');
+    }else this.write(box,box.scrollHeight,'auto');
+    this.phase='ready';delete box.dataset.scrollPhase;
+    this.positionState?.attach(box,this.roomId,memberId);
+    if(this.pendingBottom){this.pendingBottom=false;this.navigateBottom(box);}
+    return true;
+  },
+  stopGroup(box){if(this.box===box&&isGroupScrollBox(box))this.stop();},
   async applyInitial(viewState){
     const generation=this.generation;
     if(this.phase!=='opening')return 'cancelled';
@@ -1309,13 +1337,13 @@ const scrollCoordinator={phase:'idle',roomId:null,box:null,generation:0,pendingB
     return mode;
   },
   stop(){this.positionState?.detach();this.generation+=1;if(this.box)delete this.box.dataset.scrollPhase;this.phase='idle';this.roomId=null;this.box=null;this.pendingBottom=false;},
-  requestBottom(box=this.box){if(!isCurrentMessagesBox(box)||this.phase==='opening')return;if(this.positionState?.interacting()||this.positionState?.mode()==='READ_HISTORY')return;if(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)return;this.write(box,box.scrollHeight,'auto','layout');},
-  navigateBottom(box=this.box){if(!isCurrentMessagesBox(box))return;if(this.phase==='opening'){this.pendingBottom=true;return;}const ticket=this.positionState?.navigate(box);if((activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)&&window.FPHistory174){void window.FPHistory174.jump().then(()=>{if(this.positionState?.ticket()!==ticket)return;if(!activeChatHistory?.hasNewer&&!activeChatHistory?.localNewer174)this.positionState?.finishNavigation(box,ticket);else this.positionState?.cancelNavigation(box,ticket);});}else{this.write(box,box.scrollHeight,'auto');this.positionState?.finishNavigation(box,ticket);}},
+  requestBottom(box=this.box){if((!isCurrentMessagesBox(box)&&!(this.box===box&&isCurrentGroupScrollBox(box,this.roomId)))||this.phase==='opening')return;if(this.positionState?.interacting()||this.positionState?.mode()==='READ_HISTORY')return;if(!isGroupScrollBox(box)&&(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174))return;this.write(box,box.scrollHeight,'auto','layout');},
+  navigateBottom(box=this.box){if(!isCurrentMessagesBox(box)&&!(this.box===box&&isCurrentGroupScrollBox(box,this.roomId)))return;if(this.phase==='opening'){this.pendingBottom=true;return;}const ticket=this.positionState?.navigate(box);if(!isGroupScrollBox(box)&&(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)&&window.FPHistory174){void window.FPHistory174.jump().then(()=>{if(this.positionState?.ticket()!==ticket)return;if(!activeChatHistory?.hasNewer&&!activeChatHistory?.localNewer174)this.positionState?.finishNavigation(box,ticket);else this.positionState?.cancelNavigation(box,ticket);});}else{this.write(box,box.scrollHeight,'auto');this.positionState?.finishNavigation(box,ticket);}},
   focus(target,behavior='smooth',topGap=8,explicit=true){const box=this.box||target?.closest?.('#messages');if(!target||!box||this.isOpening())return false;const boxRect=box.getBoundingClientRect();const rect=target.getBoundingClientRect();if(explicit)this.positionState?.navigate(box);const written=this.write(box,box.scrollTop+rect.top-boxRect.top-topGap,behavior);if(explicit&&(behavior!=='smooth'||Math.abs(box.scrollTop-(Math.max(0,Math.min(box.scrollHeight-box.clientHeight,box.scrollTop+rect.top-boxRect.top-topGap))))<=1))this.positionState?.finishNavigation(box);return written;},
-  preservePrepend(box,beforeTop,beforeHeight,loaderHeight=0){if(!isCurrentMessagesBox(box)||this.phase==='opening')return;this.write(box,beforeTop+box.scrollHeight-beforeHeight+loaderHeight,'auto');}
+  preservePrepend(box,beforeTop,beforeHeight,loaderHeight=0){if((!isCurrentMessagesBox(box)&&!(this.box===box&&isCurrentGroupScrollBox(box,this.roomId)))||this.phase==='opening')return;this.write(box,beforeTop+box.scrollHeight-beforeHeight+loaderHeight,'auto');}
 };
 window.FPScroll173=scrollCoordinator;
-scrollCoordinator.positionState=window.FPScrollState190?.create(scrollCoordinator,{storage:localStorage,writer:crypto.randomUUID(),eventRoot:window,documentBody:document.body,ResizeObserver:window.ResizeObserver,MutationObserver:window.MutationObserver,rows:box=>Array.from(box.querySelectorAll('.bubble-wrap.msg[data-message-id]')),isCurrent:(box,room)=>isCurrentMessagesBox(box)&&String(state.roomId)===String(room),isBottom:isMessagesAtBottom,hasNewer:()=>Boolean(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174),request:(room,device,p,keepalive)=>fetch('/api/rooms/'+encodeURIComponent(room)+'/view-state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:device,...p}),keepalive})});
+scrollCoordinator.positionState=window.FPScrollState190?.create(scrollCoordinator,{storage:localStorage,writer:crypto.randomUUID(),eventRoot:window,documentBody:document.body,ResizeObserver:window.ResizeObserver,MutationObserver:window.MutationObserver,rows:box=>isGroupScrollBox(box)?groupScrollRows(box):Array.from(box.querySelectorAll('.bubble-wrap.msg[data-message-id]')),idOf:n=>Number(n.dataset.message230||n.dataset.messageId),shouldSync:room=>!String(room).startsWith('group230:'),isCurrent:(box,room)=>isCurrentGroupScrollBox(box,room)||isCurrentMessagesBox(box)&&String(state.roomId)===String(room),isBottom:box=>isGroupScrollBox(box)?box.scrollTop+box.clientHeight>=box.scrollHeight-40:isMessagesAtBottom(box),hasNewer:()=>!isGroupScrollBox(scrollCoordinator.box)&&Boolean(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174),request:(room,device,p,keepalive)=>fetch('/api/rooms/'+encodeURIComponent(room)+'/view-state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:device,...p}),keepalive})});
 window.addEventListener('online',()=>scrollCoordinator.positionState?.retry());
 const registerScrollOwner173=()=>{
   try{window.FPRuntime?.registerOwner?.('scroll173',{role:'message-scroll-owner',mode:'active-owner',publicOwner:'FPScroll173'});}catch{}

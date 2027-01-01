@@ -4,7 +4,7 @@
 .fp-g230-shell{position:relative;width:min(850px,100%);height:min(850px,100%);display:flex;flex-direction:column;background:var(--g202-scene);border:1px solid var(--g202-line);border-radius:24px;overflow:hidden;box-shadow:var(--g202-shadow)}
 .fp-g230-head{display:flex;align-items:center;gap:9px;flex:none;padding:10px 12px;background:var(--g202-glass);border-bottom:1px solid var(--g202-edge);min-height:58px}
 .fp-g230-head>strong{flex:1;font-size:17px}
-.fp-g230-overlay button:not(.composer button),.fp-g230-list-row,.fp-g230-top,.fp-g230-create-entry{font-family:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+.fp-g230-overlay button:not(.composer button,.new-messages-pill),.fp-g230-list-row,.fp-g230-top,.fp-g230-create-entry{font-family:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .fp-g230-overlay button:focus-visible,.fp-g230-list-row:focus-visible{outline:2px solid var(--g202-link);outline-offset:2px}
 .fp-g230-overlay button:not(.composer button):disabled{opacity:.46;cursor:default}
 .fp-g230-round,.fp-g230-top{border:1px solid var(--g202-edge);background:var(--g202-glass);color:var(--g202-text);border-radius:50%;width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;padding:0;cursor:pointer}
@@ -195,3 +195,6 @@ button.fp-g230-author-line{border:0;background:transparent;padding:0;text-align:
 .fp-g230-feed .fp-g230-message.mine .fp-g230-bubble{margin-left:auto}
 .fp-g230-shell[data-group-chat230] .reply-composer-bar{flex-shrink:0}
 .fp-g230-feed .date-sep{flex-shrink:0}
+
+/* Initial group placement belongs to FPScroll173 just like a room. */
+.fp-g230-feed[data-scroll-phase='opening']{touch-action:none}

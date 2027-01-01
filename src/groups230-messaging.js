@@ -122,6 +122,8 @@ function installMessaging(ctx){
     const dto=member?memberDto(member):null;
     return {id:member?.id||null,name:dto?.name||'Участник',anonymous:false,roleName:dto?.roleName,roleColor:dto?.roleColor,roleRank:dto?.roleRank,showRoleLabel:dto?.showRoleLabel};
   }
+  // Same authority for the client affordance and the destructive route.
+  const canDelete=(g,m,row)=>!row.deleted&&(row.sender===m.id||admin(m,'delete_messages')&&(m.role==='owner'||canManage(m,byMember(g.id,row.sender))));
   function dto(g,m,row){
     const mine=row.sender===m.id,author=publicSender(row,g,m);
     const reactions=sql('SELECT emoji,count(*) count,max(member_id=?) mine FROM group_reactions230 WHERE message_id=? GROUP BY emoji').all(m.id,row.id);
@@ -133,6 +135,7 @@ function installMessaging(ctx){
     for(const reaction of reactions)reaction.memberIds=samples.filter(x=>x.emoji===reaction.emoji).slice(0,3).map(x=>x.member_id);
     const attachments=row.deleted?[]:sql('SELECT id,kind,size FROM group_attachments230 WHERE message_id=? ORDER BY rowid').all(row.id);
     const read=mine?sql('SELECT count(*) n FROM group_reads230 WHERE message_id=?').get(row.id).n:0;
+    const unread=!mine&&!row.deleted&&!sql('SELECT 1 FROM group_reads230 WHERE message_id=? AND member_id=?').get(row.id,m.id);
     const reader=mine&&read===1?sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=?').get(row.id):null;
     const readerMember=reader?byMember(g.id,reader.member_id):null;
     const readAt=readerMember&&!hiddenRead(readerMember.principal)?reader.read_at:null;
@@ -140,7 +143,7 @@ function installMessaging(ctx){
     const replied=row.reply_id?msg(g,row.reply_id):null;
     const reply=replied&&replied.epoch>=m.history_floor&&!replied.deleted?replied.id:null;
     return {id:row.id,clientId:row.client_id,epoch:row.epoch,kind:row.kind,sealed:row.deleted?null:row.sealed,mine,author,
-      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,readAt,structured:structured.descriptor(g,row)};
+      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,canDelete:canDelete(g,m,row),replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,unread,readAt,structured:structured.descriptor(g,row)};
   }
   function forwardAllowed(g,m,row){
     if(row.deleted)return false;const author=byMember(g.id,row.sender);if(!author)return false;
@@ -189,9 +192,9 @@ function installMessaging(ctx){
   }
   function preview(g,m){
     const last=sql('SELECT * FROM group_messages230 WHERE group_id=? AND epoch>=? AND deleted=0 ORDER BY id DESC LIMIT 1').get(g.id,m.history_floor);
-    const unread=sql(`SELECT count(*) n FROM group_messages230 x WHERE group_id=? AND epoch>=? AND deleted=0 AND sender!=?
-      AND NOT EXISTS(SELECT 1 FROM group_reads230 WHERE message_id=x.id AND member_id=?)`).get(g.id,m.history_floor,m.id,m.id).n;
-    return {last:last?{id:last.id,kind:last.kind,created:last.created,edited:last.edited,authorName:publicSender(last,g,m).name,mine:last.sender===m.id}:null,unread,
+    const unread=sql(`SELECT count(*) n,min(id) first FROM group_messages230 x WHERE group_id=? AND epoch>=? AND deleted=0 AND sender!=?
+      AND NOT EXISTS(SELECT 1 FROM group_reads230 WHERE message_id=x.id AND member_id=?)`).get(g.id,m.history_floor,m.id,m.id);
+    return {last:last?{id:last.id,kind:last.kind,created:last.created,edited:last.edited,authorName:publicSender(last,g,m).name,mine:last.sender===m.id}:null,unread:unread.n,firstUnreadId:unread.first,
       muted:!!sql('SELECT muted FROM group_mutes230 WHERE group_id=? AND member_id=?').get(g.id,m.id)?.muted};
   }
   const structured=require('./groups230-structured').install({db,sql,route,tx,check,now,getMember,visible,allowCurrent,canMember,packed,uuid,byMember,publicSender,changed,notify,msg});
@@ -332,7 +335,7 @@ function installMessaging(ctx){
   }));
   route('thread/delete',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
-    check(row.sender===m.id||admin(m,'delete_messages')&&(m.role==='owner'||canManage(m,byMember(g.id,row.sender))),'GROUP_FORBIDDEN',403);
+    check(canDelete(g,m,row),'GROUP_FORBIDDEN',403);
     const attachments=sql('SELECT id FROM group_attachments230 WHERE message_id=?').all(row.id);
     sql('UPDATE group_messages230 SET deleted=1,sealed=?,change_seq=? WHERE id=?').run('',seq(g),row.id);
     sql('DELETE FROM group_reactions230 WHERE message_id=?').run(row.id);

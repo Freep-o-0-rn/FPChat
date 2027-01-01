@@ -221,14 +221,14 @@ body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-mes
 }
 #messages[data-fp-room-mode2021=direct] > .bubble-wrap.msg[data-message-type=text]:where(:not(.fp2262-gif-message)) > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta,
 body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-message-type=text]:where(:not(.fp2262-gif-message)) > .bubble:has(> .message-author2021 + .message-text + .meta:last-child) > .meta { margin-inline-start: auto; }
-#messages .reply-block, body .message-context-copy .reply-block {
+:is(#messages,.fp-g230-feed) .reply-block, body .message-context-copy .reply-block {
   background: rgba(110,150,196,.12);
   border: 1px solid var(--g202-in-edge);
   border-inline-start: 3px solid var(--g202-link);
   border-radius: 10px;
 }
-#messages .reply-block-author { color: var(--g202-link); }
-#messages .date-sep {
+:is(#messages,.fp-g230-feed) .reply-block-author { color: var(--g202-link); }
+:is(#messages,.fp-g230-feed) .date-sep {
   background: var(--g202-surface);
   color: var(--g202-muted);
   box-shadow: none;

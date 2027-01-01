@@ -311,8 +311,28 @@ async function main(){
     assert.equal((await ok('crypto/keys',{id:group.id,epochs:[rev]},b)).keys.length,1);
     assert.equal((await ok('thread/sync',{id:group.id},b)).messages.length,0);
     const next=(await ok('thread/send',{id:group.id,clientId:uuid(),epoch:rev,kind:'text',sealed:cipher()},b)).message;
+    assert.equal(next.canDelete,true);assert.equal(next.unread,false);
+    const beforeRead=await ok('thread/sync',{id:group.id},a);
+    assert.equal(beforeRead.messages.find(r=>r.id===next.id).unread,true);
+    assert.equal(beforeRead.preview.firstUnreadId,next.id);
+    assert.equal(beforeRead.messages.find(r=>r.id===next.id).canDelete,true);
+    const ownerMessage=(await ok('thread/send',{id:group.id,clientId:uuid(),epoch:rev,kind:'text',sealed:cipher()},a)).message;
+    assert.equal((await ok('thread/message',{id:group.id,messageId:ownerMessage.id},b)).message.canDelete,false);
+    await deny('thread/delete',{id:group.id,messageId:ownerMessage.id},b,'GROUP_FORBIDDEN',403);
+    await deny('thread/delete',{id:group.id,messageId:before.id},b,'GROUP_MESSAGE_NOT_FOUND',404);
+    const ownDelete=(await ok('thread/send',{id:group.id,clientId:uuid(),epoch:rev,kind:'text',sealed:cipher()},b)).message;
+    assert.equal((await ok('thread/delete',{id:group.id,messageId:ownDelete.id},b)).message.deleted,true);
+    const adminDelete=(await ok('thread/send',{id:group.id,clientId:uuid(),epoch:rev,kind:'text',sealed:cipher()},b)).message;
+    assert.equal((await ok('thread/delete',{id:group.id,messageId:adminDelete.id},a)).message.deleted,true);
+    await ok('thread/delete',{id:group.id,messageId:ownerMessage.id},a);
+
     await deny('thread/edit',{id:group.id,messageId:next.id,change:next.change,sealed:cipher()},a,'GROUP_FORBIDDEN',403);
     await ok('thread/read',{id:group.id,ids:[next.id]},a);
+    const afterRead=await ok('thread/sync',{id:group.id},a);
+    assert.equal(afterRead.messages.find(r=>r.id===next.id).unread,false);
+    assert.equal(afterRead.preview.firstUnreadId,null);
+    console.log('PASS 230.0.12 viewer-scoped unread anchor, member and moderator deletion authority, hidden-history denial');
+
     assert.equal((await ok('thread/readers',{id:group.id,messageId:next.id},b)).readers.length,1);
     await deny('thread/readers',{id:group.id,messageId:next.id},a,'GROUP_FORBIDDEN',403);
     await ok('thread/react',{id:group.id,messageId:next.id,emoji:'🔥'},a);

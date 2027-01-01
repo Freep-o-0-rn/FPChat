@@ -20,7 +20,7 @@
   const errorLabels={GROUP_USER_NOT_FOUND:'Пользователь не найден',GROUP_INVITE_UNAVAILABLE:'Приглашение недоступно',GROUP_INVITE_COOLDOWN:'Повторите приглашение позже',GROUP_ROLE_LIMIT:'Достигнут лимит ролей',GROUP_ROLE_IN_USE:'Сначала назначьте участникам другую роль',GROUP_FULL:'Группа заполнена (100 участников)',GROUP_FORBIDDEN:'Недостаточно прав',GROUP_AUTH_REQUIRED:'Войдите в профиль',GROUP_MEMBER_REQUIRED:'Вы больше не участник группы',GROUP_NOT_FOUND:'Группа недоступна',GROUP_LINK_INVALID:'Ссылка недействительна',GROUP_SLOW_MODE:'Подождите до следующей отправки (медленный режим)',GROUP_KEY_WAIT:'Ожидание ключа от участника группы',GROUP_EPOCH_CHANGED:'Состав группы изменился. Повторите отправку после обновления ключей',GROUP_REQUESTS_DISABLED:'Заявки отключены',GROUP_REGISTERED_REQUIRED:'Создание группы доступно зарегистрированным пользователям',GROUP_FORWARD_FORBIDDEN:'Автор запретил пересылку',GROUP_REVISION_CONFLICT:'Настройки изменились. Откройте их повторно',GROUP_IDENTITY_MIGRATION_REQUIRED:'Нужно восстановить доступ после переноса гостевого профиля',GROUP_ATTACHMENT_LIMIT:'Слишком много незавершённых загрузок',GROUP_STORAGE_LIMIT:'Достигнут лимит хранилища группы',GROUP_ACCOUNT_CHANGED:'Аккаунт изменился',RATE_LIMIT:'Слишком много запросов. Повторите чуть позже'};
   let enabled=false,capOwner='',groups=[],listFlight=null,listTimer=null,overlay=null,modal=null,active=null,scopeSerial=0;
   const modalStack=[];
-  const drafts=new Map(),previews=new Map(),rowNodes=new Map();
+  const drafts=new Map(),draftReplyIds=new Map(),previews=new Map(),rowNodes=new Map();
   let searchQuery='',searchRows=[],searchSerial=0,searchError=false,searchPending=false,searchButton=null;
   let pendingPush=null,booted=false,lastList=0,previewFlight=null;
   const session=()=>localStorage.getItem('fpchat:account200')||'';
@@ -70,9 +70,9 @@
   }
   function close(returnToList=true){
     clearModals();const old=active;
-    if(old){window.FPMessageSelection230?.closeGroup(old.id);window.FPForward214?.leaveGroup?.(old.composer);}
+    if(old){window.FPScroll173?.stopGroup(old.feed);window.FPMessageSelection230?.closeGroup(old.id);window.FPForward214?.leaveGroup?.(old.composer);}
     active=null;window.FPGroupMediaGallery230?.close(old?.id);
-    if(old){window.FPMediaSend170?.leaveGroup(old.id);window.FPMessageContext216?.closeGroup(old.id);window.FPExpressions221?.closeGroup(old.composer);window.FPVoice?.unmountGroup?.(old.composer);old.closed=true;old.controller.abort();window.FPVoice?.stopGroupPlayback?.(old.id);old.layerRelease?.();for(const entry of old.nodes.values())window.FPExpressions221?.disposeGroup(entry.node);clearTimeout(old.timer);clearTimeout(old.draftTimer);saveDraft(old);old.observer?.disconnect();for(const url of old.urls)URL.revokeObjectURL(url);K().forget(old.id);}
+    if(old){window.FPMediaSend170?.leaveGroup(old.id);window.FPMessageContext216?.closeGroup(old.id);window.FPExpressions221?.closeGroup(old.composer);window.FPVoice?.unmountGroup?.(old.composer);old.closed=true;old.controller.abort();window.FPVoice?.stopGroupPlayback?.(old.id);old.layerRelease?.();for(const entry of old.nodes.values())window.FPExpressions221?.disposeGroup(entry.node);clearTimeout(old.timer);clearTimeout(old.readTimer);clearTimeout(old.draftTimer);saveDraft(old);old.observer?.disconnect();for(const url of old.urls)URL.revokeObjectURL(url);K().forget(old.id);}
     const wasOpen=!!overlay;overlay?._release230?.();overlay?.remove();overlay=null;if(wasOpen)window.FPMediaSend170?.syncDock();if(wasOpen){renderRows();window.FPViewport173?.settle();window.FPViewport136?.sync();}
     if(wasOpen&&returnToList)window.showChatsList?.();
     window.sendClientState?.();return !!old;
@@ -117,7 +117,7 @@
     for(const g of visibleGroups(q)){
       wanted.add(g.id);let n=rowNodes.get(g.id);
       if(!n){n=el('button','chat-row fp-g230-list-row');n.type='button';n.dataset.group230=g.id;n.onclick=()=>openGroup(g.id);rowNodes.set(g.id,n);}
-      const draft=drafts.get(draftKey(g.id)),cached=previews.get(g.id),last=g.last;
+      const draft=drafts.get(draftKey(g.id))|| (draftReplyIds.has(draftKey(g.id))?'Ответ на сообщение':''),cached=previews.get(g.id),last=g.last;
       const preview=draft?'Черновик: '+draft:last?(last.mine?'Вы: ':last.authorName?last.authorName+': ':'')+(cached?.id===last.id&&cached.edited===last.edited?cached.text:labels[last.kind]||'Сообщение'):'Нет сообщений';
       const sig=JSON.stringify([g.title,g.count,g.avatar,preview,g.unread,g.last?.created,g.muted]);
       if(n.dataset.signature!==sig){
@@ -194,26 +194,50 @@
   function draftKey(id){return 'fpchat:group-draft230:'+signalOwner()+':'+id;}
   // The draft is local, scoped to the current account. Plaintext is never written
   // to localStorage; the account key (or guest wrapping key) protects the draft.
+  function decodeGroupDraft(value){
+    const text=typeof value==='string'?value:typeof value?.text==='string'?value.text:'';
+    const replyId=Number(value?.replyId);
+    return {text,replyId:Number.isSafeInteger(replyId)&&replyId>0?replyId:null};
+  }
+  function cacheGroupDraft(key,draft){drafts.set(key,draft.text);if(draft.replyId)draftReplyIds.set(key,draft.replyId);else draftReplyIds.delete(key);}
   async function restoreDraft(s){
-    const key=draftKey(s.id);if(drafts.has(key)){s.input.value=drafts.get(key);syncGroupComposer(s);return;}try{const packed=localStorage.getItem(key);if(packed){
-      const value=await K().openDraft(s.id,packed);if(valid(s)&&!s.input.value){s.input.value=String(value||'');syncGroupComposer(s);drafts.set(key,s.input.value);renderRows();}
-    }}catch{}
+    const key=draftKey(s.id);
+    try{
+      if(!drafts.has(key)){const packed=localStorage.getItem(key);if(packed){const decoded=decodeGroupDraft(await K().openDraft(s.id,packed));if(valid(s)&&!drafts.has(key))cacheGroupDraft(key,decoded);}}
+      if(valid(s)&&!s.input.value){s.input.value=drafts.get(key)||'';s.pendingReplyId=draftReplyIds.get(key)||null;syncGroupComposer(s);renderRows();}
+    }catch{}
   }
   function saveDraft(s){
-    if(s.owner!==signalOwner()||!s.input||s.composer?.dataset.forward214==='1')return;
-    writeGroupDraft(s.id,s.input.value);
+    if(s.owner!==signalOwner()||!s.input||s.edit||s.composer?.dataset.forward214==='1')return;
+    writeGroupDraft(s.id,s.input.value,s.reply?.id||s.pendingReplyId||null);
   }
   const draftWrites=new Map();
-  function writeGroupDraft(id,text){
-    const key=draftKey(id),value=[...(window.FPMediaSend170?.groupCaptions(id)||[]),text].filter(Boolean).join('\n');
-    const revision=Symbol();draftWrites.set(key,revision);drafts.set(key,text);renderRows();
-    if(!value){localStorage.removeItem(key);draftWrites.delete(key);return;}
-    K().sealDraft(id,value).then(packed=>{if(key===draftKey(id)&&draftWrites.get(key)===revision)localStorage.setItem(key,packed);}).catch(()=>{}).finally(()=>{if(draftWrites.get(key)===revision)draftWrites.delete(key);});
+  function writeGroupDraft(id,text,replyId){
+    const key=draftKey(id),s=active?.id===id?active:null;
+    if(s?.edit){text=s.beforeEdit?.text||'';replyId=s.beforeEdit?.reply?.id||null;}
+    if(replyId===undefined)replyId=s?(s.reply?.id||s.pendingReplyId||null):draftReplyIds.get(key)||null;
+    const value=[...(window.FPMediaSend170?.groupCaptions(id)||[]),text].filter(Boolean).join('\n');
+    const revision=Symbol();draftWrites.set(key,revision);cacheGroupDraft(key,{text,replyId});renderRows();
+    if(!value&&!replyId){localStorage.removeItem(key);draftWrites.delete(key);return;}
+    // Old encrypted strings remain readable; versioned JSON is encrypted with
+    // the same account key/AAD. Do not retain any plaintext reply metadata.
+    K().sealDraft(id,replyId?{v:2,text:value,replyId}:value).then(packed=>{if(key===draftKey(id)&&draftWrites.get(key)===revision)localStorage.setItem(key,packed);}).catch(()=>{}).finally(()=>{if(draftWrites.get(key)===revision)draftWrites.delete(key);});
   }
   async function hydrateDrafts(){
     const owner=signalOwner();
-    for(const g of groups){const key=draftKey(g.id);if(drafts.has(key))continue;const value=localStorage.getItem(key);if(value)try{const text=await K().openDraft(g.id,value);if(owner!==signalOwner())return;drafts.set(key,String(text||''));}catch{}}
+    for(const g of groups){const key=draftKey(g.id);if(drafts.has(key))continue;const value=localStorage.getItem(key);if(value)try{const decoded=decodeGroupDraft(await K().openDraft(g.id,value));if(owner!==signalOwner())return;if(!drafts.has(key))cacheGroupDraft(key,decoded);}catch{}}
     renderRows();
+  }
+  async function restoreDraftReply(s){
+    const id=s.pendingReplyId;if(!id||!valid(s)||s.reply||s.edit||s.composer?.dataset.forward214==='1')return;
+    try{
+      // Current membership/visibility always rechecked, including for a
+      // checkpoint that refers to an old epoch or a deleted message.
+      const {message}=await call('thread/message',{id:s.id,messageId:id});
+      if(!valid(s)||s.pendingReplyId!==id||s.reply||s.edit||s.composer?.dataset.forward214==='1')return;
+      let row=s.rows.get(id);if(!row?.plain){await K().fetchKeys(s.id,[message.epoch]);row={...message,plain:await K().openMessage(s.id,message)};}
+      if(valid(s)&&s.pendingReplyId===id&&!s.reply&&!s.edit&&s.composer?.dataset.forward214!=='1'){s.pendingReplyId=null;composeReply(s,row,false,false);}
+    }catch(e){if(valid(s)&&s.pendingReplyId===id&&['GROUP_MESSAGE_NOT_FOUND','GROUP_HISTORY_FORBIDDEN'].includes(e.message)){s.pendingReplyId=null;saveDraft(s);}}
   }
   async function directory(query='',create=false){
     if(!enabled)return;window.closeMobileMenu?.();
@@ -294,7 +318,12 @@
       },err,'fp-g230-btn primary'));
     }stepOne();
   }
-  function nearBottom(s){return s.feed.scrollHeight-s.feed.clientHeight-s.feed.scrollTop<90;}
+  function nearBottom(s){return s.feed.scrollHeight-s.feed.clientHeight-s.feed.scrollTop<=40;}
+  function updateBottomButton(s){
+    if(!s.bottomButton)return;const bottom=nearBottom(s);if(bottom)s.newIds.clear();
+    s.bottomButton.classList.toggle('hidden',!s.historyReady||bottom);
+    const unread=Math.max(s.unreadCount||0,s.newIds.size);s.bottomButton.textContent=unread?formatUnreadLabel(unread):'Вниз ↓';
+  }
   function scheduleSync(s,delay=150){if(!valid(s))return;clearTimeout(s.timer);s.timer=setTimeout(()=>void sync(s),delay);}
   // Adapter for the existing checklist/location owners. View validity is
   // separate from account validity: a user-started live broadcast can remain
@@ -370,7 +399,7 @@
       if(target)await jump(active,target);
       return true;
     }
-    const panel=shell(null,true),s={id,owner:signalOwner(),panel,rows:new Map(),nodes:new Map(),people:new Map(),peopleRevision:null,peopleTicket:0,urls:new Set(),loaded:new Set(),readSent:new Set(),closed:false,busy:false,after:null,more:false,pending:false,reply:null,edit:null,target,sendId:null,controller:new AbortController()};
+    const panel=shell(null,true),s={id,owner:signalOwner(),panel,rows:new Map(),nodes:new Map(),days:new Map(),newIds:new Set(),historyReady:false,unreadCount:0,unreadAnchor:null,people:new Map(),peopleRevision:null,peopleTicket:0,urls:new Set(),loaded:new Set(),readSent:new Set(),closed:false,busy:false,after:null,more:false,pending:false,reply:null,edit:null,target,sendId:null,controller:new AbortController()};
     active=s;s.structuredContext=structuredContext(s);panel.dataset.groupChat230='1';s.layerRelease=window.FPLayer173?.claim('chat','group-chat-'+(++scopeSerial));renderRows();
     const head=el('header','fp-g230-head chat-header fp-header221 fp-header222'),identity=button('','', 'fp-g230-identity'),av=avatar('Группа'),title=el('strong','','Группа'),sub=el('small','','Загрузка…');
     identity.onclick=()=>void groupProfile(s);append(identity,av,append(el('span'),title,sub));
@@ -381,6 +410,8 @@
     s.pin=button('',()=>{if(s.pinId)void jump(s,s.pinId);},'fp-g230-pin');s.pin.hidden=true;panel.append(s.pin);
     s.error=el('div','fp-g230-error chat-error');s.error.setAttribute('role','status');panel.append(s.error);
     s.feed=el('div','fp-g230-feed messages');s.feed.setAttribute('aria-label','Сообщения группы');panel.append(s.feed);
+    window.FPScroll173?.beginGroup(s.feed,'group230:'+s.id);
+    s.bottomButton=button('Вниз ↓',()=>{window.FPScroll173?.navigateBottom(s.feed);updateBottomButton(s);},'new-messages-pill hidden');panel.append(s.bottomButton);
     s.older=button('Загрузить предыдущие сообщения',()=>older(s),'fp-g230-older');s.older.hidden=true;s.feed.append(s.older);
     s.replyBar=el('div','reply-composer-bar');s.replyBar.hidden=true;panel.append(s.replyBar);
     const previewRoot=el('div');previewRoot.id='mediaPreviewRoot';overlay.append(previewRoot);
@@ -388,7 +419,7 @@
     const template=el('template');template.innerHTML=window.FPComposerMarkup230(true);
     const composer=template.content.firstElementChild,picker=$('#groupMediaInput230',composer),documents=$('#groupDocumentInput230',composer),attach=$('.composer-attach',composer);
     s.input=$('#groupMsgInput230',composer);s.input.maxLength=16000;s.send=$('#groupSendBtn230',composer);s.composer=composer;panel.append(composer);window.FPMediaSend170?.syncDock();
-    s.expressionView={token:'group230:'+scopeSerial,roomId:'group230:'+s.id,context:{signal:s.controller.signal},group230:{current:()=>valid(s),feed:s.feed,pin:()=>nearBottom(s)?()=>requestAnimationFrame(()=>{if(valid(s))s.feed.scrollTop=s.feed.scrollHeight;}):null,mediaView:s.mediaView,sendExternal:code=>sendSpecial(s,'gif_sticker',code)}};
+    s.expressionView={token:'group230:'+scopeSerial,roomId:'group230:'+s.id,context:{signal:s.controller.signal},group230:{current:()=>valid(s),feed:s.feed,pin:()=>nearBottom(s)?()=>requestAnimationFrame(()=>{if(valid(s))window.FPScroll173?.requestBottom(s.feed);}):null,mediaView:s.mediaView,sendExternal:code=>sendSpecial(s,'gif_sticker',code)}};
     window.FPExpressions221?.bind(composer,s.expressionView);
     window.FPVoice?.mountGroup?.(composer,{id:s.id,current:()=>valid(s),hasFiles:()=>false,canSend:()=>canCompose(s),canRecord:()=>valid(s)&&s.keyReady&&!s.busy&&!s.edit&&isAdmin(s,'voice'),send:data=>sendGroupVoice(s,data)});
     attach.setAttribute('aria-haspopup','dialog');attach.setAttribute('aria-expanded','false');
@@ -401,7 +432,7 @@
       if(valid(s)&&files.length)void openMediaPreviewFromFiles(files,fileMode,null,s.mediaView);
     };
     syncGroupComposer(s);window.FPViewport173?.settle();window.FPViewport136?.sync();
-    s.feed.onscroll=()=>{if(valid(s)&&s.feed.scrollTop<80&&s.more&&!s.loadingOlder)void older(s);queueRead(s);};
+    s.feed.onscroll=()=>{if(!valid(s)||!s.historyReady)return;if(s.feed.scrollTop<80&&s.more&&!s.loadingOlder)void older(s);updateBottomButton(s);queueRead(s);};
     window.sendClientState?.();
     await restoreDraft(s);if(!valid(s))return false;window.FPForward214?.enterGroup?.();
     try{await K().identity();if(!valid(s))return false;await sync(s,true);return valid(s)&&!!s.group;}
@@ -432,7 +463,22 @@
       for(const epoch of response.pendingEpochs||[])try{await K().prepareEpoch(s.id,epoch);}catch{}
       if(!valid(s))return false;
       if(priorRevision!==s.group.revision||Date.now()-(s.peopleRefreshed||0)>60000){clearPeople(s);}
-      await merge(s,response.messages,{stick:initial||wasBottom});
+      s.unreadCount=Number(response.preview?.unread)||0;
+      if(initial){
+        s.unreadAnchor=response.preview?.firstUnreadId||null;
+        const checkpoint=window.FPScroll173?.groupCheckpoint(s.feed,s.group.me.id);
+        const first=await historyToAnchor(s,response.messages,checkpoint?(checkpoint.atBottom?null:checkpoint.anchorMessageId):s.unreadAnchor,response.more);
+        if(!valid(s))return false;
+        s.more=first.more;await merge(s,first.rows);
+        if(!valid(s))return false;
+        window.FPScroll173?.applyGroupInitial(s.feed,s.group.me.id,checkpoint,s.unreadAnchor);
+        s.historyReady=true;updateBottomButton(s);await restoreDraftReply(s);if(!valid(s))return false;
+      }else{
+        // A change sequence can include an edit to a row older than the
+        // loaded window. Do not mount that isolated row and create a gap.
+        const lower=s.rows.size?Math.min(...s.rows.keys()):0;
+        await merge(s,response.messages.filter(r=>s.rows.has(r.id)||r.id>=lower),{stick:wasBottom});
+      }
       for(const item of response.readPolicy||[]){const row=s.rows.get(item.id);if(row&&!row.deleted&&row.read===1&&row.readAt!==item.readAt){row.readAt=item.readAt;const node=s.nodes.get(item.id)?.node;if(node)patchMeta(s,row,node.querySelector('.fp-g230-bubble'));}}
       s.after=response.change;s.older.hidden=!s.more;
       syncGroupComposer(s);
@@ -453,10 +499,28 @@
       return false;
     }finally{if(valid(s)){s.syncing=false;const pending=s.pending;s.pending=false;scheduleSync(s,pending?220:document.visibilityState==='visible'?15000:30000);}}
   }
-  async function merge(s,rows,{stick=false,prepend=false}={}){
+  // The existing group transport fetches contiguous pages; bound automatic
+  // restoration (10 additional pages) so a years-old anchor cannot freeze boot.
+  async function historyToAnchor(s,rows,id,more){
+    const all=[...rows];if(!Number.isSafeInteger(Number(id))||Number(id)<=0)return {rows:all,more};
+    for(let page=0;page<10&&more&&all.length&&Math.min(...all.map(r=>r.id))>Number(id);page++){
+      const before=Math.min(...all.map(r=>r.id)),data=await call('thread/sync',{id:s.id,before});
+      if(!valid(s))return {rows:[],more:false};
+      const next=data.messages.filter(r=>r.id<before);if(!next.length){more=false;break;}
+      all.push(...next);more=data.more;
+    }
+    return {rows:all,more};
+  }
+  function merge(s,rows,options={}){
+    // Sync, older-page loads, edits and sends share one render queue. A stale
+    // decrypt may not replace a later revision or move a different view.
+    const task=(s.mergeFlight||Promise.resolve()).catch(()=>{}).then(()=>mergeRows(s,rows,options));
+    s.mergeFlight=task;return task;
+  }
+  async function mergeRows(s,rows,{stick=false,prepend=false}={}){
     if(!valid(s))return;
-    const oldHeight=s.feed.scrollHeight,oldTop=s.feed.scrollTop;
-    for(const row of rows){const old=s.rows.get(row.id);if(old&&old.change>row.change)continue;const plain=row.deleted?null:old&&old.sealed===row.sealed?old.plain:undefined;s.rows.set(row.id,{...old,...row,plain});}
+    const previousMax=s.rows.size?Math.max(...s.rows.keys()):0;
+    for(const row of rows){const old=s.rows.get(row.id);if(old&&old.change>row.change)continue;const plain=row.deleted?null:old&&old.sealed===row.sealed?old.plain:undefined;s.rows.set(row.id,{...old,...row,plain});if(s.historyReady&&!old&&row.id>previousMax&&!row.mine&&!row.deleted)s.newIds.add(row.id);if(row.deleted)s.newIds.delete(row.id);}
     const unknown=[...s.rows.values()].filter(r=>!r.deleted&&r.plain===undefined);
     try{await K().fetchKeys(s.id,[...new Set(unknown.map(r=>r.epoch))].slice(0,100));}catch{}
     for(const row of unknown){
@@ -464,10 +528,12 @@
       try{row.plain=await K().openMessage(s.id,row);}catch{row.plain=undefined;}
     }
     if(!valid(s))return;
-    const ordered=[...s.rows.values()].sort((a,b)=>a.id-b.id);
+    const oldHeight=s.feed.scrollHeight,oldTop=s.feed.scrollTop;
+    window.FPScroll173?.positionState?.beforeMutation(s.feed);
+    const ordered=[...s.rows.values()].sort((a,b)=>a.id-b.id),usedDays=new Set();
     // Replace only rows whose revision/decryption state changed, not the composer,
     // active menu, video element, or entire chat on each sync.
-    let previous=s.older,prior=null;
+    let previous=s.older,prior=null,priorDay='';
     for(const row of ordered){
       const signature=JSON.stringify([row.sealed,row.deleted,row.plain!==undefined,row.author?.name,row.forwarded,row.replyId,row.attachments]);
       const metaSignature=JSON.stringify([row.read,row.readAt,row.edited,row.reactions,isAdmin(s,'react'),window.FPAppearance215?.prefs().alwaysRead===true]);
@@ -479,48 +545,75 @@
       }else if(metaSignature!==entry.metaSignature&&!row.deleted){
         patchMeta(s,row,entry.node.querySelector('.fp-g230-bubble'));entry.metaSignature=metaSignature;
       }
+      const quote=entry.node.querySelector('.reply-block[data-reply-message230]');
+      if(quote){
+        const parent=s.rows.get(row.replyId),visible=parent&&!parent.deleted&&parent.plain;
+        quote.querySelector('.reply-block-author').textContent=visible?(parent.mine?'Вы':parent.author?.name||'Участник'):'Ответ на сообщение';
+        quote.querySelector('.reply-block-preview').textContent=visible?summary(parent):'Сообщение недоступно';
+      }
       const rightsSignature=s.group?.me?.permissions?.join(',');
       if(row.structured&&(entry.structuredRevision!==row.structured.revision||entry.structuredRights!==rightsSignature)){
         entry.structuredRevision=row.structured.revision;entry.structuredRights=rightsSignature;
         if(row.kind==='checklist')window.FPChecklist189?.refreshGroup(entry.node);else if(row.kind==='location')window.FPLocation194?.refreshGroup(entry.node);
       }
+      const day=getLocalDayKey(row.created);
+      if(day&&day!==priorDay){
+        let divider=s.days.get(day);if(!divider){divider=el('div','date-sep',formatDateSeparator(row.created));divider.setAttribute('role','separator');s.days.set(day,divider);}else divider.textContent=formatDateSeparator(row.created);
+        usedDays.add(day);if(previous.nextElementSibling!==divider)s.feed.insertBefore(divider,previous.nextElementSibling);previous=divider;
+      }
+      if(s.unreadAnchor===row.id&&!row.deleted){
+        if(!s.unreadDivider){s.unreadDivider=el('div','new-messages-divider');s.unreadDivider.setAttribute('role','separator');s.unreadDivider.append(el('span','','Новые сообщения'));}
+        if(previous.nextElementSibling!==s.unreadDivider)s.feed.insertBefore(s.unreadDivider,previous.nextElementSibling);previous=s.unreadDivider;
+      }
       if(previous.nextElementSibling!==entry.node)s.feed.insertBefore(entry.node,previous.nextElementSibling);
       // Do not combine different or anonymous authors, deleted rows, or a
       // new conversation burst. Keep the individual message ID and media DOM.
-      const grouped=!!prior&&!prior.deleted&&!row.deleted&&prior.mine===row.mine&&
+      const grouped=!!prior&&row.id!==s.unreadAnchor&&day===priorDay&&!prior.deleted&&!row.deleted&&prior.mine===row.mine&&
         !!row.author?.id&&row.author.id===prior.author?.id&&row.created>=prior.created&&row.created-prior.created<=300000;
       entry.node.classList.toggle('continuation',grouped);
-      if(prior)previous.classList.toggle('has-next-by-author',grouped);
+      if(prior)s.nodes.get(prior.id)?.node.classList.toggle('has-next-by-author',grouped);
       entry.node.classList.remove('has-next-by-author');
-      previous=entry.node;prior=row;
+      previous=entry.node;prior=row;priorDay=day;
     }
-    if(stick)s.feed.scrollTop=s.feed.scrollHeight;
-    else if(prepend)s.feed.scrollTop=oldTop+s.feed.scrollHeight-oldHeight;
+    if(s.unreadDivider&&(!s.unreadCount||s.rows.get(s.unreadAnchor)?.deleted)){s.unreadDivider.remove();s.unreadDivider=null;s.unreadAnchor=null;}
+    for(const [day,node] of s.days)if(!usedDays.has(day)){node.remove();s.days.delete(day);}
+    if(s.historyReady){
+      if(prepend)window.FPScroll173?.preservePrepend(s.feed,oldTop,oldHeight);
+      else if(stick)window.FPScroll173?.requestBottom(s.feed);
+      window.FPScroll173?.positionState?.refresh();updateBottomButton(s);
+    }
     window.FPMessageSelection230?.refreshGroup(s.id);
     void refreshPeople(s);
     const last=ordered.filter(r=>!r.deleted).at(-1);if(last?.plain){previews.set(s.id,{id:last.id,edited:last.edited,text:summary(last)});renderRows();}
     window.FPGroupMediaGallery230?.invalidate(s.id,rows.filter(r=>r.deleted).map(r=>r.id));
   }
   async function older(s){
-    if(!valid(s)||s.loadingOlder||!s.more||!s.rows.size)return;s.loadingOlder=true;
-    try{const data=await call('thread/sync',{id:s.id,before:Math.min(...s.rows.keys())});if(!valid(s))return;s.more=data.more;await merge(s,data.messages,{prepend:true});s.older.hidden=!s.more;}
-    catch(e){if(valid(s))status(s.error,e);}finally{s.loadingOlder=false;}
+    if(!valid(s)||s.loadingOlder||!s.more||!s.rows.size)return false;s.loadingOlder=true;
+    try{const data=await call('thread/sync',{id:s.id,before:Math.min(...s.rows.keys())});if(!valid(s))return false;s.more=data.more;await merge(s,data.messages,{prepend:true});s.older.hidden=!s.more;return true;}
+    catch(e){if(valid(s))status(s.error,e);return false;}finally{s.loadingOlder=false;}
   }
   async function jump(s,id){
     if(!valid(s))return;
-    if(!s.rows.has(id))try{const {message}=await call('thread/message',{id:s.id,messageId:id});await merge(s,[message]);}catch(e){status(s.error,e);return;}
-    const n=s.nodes.get(id)?.node;if(n){n.scrollIntoView({block:'center',behavior:'smooth'});n.classList.add('highlight');setTimeout(()=>n.classList.remove('highlight'),1200);}
+    if(!s.rows.has(id))try{
+      await call('thread/message',{id:s.id,messageId:id});if(!valid(s))return; // exact access check before pagination
+      if(s.loadingOlder)return;
+      s.loadingOlder=true;
+      try{const result=await historyToAnchor(s,[...s.rows.values()],id,s.more);if(!valid(s))return;s.more=result.more;s.older.hidden=!s.more;await merge(s,result.rows.filter(r=>!s.rows.has(r.id)),{prepend:true});}finally{s.loadingOlder=false;}
+    }catch(e){if(valid(s))status(s.error,e);return;}
+    if(!valid(s))return;
+    const n=s.nodes.get(id)?.node;if(n){window.FPScroll173?.focus(n,'smooth',Math.max(8,(s.feed.clientHeight-n.offsetHeight)/2));n.classList.add('highlight');setTimeout(()=>n.classList.remove('highlight'),1200);}
+    else if(s.more)s.error.textContent='Сообщение находится глубже в истории. Загрузите предыдущие сообщения и повторите переход.';
   }
   function queueRead(s){
-    if(!valid(s)||document.hidden||modal)return;
+    if(!valid(s)||!s.historyReady||document.hidden||modal||['viewer','modal','context','drawer'].includes(window.FPLayer173?.topLayer()))return;
     clearTimeout(s.readTimer);s.readTimer=setTimeout(async()=>{
-      if(!valid(s)||document.hidden||modal)return;const bounds=s.feed.getBoundingClientRect(),ids=[];
+      if(!valid(s)||!s.historyReady||document.hidden||modal||['viewer','modal','context','drawer'].includes(window.FPLayer173?.topLayer()))return;const bounds=s.feed.getBoundingClientRect(),ids=[];
       for(const row of s.rows.values()){
-        if(row.mine||row.deleted||!row.plain||s.readSent.has(row.id))continue;
+        if(row.mine||row.deleted||row.unread===false||!row.plain||s.readSent.has(row.id))continue;
         const r=s.nodes.get(row.id)?.node.getBoundingClientRect();if(r&&r.bottom>bounds.top&&r.top<bounds.bottom)ids.push(row.id);
       }
       if(!ids.length)return;const batch=ids.slice(0,100);for(const id of batch)s.readSent.add(id);
-      try{await call('thread/read',{id:s.id,ids:batch});refreshListSoon();}catch{for(const id of batch)s.readSent.delete(id);}
+      try{await call('thread/read',{id:s.id,ids:batch});if(valid(s)){for(const id of batch){s.newIds.delete(id);const row=s.rows.get(id);if(row&&row.unread!==false){row.unread=false;s.unreadCount=Math.max(0,s.unreadCount-1);}}if(!s.unreadCount&&s.unreadDivider){s.unreadDivider.remove();s.unreadDivider=null;s.unreadAnchor=null;}updateBottomButton(s);}refreshListSoon();}catch{for(const id of batch)s.readSent.delete(id);}
     },250);
   }
   function releaseMedia(s,node){window.FPExpressions221?.disposeGroup(node);for(const player of node.querySelectorAll('.fp-voice-player'))window.FPVoice?.releaseGroupPlayer?.(player);for(const item of node.querySelectorAll('[data-blob230]')){const url=item.dataset.blob230;URL.revokeObjectURL(url);s.urls.delete(url);}}
@@ -568,7 +661,11 @@
       if(row.forwarded)origin.append(el('span','fp-fwd214-author',row.forwarded));
       bubble.append(origin);
     }
-    if(row.replyId)bubble.append(button('Ответ на сообщение',()=>jump(s,row.replyId),'fp-g230-quote'));
+    if(row.replyId){
+      const quote=button('',()=>jump(s,row.replyId),'reply-block');quote.dataset.replyMessage230=String(row.replyId);
+      quote.append(el('div','reply-block-author','Ответ на сообщение'),el('div','reply-block-preview','Сообщение недоступно'));
+      bubble.append(quote);
+    }
     if(!row.plain)bubble.append(el('span','fp-g230-muted','Ожидание ключа сообщения'));
     else {
       const animations=[],documents=[];
@@ -792,7 +889,7 @@
       canPick(){const s=live();return current()&&s.composer.dataset.forward214!=='1'&&s.keyReady&&!s.edit&&!s.busy&&!s.composer.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing');},
       open:()=>alive()&&openGroup(id),
       reply:()=>live()?.reply?.id||null,
-      consumeReply(p){const s=live();if(s?.reply&&p.replyAtOpen===s.reply.id){s.reply=null;s.replyBar.hidden=true;}},
+      consumeReply(p){const s=live();if(s?.reply&&p.replyAtOpen===s.reply.id){s.reply=null;s.replyBar.hidden=true;saveDraft(s);}},
       takeCaption(p){const s=live();if(!s)return;p.caption=s.input.value;p.captionMoved228=true;s.input.value='';syncGroupComposer(s);saveDraft(s);},
       restoreCaption(p){
         if(!alive())return;
@@ -868,11 +965,20 @@
   }
   function composeReply(s,row,edit=false,focus=true){
     window.FPForward214?.suspend('group230:'+s.id);
-    s.reply=edit?null:row;s.edit=edit?row:null;s.replyBar.hidden=false;
-    window.FPComposer177?.syncReplyMode({bar:s.replyBar,reply:{author:edit?'Редактирование сообщения':row.mine?'Вы':row.author?.name,preview:summary(row)},onCancel:()=>{s.reply=null;s.edit=null;s.replyBar.hidden=true;syncGroupComposer(s);}});
-    if(edit)s.input.value=String(row.plain?.text||'');syncGroupComposer(s);if(focus)s.input.focus();
+    if(edit&&!s.edit){saveDraft(s);s.beforeEdit={text:s.input.value,reply:s.reply};}
+    if(!edit&&s.edit){s.input.value=s.beforeEdit?.text||'';s.beforeEdit=null;}
+    s.pendingReplyId=null;s.reply=edit?null:row;s.edit=edit?row:null;s.replyBar.hidden=false;
+    window.FPComposer177?.syncReplyMode({bar:s.replyBar,reply:{author:edit?'Редактирование сообщения':row.mine?'Вы':row.author?.name,preview:summary(row)},onCancel:()=>finishComposeMode(s,false)});
+    if(edit)s.input.value=String(row.plain?.text||'');else saveDraft(s);
+    syncGroupComposer(s);if(focus)s.input.focus();
   }
-  async function sendOne(s,kind,text,files=[],forward=null){
+  function finishComposeMode(s,sent){
+    const before=s.edit?s.beforeEdit:null;s.reply=null;s.edit=null;s.beforeEdit=null;s.pendingReplyId=null;s.replyBar.hidden=true;
+    if(before){s.input.value=before.text;if(before.reply){composeReply(s,before.reply,false,false);return;}}
+    else if(sent)s.input.value='';
+    s.input.style.height='';saveDraft(s);syncGroupComposer(s);
+  }
+  async function sendOne(s,kind,text,files=[],forward=null,replyId=s.reply?.id||null){
     if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');
     const epoch=s.epoch,client=crypto.randomUUID(),attachments=[],meta=[];
     try{
@@ -882,22 +988,27 @@
         const {attachmentId}=await call('attachment/upload',{id:s.id,epoch,clientId:client,kind,sealed});attachments.push(attachmentId);meta.push({id:attachmentId,token,name:safeFileName(f.name),type:f.type||'application/octet-stream',...(kind==='voice'&&f._voice230?f._voice230:{})});
       }
       const sealed=await K().sealMessage(s.id,epoch,client,kind,{text,files:meta});
-      if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');const payload={id:s.id,epoch,clientId:client,kind,sealed,attachments,...(kind==='gif_sticker'&&!files.length&&window.FPMessagePreview225?.parse(text)?.kind==='klipy'?{expressionRef:true}:{}),replyId:s.reply?.id||null,...(forward?{forward}:{})};
+      if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');const payload={id:s.id,epoch,clientId:client,kind,sealed,attachments,...(kind==='gif_sticker'&&!files.length&&window.FPMessagePreview225?.parse(text)?.kind==='klipy'?{expressionRef:true}:{}),replyId,...(forward?{forward}:{})};
       // Retry the exact same client ID once on ambiguous network failure.
       let res;try{res=await call('thread/send',payload);}catch(e){if(e.message!=='NETWORK'&&e.name!=='TypeError'&&e.name!=='AbortError')throw e;res=await call('thread/send',payload);}
-      if(valid(s))await merge(s,[res.message],{stick:true});return res;
+      if(valid(s)){await merge(s,[res.message],{stick:true});if(valid(s)&&s.historyReady)window.FPScroll173?.navigateBottom(s.feed);}return res;
     }catch(e){for(const id of attachments)try{await call('attachment/cancel',{id:s.id,attachmentId:id});}catch{}throw e;}
   }
   async function send(s){
-    if(!valid(s)||s.busy||!canCompose(s)||window.FPForward214?.submit(s.composer))return;const value=s.input.value.trim();if(!value)return;
+    if(!valid(s)||s.busy||!canCompose(s)||window.FPForward214?.submit(s.composer))return;const raw=s.input.value,value=raw.trim(),reply=s.reply,edit=s.edit;if(!value)return;
     s.busy=true;syncGroupComposer(s);status(s.error);
     try{
       if(!s.keyReady&&!await K().prepareEpoch(s.id,s.epoch))throw Error('GROUP_KEY_WAIT');
-      if(s.edit){const row=s.edit;if(row.epoch!==s.epoch)throw Error('GROUP_EPOCH_CHANGED');const sealed=await K().sealMessage(s.id,row.epoch,row.clientId,row.kind,{...row.plain,text:value});
+      if(edit){const row=edit;if(row.epoch!==s.epoch)throw Error('GROUP_EPOCH_CHANGED');const sealed=await K().sealMessage(s.id,row.epoch,row.clientId,row.kind,{...row.plain,text:value});
         const res=await call('thread/edit',{id:s.id,messageId:row.id,change:row.change,sealed});await merge(s,[res.message]);
-      }else await sendOne(s,'text',value);
+      }else await sendOne(s,'text',value,[],null,reply?.id||null);
       if(!valid(s))return;
-      s.input.value='';s.reply=null;s.edit=null;s.replyBar.hidden=true;s.input.style.height='';saveDraft(s);status(s.error);scheduleSync(s,100);
+      if(edit?s.edit===edit:!s.edit&&s.reply===reply){
+        const unchanged=s.input.value===raw;
+        if(!edit&&!unchanged&&s.input.value.startsWith(raw))s.input.value=s.input.value.slice(raw.length);
+        finishComposeMode(s,!!edit||unchanged);
+      }else if(!edit&&!s.edit&&s.input.value===raw){s.input.value='';saveDraft(s);}
+      status(s.error);scheduleSync(s,100);
     }catch(e){if(valid(s)){status(s.error,e);scheduleSync(s,400);}}finally{if(valid(s)){s.busy=false;syncGroupComposer(s);}}
   }
   function canCompose(s){return valid(s)&&s.keyReady&&!s.busy&&isAdmin(s,'text');}
@@ -909,7 +1020,7 @@
   async function sendSpecial(s,kind,text,files=[]){
     if(!valid(s)||!s.keyReady||s.busy||s.edit||!isAdmin(s,kind))throw Error('GROUP_FORBIDDEN');
     if(files.some(f=>f.size>8*1024*1024))throw Error('GROUP_ATTACHMENT_LIMIT');
-    s.busy=true;syncGroupComposer(s);try{await sendOne(s,kind,text,files);if(valid(s)){s.reply=null;s.replyBar.hidden=true;scheduleSync(s,100);}return true;}catch(e){if(valid(s))status(s.error,e);throw e;}finally{if(valid(s)){s.busy=false;syncGroupComposer(s);}}
+    const reply=s.reply;s.busy=true;syncGroupComposer(s);try{await sendOne(s,kind,text,files,null,reply?.id||null);if(valid(s)){if(s.reply===reply&&!s.edit){s.reply=null;s.replyBar.hidden=true;saveDraft(s);}scheduleSync(s,100);}return true;}catch(e){if(valid(s))status(s.error,e);throw e;}finally{if(valid(s)){s.busy=false;syncGroupComposer(s);}}
   }
   async function sendGroupVoice(s,data){const type=(data.blob.type||'audio/webm').split(';')[0];const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';const file=new File([data.blob],'voice.'+ext,{type});file._voice230={duration:data.duration,waveform:data.waveform};try{return await sendSpecial(s,'voice','',[file]);}catch{return false;}}
   async function react(s,row,emoji){try{const res=await call('thread/react',{id:s.id,messageId:row.id,emoji});if(valid(s))await merge(s,[res.message]);}catch(e){if(valid(s))status(s.error,e);}}
@@ -918,18 +1029,35 @@
     const actions=[],act=(label,icon,run,cls='',eligible=null)=>actions.push({label,icon,cls,eligible,run:()=>{if(valid(s))return Promise.resolve().then(run).catch(e=>{if(valid(s))status(s.error,e);});}});
     const selected=target?.closest?.('[data-attachment230]')?.dataset.attachment230,attachment=row.attachments?.find(f=>String(f.id)===selected)||row.attachments?.[0],meta=row.plain.files?.find(f=>f.id===attachment?.id);
     act('Ответить','↩',()=>composeReply(s,row));
-    if(!(meta&&isImage(meta.type))&&row.plain.text)act('Копировать','⧉',()=>navigator.clipboard.writeText(String(row.plain.text)));
-    if(meta&&isImage(meta.type)){act('Копировать','⧉',()=>window.FPMessageContext216.copyImage(mediaPayload(s,row,meta,attachment).then(data=>new Blob([data],{type:meta.type}))));act('Сохранить фото','⇩',async()=>{const url=URL.createObjectURL(new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type}));const a=el('a');a.href=url;a.download=safeFileName(meta.name);a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);});}
+    if(!node.dataset.expression221&&!(meta&&isImage(meta.type))&&row.plain.text)act('Копировать','⧉',()=>navigator.clipboard.writeText(String(row.plain.text)));
+    if(meta&&isImage(meta.type)){if(!node.dataset.expression221)act('Копировать','⧉',()=>window.FPMessageContext216.copyImage(mediaPayload(s,row,meta,attachment).then(data=>new Blob([data],{type:meta.type}))));act('Сохранить фото','⇩',async()=>{const url=URL.createObjectURL(new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type}));const a=el('a');a.href=url;a.download=safeFileName(meta.name);a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);});}
     if(!row.structured&&isAdmin(s,'forward'))act('Переслать',window.FPForward214?.svg('forward')||'→',()=>forward(s,row),'',()=>forwardEligible(s,row));
-    if(!row.structured&&isAdmin(s,'forward'))act('Выбрать',window.FPForward214?.svg('select')||'✓',()=>window.FPMessageSelection230?.start(row.id,row.mine));
+    if(canDelete(s,row)||!row.structured&&isAdmin(s,'forward'))act('Выбрать',window.FPForward214?.svg('select')||'✓',()=>window.FPMessageSelection230?.start(row.id,row.mine));
     if(row.mine&&row.kind==='text'&&row.epoch===s.epoch)act('Редактировать','✎',()=>composeReply(s,row,true));
     if(isAdmin(s,'pin'))act(s.pinId===row.id?'Открепить':'Закрепить','⌖',async()=>{await call('thread/pin',{id:s.id,messageId:s.pinId===row.id?null:row.id});scheduleSync(s);});
-    if(canDelete(s,row))act('Удалить у всех','⌫',()=>confirmAction('Удалить сообщение у всех?',async current=>{await call('thread/delete',{id:s.id,messageId:row.id});if(current())closeModal();scheduleSync(s);}), 'danger');
-    return {id:s.id,messageId:row.id,feed:s.feed,text:row.plain.text||'',actions,reactions:isAdmin(s,'react')?emoji:[],mine:row.reactions?.find(r=>r.mine)?.emoji,react:value=>valid(s)&&react(s,row,value===row.reactions?.find(r=>r.mine)?.emoji?null:value),openMedia:id=>valid(s)&&viewMedia(s,id)};
+    if(canDelete(s,row))act('Удалить у всех','⌫',()=>confirmAction('Удалить сообщение у всех?',async current=>{await deleteGroupMessage(s,row.id);if(current())closeModal();}), 'danger');
+    const expressionFile=attachment&&meta?async()=>{
+      if(!await forwardEligible(s,row))throw Error('FORWARD_FORBIDDEN');
+      const data=await mediaPayload(s,row,meta,attachment);
+      if(!valid(s)||!await forwardEligible(s,row))throw Error('FORWARD_FORBIDDEN');
+      return new File([data],safeFileName(meta.name),{type:meta.type||'application/octet-stream'});
+    }:null;
+    return {id:s.id,messageId:row.id,feed:s.feed,current:()=>valid(s),expressionFile,text:row.plain.text||'',actions,reactions:isAdmin(s,'react')?emoji:[],mine:row.reactions?.find(r=>r.mine)?.emoji,react:value=>valid(s)&&react(s,row,value===row.reactions?.find(r=>r.mine)?.emoji?null:value),openMedia:id=>valid(s)&&viewMedia(s,id)};
   }
   function confirmAction(title,fn){const body=sheet(title);if(!body)return;const err=el('p','fp-g230-error');append(body,err,action('Подтвердить',()=>fn(()=>currentSheet(body)),err,'fp-g230-btn danger'),button('Отмена',closeModal));}
   function isAdmin(s,right){return !!s.group?.me?.permissions?.includes(right);}
-  function canDelete(s,row){return !!row&&!row.deleted&&(row.mine||isAdmin(s,'delete_messages')&&(s.group.me.role==='owner'||row.author?.roleRank<s.group.me.roleRank||row.author?.anonymous));}
+  function canDelete(s,row){return !!row&&!row.deleted&&(row.mine||row.canDelete===true&&isAdmin(s,'delete_messages'));}
+  function canDeleteSelected(id,mid){return !!active&&valid(active)&&active.id===id&&canDelete(active,active.rows.get(Number(mid)));}
+  async function deleteGroupMessage(s,id){
+    if(!valid(s)||!canDelete(s,s.rows.get(Number(id))))throw Error('GROUP_FORBIDDEN');
+    const data=await call('thread/delete',{id:s.id,messageId:Number(id)});
+    if(valid(s)){await merge(s,[data.message]);scheduleSync(s,100);}
+    return data;
+  }
+  async function deleteSelected(id,mid){
+    if(!canDeleteSelected(id,mid))throw Error('GROUP_FORBIDDEN');
+    return deleteGroupMessage(active,mid);
+  }
   async function readers(s,row){
     const body=sheet('Прочитали сообщение');if(!body)return;const err=el('p','fp-g230-error');body.append(err);
     try{const data=await call('thread/readers',{id:s.id,messageId:row.id});if(!body.isConnected)return;
@@ -1192,17 +1320,16 @@
   // only the requested history pages; they never access hidden epochs.
   function extractLinks(text){return [...new Set(String(text||'').match(/https?:\/\/[^\s<>]+/gi)||[])].map(x=>x.replace(/[.,;!?)]*$/,'')).filter(x=>{try{return ['https:','http:'].includes(new URL(x).protocol);}catch{return false;}});}
   async function historyView(s,title,filter,host=null,kind=null){
-    const body=host||sheet(title);if(!body)return;const err=el('p','fp-g230-error'),result=el('div',kind==='media'?'fp-g230-media-grid':'fp-g230-history-results');let cursor=null,more=true,loading=false;
+    const body=host||sheet(title);if(!body)return;const err=el('p','fp-g230-error'),result=el('div',kind==='media'?'fp-g230-media-grid':'fp-g230-history-results');let loading=false,searchTimer=0,searchRevision=0;
     const search=title==='Поиск по сообщениям'?field(body,'Поиск'):null;append(body,result,err);
-    const load=action('Загрузить ещё',async()=>{
-      if(loading||!more)return;loading=true;try{
-        const data=await call('thread/sync',{id:s.id,...(cursor?{before:cursor}:{})});if(!body.isConnected||!valid(s))return;
-        await merge(s,data.messages);cursor=data.messages.length?Math.min(...data.messages.map(x=>x.id)):cursor;more=data.more;paint();load.hidden=!more;
-      }finally{loading=false;}
+    const alive=()=>body.isConnected&&valid(s)&&!body.closest('[inert]');
+    const load=action(search?'Искать дальше':'Загрузить ещё',async()=>{
+      if(loading||!s.more||!alive())return;loading=true;
+      try{await older(s);if(alive())paint();}finally{loading=false;load.hidden=!s.more;}
     },err);
     let observer=null,queue=[],thumbRunning=false,thumbUrls=new Set(),paintRevision=0;
     function cleanup(){paintRevision++;observer?.disconnect();queue=[];for(const url of thumbUrls)URL.revokeObjectURL(url);thumbUrls.clear();}
-    if(kind==='media')body._dispose230=cleanup;
+    body._dispose230=()=>{clearTimeout(searchTimer);searchRevision++;cleanup();};
     async function pump(){
       if(thumbRunning)return;thumbRunning=true;
       try{while(queue.length&&body.isConnected&&valid(s)){const {tile,item,rev}=queue.shift();if(!tile.isConnected||rev!==paintRevision)continue;
@@ -1227,7 +1354,23 @@
       }
       if(!result.children.length)result.append(el('p','fp-g230-muted','Пока ничего нет'));
     }
-    if(search)search.oninput=paint;body.append(load);paint();
+    if(search)search.oninput=()=>{
+      paint();clearTimeout(searchTimer);const revision=++searchRevision,query=search.value.trim();
+      if(query.length<2||!s.more)return;
+      const scan=async()=>{
+        if(!alive()||revision!==searchRevision)return;
+        if(loading){searchTimer=setTimeout(scan,150);return;}
+        loading=true;load.disabled=true;
+        try{
+          // Search remains on device, with member-authorised history pages.
+          // Bound each automatic pass; the same button can continue older pages.
+          for(let page=0;page<4&&s.more&&alive()&&revision===searchRevision;page++){
+            if(!await older(s))break;if(alive()&&revision===searchRevision)paint();
+          }
+        }finally{loading=false;if(alive()){load.disabled=false;load.hidden=!s.more;}}
+      };searchTimer=setTimeout(scan,350);
+    };
+    body.append(load);load.hidden=!s.more;paint();
   }
   function library(s){return groupProfile(s,'media');}
   function searchMessages(s){return historyView(s,'Поиск по сообщениям',(r,q)=>!!q&&String(r.plain.text||'').toLowerCase().includes(q));}
@@ -1264,7 +1407,7 @@
     }catch{booted=false;}
   }
   function reset(){
-    close();enabled=false;searchSerial++;searchQuery='';searchRows=[];searchButton?.remove();searchButton=null;$('#fp-g230-global-results')?.remove();groups=[];lastList=0;capOwner='';booted=false;drafts.clear();draftWrites.clear();previews.clear();clearTimeout(listTimer);
+    close();enabled=false;searchSerial++;searchQuery='';searchRows=[];searchButton?.remove();searchButton=null;$('#fp-g230-global-results')?.remove();groups=[];lastList=0;capOwner='';booted=false;drafts.clear();draftReplyIds.clear();draftWrites.clear();previews.clear();clearTimeout(listTimer);
     for(const n of rowNodes.values())n.remove();rowNodes.clear();$('#fp-group-directory230')?.remove();$('#fp-group-create230')?.remove();$('#fp-group-join230')?.remove();previewFlight=null;K()?.purge();
   }
   window.addEventListener('fpchat:boot-ready',()=>void init(),{once:true});
@@ -1289,6 +1432,6 @@
   // Existing sockets deliver immediate invalidations; only a slow visible
   // catalog refresh is used as recovery after missing an event/reconnect.
   setInterval(()=>{if(enabled&&!document.hidden)refreshListSoon();},45000);
-  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,mountCreate,renderRows,leaveView:()=>overlay?close(false):false,visibleCount:q=>visibleGroups(q).length,ingest,back,backModal:closeModal,contextDescriptor,backExpressions:()=>active&&window.FPExpressions221?.groupPanelOpen(active.composer)&&window.FPExpressions221.back(),open:openGroup,activeId:()=>active?.id||null,isOpen:()=>!!overlay,directory,enabled:()=>enabled,refresh:()=>list(true)});
+  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,mountCreate,renderRows,leaveView:()=>overlay?close(false):false,visibleCount:q=>visibleGroups(q).length,ingest,back,backModal:closeModal,contextDescriptor,canDeleteSelected,deleteSelected,backExpressions:()=>active&&window.FPExpressions221?.groupPanelOpen(active.composer)&&window.FPExpressions221.back(),open:openGroup,activeId:()=>active?.id||null,scrollContext:()=>active&&valid(active)?{id:active.id,feed:active.feed}:null,isOpen:()=>!!overlay,directory,enabled:()=>enabled,refresh:()=>list(true)});
   if(C()&&principal()&&!document.getElementById('bootHold152')&&document.getElementById('appRoot')&&!document.getElementById('appRoot').classList.contains('hidden-boot'))void init();
 })();

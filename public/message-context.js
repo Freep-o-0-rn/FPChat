@@ -644,7 +644,9 @@
         const b=buildMenuButton(action.icon,action.label,()=>{closeContext();return action.run();},action.cls);
         if(action.eligible){b.hidden=true;void action.eligible().then(ok=>{if(b.isConnected)b.hidden=!ok;}).catch(()=>{});}
         menu.append(b);
-      }return menu;
+      }
+      window.FPExpressions221?.messageMenu(stateForMenu,menu,buildMenuButton,closeContext,stateForMenu.group230.expressionFile);
+      return menu;
     }
     menu.appendChild(buildMenuButton('↩', 'Ответить', replyToSelectedMessage));
     if(!stateForMenu.original.dataset.expression221&&stateForMenu.mediaKind!=='gif')menu.appendChild(buildMenuButton('⧉', 'Копировать', copySelectedContent));

@@ -20,7 +20,7 @@
     position: relative;
   }
 
-  .chat-view .new-messages-pill {
+  :is(.chat-view,.fp-g230-shell[data-group-chat230]) .new-messages-pill {
     position: absolute;
     left: 50%;
     bottom: calc(66px + env(safe-area-inset-bottom));
@@ -32,7 +32,7 @@
     flex: none;
   }
 
-  .chat-view .new-messages-pill.hidden {
+  :is(.chat-view,.fp-g230-shell[data-group-chat230]) .new-messages-pill.hidden {
     display: none;
   }
 }

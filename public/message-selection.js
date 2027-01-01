@@ -171,13 +171,17 @@
         };
         bar.prepend(forward);
       }
-      if(selection.roomId.startsWith('group230:'))bar.querySelector('.message-selection-delete')?.remove();
       host.insertBefore(bar, form);
       bar.querySelector('.message-selection-delete')?.addEventListener('click', openBulkDeleteDialog);
     }
     return bar;
   }
 
+  function groupOf(roomId){return roomId.startsWith('group230:')?roomId.slice('group230:'.length):null;}
+  function groupCanDelete(current){
+    const group=groupOf(current.roomId);
+    return !!group&&current.ids.size>0&&[...current.ids].every(id=>window.FPGroups230?.canDeleteSelected(group,id));
+  }
   function updateBars() {
     if (!selection) return;
     const count = selection.ids.size;
@@ -188,7 +192,7 @@
     if (countEl && countEl.textContent !== label) countEl.textContent = label;
     const deleteButton = bottom?.querySelector('.message-selection-delete');
     const disabled = count === 0 || selection.busy;
-    if (deleteButton && deleteButton.disabled !== disabled) deleteButton.disabled = disabled;
+    if(deleteButton)deleteButton.disabled=disabled||Boolean(groupOf(selection.roomId)&&!groupCanDelete(selection));
     const forward=bottom?.querySelector('.message-selection-forward214');
     if(forward)forward.disabled=disabled||[...selection.ids].some(mid=>!window.FPForward214.canForward(selection.roomId,mid,messageElement(mid)));
   }
@@ -265,13 +269,14 @@
 
   function openBulkDeleteDialog() {
     if (!selection || selection.busy || selection.ids.size === 0) return;
+    const group=groupOf(selection.roomId);if(group&&!groupCanDelete(selection))return;
     closeBulkDeleteDialog();
     const ids = [...selection.ids];
     const allMine = ids.every((id) => selection.mineById.get(id) === true);
     const count = ids.length;
     const overlay = document.createElement('div');
     overlay.className = 'message-delete-overlay message-selection-delete-overlay';
-    overlay.innerHTML = `<div class="message-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="messageSelectionDeleteTitle"><div class="message-delete-title" id="messageSelectionDeleteTitle">Удалить ${count} ${russianMessages(count)}?</div><div class="message-delete-text">${allMine ? 'Выберите, где удалить выбранные сообщения.' : 'Среди выбранных есть чужие сообщения, поэтому удалить их можно только у себя.'}</div><div class="message-delete-actions"><button type="button" data-selection-delete-scope="self">Удалить у меня</button>${allMine ? '<button type="button" class="danger" data-selection-delete-scope="all">Удалить у всех</button>' : ''}<button type="button" class="cancel" data-selection-delete-cancel>Отмена</button></div></div>`;
+    overlay.innerHTML = `<div class="message-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="messageSelectionDeleteTitle"><div class="message-delete-title" id="messageSelectionDeleteTitle">Удалить ${count} ${russianMessages(count)}?</div><div class="message-delete-text">${group?'Выбранные сообщения будут удалены у всех участников группы.':allMine ? 'Выберите, где удалить выбранные сообщения.' : 'Среди выбранных есть чужие сообщения, поэтому удалить их можно только у себя.'}</div><div class="message-delete-actions">${group?'':'<button type="button" data-selection-delete-scope="self">Удалить у меня</button>'}${group||allMine ? '<button type="button" class="danger" data-selection-delete-scope="all">Удалить у всех</button>' : ''}<button type="button" class="cancel" data-selection-delete-cancel>Отмена</button></div></div>`;
     document.body.appendChild(overlay);
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay && !selection?.busy) closeBulkDeleteDialog();
@@ -302,11 +307,11 @@
     if (!selection || selection.busy) return;
     const current = selection;
     const roomId = current.roomId;
-    const deviceId = currentDeviceId(roomId);
-    if (!deviceId) return;
+    const group=groupOf(roomId),deviceId=group?'':currentDeviceId(roomId);
+    if(group?scope!=='all'||!groupCanDelete(current):!deviceId)return;
     const ids = [...current.ids];
     if (!ids.length) return;
-    if (scope === 'all' && !ids.every((id) => current.mineById.get(id) === true)) return;
+    if (!group && scope === 'all' && !ids.every((id) => current.mineById.get(id) === true)) return;
 
     current.busy = true;
     overlay?.querySelectorAll('button').forEach((button) => { button.disabled = true; });
@@ -315,7 +320,7 @@
 
     for (const id of ids) {
       try {
-        await deleteOne(roomId, deviceId, id, scope);
+        if(group){if(selection!==current||currentRoomId()!==roomId)break;await window.FPGroups230.deleteSelected(group,id);}else await deleteOne(roomId, deviceId, id, scope);
         if (selection === current) {
           current.ids.delete(id);
           current.mineById.delete(id);
