@@ -147,6 +147,31 @@ function installMessaging(ctx){
     const original=row.forward_author||author.principal;if(author.id===m.id&&original===m.principal)return true;
     try{const policy=require('./forward-privacy215').store(db);return (author.id===m.id||!policy.blocked(author.principal))&&(original===m.principal||!policy.blocked(original));}catch{return false;}
   }
+  // Both transports repeat membership, visibility and author policy checks
+  // inside the destination transaction. A preview never grants permission.
+  function authorizeForward(a,source,roomKind){
+    const src=findGroup(source.groupId),sm=needMember(src,a),row=visible(src,sm,source.messageId);
+    check(!structured.kinds.has(row.kind)&&forwardAllowed(src,sm,row)&&canMember(src,sm,'forward'),'GROUP_FORWARD_FORBIDDEN',403);
+    if(roomKind){
+      const media=sql('SELECT 1 FROM group_attachments230 WHERE message_id=? LIMIT 1').get(row.id);
+      check(roomKind===(media?'media':'text'),'GROUP_FORWARD_TYPE');
+    }
+    return {src,sm,row};
+  }
+  function fromRoom(a,source,kind,reference){
+    const privacy=require('./forward-privacy215'),policy=privacy.store(db);
+    check(ctx.roomQueries&&typeof source.roomId==='string'&&Number.isSafeInteger(source.messageId),'GROUP_FORWARD_TYPE');
+    const q=ctx.roomQueries(),{room,row}=privacy.exactSource(db,q,source.roomId,source.messageId,source.deviceId);
+    check(policy.owner(a.principal)===policy.owner(source.deviceId,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
+    check(privacy.allowed(db,room,row,source.deviceId),'GROUP_FORWARD_FORBIDDEN',403);
+    if(row.type==='text')check(kind==='text'||reference,'GROUP_FORWARD_TYPE');
+    else {
+      check(row.type==='media'&&!reference,'GROUP_FORWARD_TYPE');
+      const items=q.listMediaByMessageId.all(row.id);
+      check(items.length>0&&items.every(item=>item.media_kind==='audio'?kind==='voice':item.media_kind==='file'?kind==='files':['photo_video','gif_sticker'].includes(kind)),'GROUP_FORWARD_TYPE');
+    }
+    return row;
+  }
   function hiddenRead(p){
     // Reuse the existing account/device privacy policy; if unavailable fail closed.
     try{
@@ -273,13 +298,18 @@ function installMessaging(ctx){
     if(b.forward){
       check(!structured.kinds.has(kind),'GROUP_FORWARD_TYPE',403);
       check(canMember(g,m,'forward'),'GROUP_FORBIDDEN',403);
-      const src=findGroup(b.forward.groupId),sm=needMember(src,a),row=visible(src,sm,b.forward.messageId);
-      check(row.kind===kind,'GROUP_FORWARD_TYPE');
-      const author=byMember(src.id,row.sender);
-      check(forwardAllowed(src,sm,row)&&canMember(src,sm,'forward'),'GROUP_FORWARD_FORBIDDEN',403);
-      // Preserve original author when forwarding an already forwarded message.
-      forwardAuthor=row.forward_author||author.principal;
-      forwarded=row.forwarded||publicSender(row,src,sm).name;
+      if(b.forward.roomId){
+        check(!b.forward.groupId,'GROUP_FORWARD_TYPE');
+        const row=fromRoom(a,b.forward,kind,reference);
+        forwardAuthor=row.sender_device_id;
+        // Legacy origin metadata is encrypted. Never substitute a relay's identity.
+        forwarded=b.forward.hidden||row.forward_iv214?'':row.sender_name;
+      }else{
+        const {src,sm,row}=authorizeForward(a,b.forward);
+        check(row.kind===kind,'GROUP_FORWARD_TYPE');
+        forwardAuthor=row.forward_author||byMember(src.id,row.sender).principal;
+        forwarded=b.forward.hidden?'':row.forwarded??publicSender(row,src,sm).name;
+      }
     }
     if(!canMember(g,m,'bypass_slow')&&g.slow_seconds>0){
       const last=sql('SELECT created FROM group_messages230 WHERE group_id=? AND sender=? ORDER BY created DESC LIMIT 1').get(g.id,m.id);
@@ -383,6 +413,6 @@ function installMessaging(ctx){
     sql("DELETE FROM group_key_requests230 WHERE recipient IN(SELECT id FROM group_members230 WHERE active=0)").run();
   };
   const timer=setInterval(purge,60000);timer.unref();
-  return {preview,close:()=>clearInterval(timer)};
+  return {preview,authorizeForward,close:()=>clearInterval(timer)};
 }
 module.exports={installMessaging,ensureMessaging,MAX_FILE,EMOJI};

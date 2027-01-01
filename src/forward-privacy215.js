@@ -40,9 +40,13 @@ function exactSource(db,q,roomId,messageId,deviceId){
   if(!row||row.deleted_for_all||!forward.TYPES.has(row.type)||store(db).hidden.get(room.id,id,deviceId))fail('MESSAGE_UNAVAILABLE',404);
   return {room,row};
 }
-function validate(db,q,body,kind,meta,destinationRoom,destinationDevice){
+function validate(db,q,body,kind,meta,destinationRoom,destinationDevice,groupSource230){
   if(!meta)return;
   const source=body.forwardSource215;
+  if(source?.groupId){
+    if(!groupSource230||source.roomId||!Number.isSafeInteger(source.messageId))fail('FORWARD_SOURCE_REQUIRED',400);
+    return groupSource230(source,kind);
+  }
   if(!source||typeof source.deviceId!=='string'||typeof source.roomId!=='string'||!Number.isSafeInteger(source.messageId))fail('FORWARD_SOURCE_REQUIRED',400);
   const {room,row}=exactSource(db,q,source.roomId,source.messageId,source.deviceId);
   const s=store(db);

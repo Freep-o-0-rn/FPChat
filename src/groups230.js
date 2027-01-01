@@ -97,7 +97,7 @@ function ensureGroups230(db){
     CREATE INDEX IF NOT EXISTS group_audit230_expiry ON group_audit230(created);
   `);
 }
-function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets=new Map(),limit=null,notifyGroupMessage=null,enabled=false,clock=Date.now}){
+function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets=new Map(),limit=null,notifyGroupMessage=null,enabled=false,clock=Date.now}){
   post('groups230/capabilities',()=>({enabled:!!enabled,messaging:!!enabled,phase:enabled?2:1,maxMembers:LIMIT}));
   if(!enabled)return;
   ensureGroups230(db);
@@ -331,7 +331,7 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
     const a=actor(req,b);limit?.('groups230-principal:'+a.principal,240);return fn(a,b,req);
   });
   const messaging=require('./groups230-messaging').installMessaging({
-    db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,
+    db,roomQueries,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,
     notifyMessage:(groupId,messageId,sender)=>queueMicrotask(()=>{if(db.open)notifyGroupMessage?.({groupId,messageId,sender});})
   });
   route('create',(a,b)=>tx(()=>{
@@ -629,6 +629,11 @@ function installGroups230({db,post,current,owns,check,confirm,ownerDevices,userB
   // timers; tests may close a database before the periodic maintenance tick.
   const purge=setInterval(()=>{if(db.open)sql('DELETE FROM group_audit230 WHERE created<?').run(now()-AUDIT_AGE);},60000);
   purge.unref();
-  return {close:()=>{clearInterval(purge);messaging.close();}};
+  function authorizeRoomForward(req,source,kind,room,device){
+    const a=actor(req,source),policy=require('./forward-privacy215').store(db);
+    check(policy.owner(a.principal)===policy.owner(device,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
+    messaging.authorizeForward(a,source,kind);
+  }
+  return {authorizeRoomForward,close:()=>{clearInterval(purge);messaging.close();}};
 }
 module.exports={ensureGroups230,installGroups230,ADMIN_RIGHTS,MEMBER_RIGHTS,DEFAULT_RIGHTS,LIMIT};

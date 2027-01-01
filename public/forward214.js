@@ -29,8 +29,12 @@
   const uuid=()=>crypto.randomUUID();
   let draft=null,scope='',overlay=null,release=null,seq=0,loading=null,pendingWrite=Promise.resolve(),running=false,controller=null;
   const identity=()=>String(localStorage.getItem('fpchat:device-id')||'')+'|'+String(localStorage.getItem('fpchat:account200')||'');
+  const groupId=id=>typeof id==='string'&&id.startsWith('group230:')?id.slice(9):null;
+  const groups=()=>window.FPGroups230?.forwardTargets?.()||[];
+  const currentChat=()=>window.FPGroups230?.activeId()?'group230:'+window.FPGroups230.activeId():state.roomId;
+  const K=()=>window.FPGroupCrypto230;
   const room=id=>STORAGE.get(STORAGE.roomState(id));
-  const name=id=>state.roomNames[id]||'Комната '+String(id).slice(0,8);
+  const name=id=>groupId(id)?groups().find(g=>g.roomId===id)?.title||'Группа':state.roomNames[id]||'Комната '+String(id).slice(0,8);
   const device=id=>{const d=room(id)?.deviceId;if(!d)throw Error('Нет доступа к чату');return d;};
   const key=async id=>{const k=await getRoomKey(id);if(!k)throw Error('Ключ чата недоступен');return k;};
   const locked=()=>window.FPAccount200?.shouldLock204?.()===true;
@@ -43,7 +47,7 @@
     const snapshot=JSON.stringify(d);
     pendingWrite=pendingWrite.catch(()=>{}).then(async()=>{
       if(v!==seq||owner!==identity())return;
-      const k=await key(d.source),enc=await encryptText(snapshot,k);
+      const enc=groupId(d.source)?{sealed:await K().sealDraft('forward/'+d.source,snapshot)}:await encryptText(snapshot,await key(d.source));
       if(v===seq&&owner===identity())localStorage.setItem(KEY,JSON.stringify({owner,room:d.source,...enc}));
     });
     return pendingWrite;
@@ -57,7 +61,8 @@
       try{
         const raw=JSON.parse(localStorage.getItem(KEY)||'null');
         if(raw?.owner!==owner||locked())return null;
-        const data=JSON.parse(await decryptText(raw.iv,raw.ciphertext,await key(raw.room)));
+        const data=JSON.parse(groupId(raw.room)?await K().openDraft('forward/'+raw.room,raw.sealed):await decryptText(raw.iv,raw.ciphertext,await key(raw.room)));
+        if(data.source!==raw.room)return null;
         if(owner!==identity()||scope!==owner||draft||!Array.isArray(data.ids)||!Array.isArray(data.targets))return null;
         draft=data;if(draft.status==='sending')draft.status='paused';
         updateDock();mount();return draft;
@@ -68,14 +73,45 @@
   async function request(url,body,signal){
     const r=await fetch(url,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),signal});
     const data=await r.json().catch(()=>null);
-    if(!r.ok||!data?.ok)throw Object.assign(Error(data?.code||data?.error||'Ошибка сети'),{status:r.status});
+    if(!r.ok||!data?.ok)throw Object.assign(Error(data?.code||data?.error||'HTTP_'+r.status),{status:r.status});
     return data;
   }
   const url=(id,suffix)=>'/api/rooms/'+encodeURIComponent(id)+suffix;
-  async function source(id,messageId,signal){return request(url(id,'/forward214/'+messageId+'?deviceId='+encodeURIComponent(device(id))),null,signal);}
+  async function source(id,messageId,signal){
+    if(groupId(id)){
+      const group=groupId(id),c=K().context();
+      const {message:m}=await K().call('thread/message',{id:group,messageId},c,signal);
+      if(!m.canForward)throw Error('FORWARD_FORBIDDEN');
+      await K().fetchKeys(group,[m.epoch],c);
+      const plain=await K().openMessage(group,m,c);
+      const media=m.attachments.map(f=>{
+        const meta=plain.files?.find(x=>x.id===f.id);if(!meta)throw Error('MEDIA_UNAVAILABLE');
+        const kind=f.kind==='files'?'file':f.kind==='voice'?'audio':meta.type.startsWith('video/')?'video':'image';
+        return {media_kind:kind,mime_type:kind==='file'?'application/octet-stream':meta.type,name:meta.name,
+          duration_seconds:meta.duration,waveform:meta.waveform,width:meta.width,height:meta.height,
+          async resolve(){
+            const {sealed}=await K().call('attachment/get',{id:group,attachmentId:f.id},c,signal);
+            await K().fetchKeys(group,[m.epoch],c);
+            return new Blob([await K().openFile(group,m,meta.token,sealed,c)],{type:meta.type});
+          }};
+      });
+      let text=plain.text||'';
+      if(m.kind==='gif_sticker'&&media.some(i=>i.media_kind==='video')&&!FPMessagePreview225.parse(text))
+        text=FPMessagePreview225.encodeAnimations228(text,media.map((_,i)=>i));
+      return {canForward215:true,message:{...m,type:media.length?'media':'text',media,text,sender_name:m.forwarded??m.author?.name}};
+    }
+    return request(url(id,'/forward214/'+messageId+'?deviceId='+encodeURIComponent(device(id))),null,signal);}
   async function eligible(roomId,ids,signal){
     if(!ids.length||ids.length>100)return false;
-    try{const data=await request(url(roomId,'/forward215/allowed?'+new URLSearchParams({deviceId:device(roomId),ids:ids.join(',')})),null,signal);
+    try{
+      if(groupId(roomId)){
+        for(const messageId of ids){
+          const {message}=await K().call('thread/message',{id:groupId(roomId),messageId},K().context(),signal);
+          if(!message.canForward)return false;
+        }
+        return true;
+      }
+      const data=await request(url(roomId,'/forward215/allowed?'+new URLSearchParams({deviceId:device(roomId),ids:ids.join(',')})),null,signal);
       return ids.every(id=>data.allowed.includes(Number(id)));
     }catch{return false;}
   }
@@ -84,7 +120,7 @@
     if(data.canForward215!==true)throw Error('FORWARD_FORBIDDEN');
     return data;
   }
-  const sourceRef=(d,j)=>({roomId:d.source,messageId:j.sourceId,deviceId:device(d.source)});
+  const sourceRef=(d,j)=>groupId(d.source)?{groupId:groupId(d.source),messageId:j.sourceId,principal:K().context().a.principal}:({roomId:d.source,messageId:j.sourceId,deviceId:device(d.source)});
 
   function close(){
     if(!overlay)return false;
@@ -101,8 +137,8 @@
   }
   async function pick(sourceRoom,ids){
     if(locked())return;
-    const origin=identity(),roomAtStart=state.roomId,viewAtStart=state.view;
-    const stillHere=()=>identity()===origin&&state.roomId===roomAtStart&&state.view===viewAtStart&&!locked();
+    const origin=identity(),roomAtStart=currentChat(),viewAtStart=state.view;
+    const stillHere=()=>identity()===origin&&currentChat()===roomAtStart&&state.view===viewAtStart&&!locked();
     const idsForCheck=[...new Set(ids.map(Number))].filter(id=>Number.isSafeInteger(id)&&id>0);
     const allowed=await eligible(sourceRoom,idsForCheck);if(!stillHere())return;
     if(!allowed){notify('Некоторые сообщения нельзя пересылать.');return;}
@@ -113,15 +149,19 @@
     if(unique.length>100){notify('Можно переслать до 100 сообщений за раз.');return;}
     scope=identity();draft={source:String(sourceRoom),ids:unique,targets:[],hidden:false,comment:'',status:'draft',jobs:[],preview:[]};
     const d=draft;
+    d.allowGroups=!!groupId(d.source)||unique.every(id=>{
+      const type=window.FPMessageStore172?.get?.(d.source,id)?.raw?.type;
+      return !type||type==='text'||type==='media';
+    });
     picker();void persist();updateDock();
     // Preview data is optional; actual access and contents are checked again at send.
     try{
-      const k=await key(d.source);
+      const k=groupId(d.source)?null:await key(d.source);
       for(const id of unique.slice(0,3)){
         const row=await source(d.source,id);
         if(!active(d))return;
         const m=row.message;
-        const t=await decryptText(m.iv,m.ciphertext,k);
+        const t=m.text??await decryptText(m.iv,m.ciphertext,k);
         let meta=null;if(m.forward_iv214)meta=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,k));
         if(!active(d))return;
         d.preview.push({id,author:meta?.hidden?'':meta?.author||m.sender_name||'',text:String(window.FPMessagePreview225.summary(t)||'').slice(0,240)||({media:'Медиа',checklist:'Список',location:'Геопозиция',live_location:'Геопозиция'}[m.type]||'Сообщение')});
@@ -136,19 +176,22 @@
       if(!active(d)||!chosen.size)return;
       const previous=d.targets[0];d.targets=[...chosen];d.suspended=false;await persist();if(!active(d))return;close();
       if(previous&&previous!==d.targets[0])unmount();
-      if(d.targets.length===1){if(state.roomId!==d.targets[0])await openChat(d.targets[0]);if(active(d))mount();}
+      if(d.targets.length===1){const target=d.targets[0];if(currentChat()!==target){
+        if(groupId(target))await FPGroups230.open(groupId(target));else await openChat(target);
+      }if(active(d))mount();}
       else settings();
       updateDock();
     },'primary');
     const draw=()=>{
       list.replaceChildren();
       const q=search.value.trim().toLowerCase();
-      for(const c of state.chats){
-        if(!room(c.roomId)?.deviceId||c.roomStatus==='closed'||c.status==='closed'||(c.expires206&&c.expires206<=Date.now()))continue;
+      for(const c of [...state.chats,...(d.allowGroups===false?[]:groups())]){
+        if((!groupId(c.roomId)&&!room(c.roomId)?.deviceId)||c.roomStatus==='closed'||c.status==='closed'||(c.expires206&&c.expires206<=Date.now()))continue;
         const title=name(c.roomId);if(q&&!title.toLowerCase().includes(q))continue;
         const b=el('button','fp-fwd214-row');b.type='button';b.setAttribute('aria-label',title);b.setAttribute('aria-pressed',String(chosen.has(c.roomId)));
         const avatar=el('span','fp-fwd214-avatar',title.slice(0,2).toUpperCase());
-        try{window.FPChatAvatars206?.mountRoom(avatar,c.roomId,title,c.mode206?.startsWith('private'));}catch{}
+        if(groupId(c.roomId)){if(c.avatar){const img=el('img');img.src='data:image/jpeg;base64,'+c.avatar;img.alt='';avatar.replaceChildren(img);}}
+        else try{window.FPChatAvatars206?.mountRoom(avatar,c.roomId,title,c.mode206?.startsWith('private'));}catch{}
         const check=el('span','fp-fwd214-check');check.innerHTML=svg('select');
         b.append(avatar,el('span','fp-fwd214-name',title),check);
         b.onclick=()=>{chosen.has(c.roomId)?chosen.delete(c.roomId):chosen.add(c.roomId);draw();};list.append(b);
@@ -174,24 +217,25 @@
       d.hidden=!d.hidden;void persist();hide.innerHTML=svg(d.hidden?'eye':'eyeOff');hide.append(el('span','',d.hidden?'Показать имя отправителя':'Скрыть имя отправителя'));draw();mount();
     });
     p.append(preview,hide,button('Изменить получателя','users',picker));
-    if(d.targets.length!==1||state.roomId!==d.targets[0]){
+    if(d.targets.length!==1||currentChat()!==d.targets[0]){
       const input=el('textarea','fp-fwd214-search');input.placeholder='Добавить комментарий…';input.value=d.comment;input.oninput=()=>{d.comment=input.value;void persist();};p.append(input);
       p.append(button('Переслать · '+d.targets.length,'send',()=>void start(),'primary'));
     }else p.append(button('Применить изменения','select',()=>{d.suspended=false;void persist();close();mount();},'primary'));
     p.append(button('Отменить пересылку','trash',()=>void cancel(true),'danger'));
   }
   let bound=null;
-  function hasDraft(roomId){return Boolean(draft?.status==='draft'&&draft.targets.length===1&&draft.targets[0]===roomId&&scope===identity());}
+  function hasDraft(roomId){return Boolean(draft?.status==='draft'&&!draft.suspended&&draft.targets.length===1&&draft.targets[0]===roomId&&scope===identity());}
   function unmount(){
-    if(!bound)return;const {form,input,id,bar,attach,attachWasDisabled}=bound;bound=null;bar.remove();form.removeAttribute('data-forward214');if(attach)attach.disabled=attachWasDisabled;
+    if(!bound)return;const {form,input,id,bar,attach,attachWasDisabled,prior}=bound;bound=null;bar.remove();form.removeAttribute('data-forward214');if(attach)attach.disabled=attachWasDisabled;
+    if(input.isConnected&&groupId(id)){input.value=prior;autoResizeMessageInput(input);window.FPVoice?.syncComposer(form);return;}
     if(input.isConnected){input.value=ensureDraftState(id).text||'';autoResizeMessageInput(input);updateReplyComposerBar();window.FPComposer177?.syncUI(form);}
   }
   function mount(){
     if(typeof state==='undefined'||locked())return;
-    const form=document.getElementById('sendForm'),input=form?.querySelector('#msgInput');
-    if(!form||!hasDraft(state.roomId)||form.closest('.fp-editing-message')){unmount();updateDock();return;}
+    const id=currentChat(),form=document.getElementById(groupId(id)?'groupSendForm230':'sendForm'),input=form?.querySelector('#msgInput,#groupMsgInput230');
+    if(!form||!hasDraft(id)||form.closest('.fp-editing-message')){unmount();updateDock();return;}
     if(bound?.form!==form){
-      unmount();const bar=el('div','fp-fwd214-bar');form.parentNode.insertBefore(bar,form);const attach=form.querySelector('.composer-attach');bound={form,input,id:state.roomId,bar,attach,attachWasDisabled:attach?.disabled||false};if(attach)attach.disabled=true;
+      unmount();const bar=el('div','fp-fwd214-bar');form.parentNode.insertBefore(bar,form);const attach=form.querySelector('.composer-attach');bound={form,input,id,prior:input.value,bar,attach,attachWasDisabled:attach?.disabled||false};if(attach)attach.disabled=true;
       form.dataset.forward214='1';input.value=draft.comment;autoResizeMessageInput(input);
     }
     const bar=bound.bar;bar.replaceChildren();
@@ -201,14 +245,17 @@
       const p=panel('Пересылка');p.append(button('Настройки пересылки','forward',settings),button('Отменить пересылку','trash',()=>void cancel(true),'danger'));
     }));
     document.getElementById('replyComposerBar')?.classList.add('hidden');
-    window.FPComposer177?.syncUI(form);updateDock();
+    if(groupId(id))window.FPVoice?.syncComposer(form);else window.FPComposer177?.syncUI(form);updateDock();
   }
   function suspend(roomId){if(!hasDraft(roomId))return false;draft.suspended=true;unmount();void persist();updateDock();return true;}
   function captureInput(id,input){if(!hasDraft(id)||bound?.input!==input)return false;draft.comment=input.value;void persist();return true;}
   function restoreInput(input){if(bound?.input!==input||!hasDraft(bound.id))return false;input.value=draft.comment;return true;}
   async function cancel(keep){
     const d=draft;if(!d||d.status!=='draft')return;
-    if(keep&&d.comment.trim()&&d.targets.length===1){
+    if(keep&&d.comment.trim()&&d.targets.length===1&&groupId(d.targets[0])){
+      if(!bound?.form?.isConnected){notify('Откройте группу для сохранения комментария.');return;}
+      bound.prior=FPGroups230.forwardDraft(groupId(bound.id),d.comment,bound.prior);
+    }else if(keep&&d.comment.trim()&&d.targets.length===1){
       const id=d.targets[0],normal=ensureDraftState(id);
       if(!normal.loaded){
         try{
@@ -249,11 +296,53 @@
       for(const j of d.jobs.filter(j=>!j.done&&j.uploadIds?.length)){
         try{await fetch(url(j.target,'/media/pending'),{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:device(j.target),uploadIds:j.uploadIds})});}catch{}
       }
+      for(const j of d.jobs.filter(j=>!j.done&&j.groupPayload)){
+        for(const attachmentId of j.groupPayload.attachments)try{await K().call('attachment/cancel',{id:groupId(j.target),attachmentId});}catch{}
+      }
       if(draft===d){draft=null;close();await persist();updateDock();}
       },'danger'));
     },'danger'));
   }
-  function humanError(s){return /FORWARD_FORBIDDEN/.test(s)?'Автор запретил пересылку':/ACCESS|ROOM|BLOCK|403/.test(s)?'Нет доступа':/MESSAGE_UNAVAILABLE|404/.test(s)?'Сообщение недоступно':'Не удалось отправить';}
+  function humanError(s){
+    if(/FORWARD_FORBIDDEN/.test(s))return 'Автор запретил пересылку';
+    if(/ACTOR_MISMATCH/.test(s))return 'Чаты привязаны к разным профилям';
+    if(/GROUP_ATTACHMENT_LIMIT/.test(s))return 'В группе размер файла ограничен 8 МБ';
+    if(/GROUP_FORWARD_MIXED/.test(s))return 'Вложения разных типов нужно переслать отдельно';
+    if(/GROUP_FORWARD_TYPE/.test(s))return 'Этот тип сообщения пока нельзя переслать в группу';
+    if(/GROUP_SLOW_MODE/.test(s))return 'Подождите, в группе включён медленный режим';
+    if(/GROUP_KEY|GROUP_EPOCH/.test(s))return 'Ключ группы обновляется. Повторите позже';
+    if(/MEDIA_UNAVAILABLE|Media 404/.test(s))return 'Вложение недоступно';
+    if(/MESSAGE_UNAVAILABLE|MESSAGE_NOT_FOUND|404/.test(s))return 'Сообщение недоступно';
+    if(/ROOM_CLOSED/.test(s))return 'Чат закрыт';
+    if(/ACCESS|BLOCK|403|GROUP_FORBIDDEN|GROUP_MEMBER_REQUIRED/.test(s))return 'Нет доступа';
+    if(/SESSION_REQUIRED|401/.test(s))return 'Войдите в аккаунт повторно';
+    if(/429|LIMIT/.test(s))return 'Слишком много запросов. Повторите позже';
+    if(/NETWORK|fetch|network|HTTP_5|Load failed/i.test(s))return 'Проверьте подключение и повторите';
+    return 'Не удалось отправить';
+  }
+  // Resolve uncertain HTTP delivery against the original sender and client ID.
+  // Never create a second message or a fresh upload after a lost acknowledgement.
+  async function saved(j,signal){
+    const receipt=await request(url(j.target,'/forward214/receipt/'+encodeURIComponent(j.id)+'?deviceId='+encodeURIComponent(device(j.target))),null,signal);
+    return receipt.saved===true;
+  }
+  async function deliver(d,j,signal){
+    const send=()=>window.FPSendManager177.dispatch(()=>request(url(j.target,j.ready.path),j.ready.body,signal));
+    try{await send();}
+    catch(error){
+      assertActive(d);
+      if(error.status&&error.status<500&&error.message!=='MEDIA_UNAVAILABLE'&&error.status!==200)throw error;
+      if(await saved(j,signal))return;
+      assertActive(d);
+      if(error.message==='MEDIA_UNAVAILABLE'&&j.ready.body.messageType==='media'){
+        // Pending files can expire while an offline draft waits for a retry.
+        // Re-check the source, then restore only missing uploads with their original IDs.
+        j.ready=null;j.mediaIds=[];await persist();
+        j.ready=await prepare(d,j,signal);await persist();
+      }else if(j.sourceId!=null)await forwardableSource(d.source,j.sourceId,signal);
+      assertActive(d);await send();
+    }
+  }
   async function start(){
     const d=draft;if(d?.status!=='draft'||!d.targets.length||!active(d))return;
     d.status='sending';
@@ -264,7 +353,7 @@
     try{await persist();}catch{d.status='draft';d.jobs=[];notify('Не удалось сохранить черновик.');return;}
     close();unmount();void run(d);
   }
-  function submit(form){if(form.dataset.forward214!=='1')return false;if(hasDraft(state.roomId))void start();return true;}
+  function submit(form){if(form.dataset.forward214!=='1')return false;if(hasDraft(currentChat()))void start();return true;}
   async function wrapBlob(blob,k){
     const iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,await blob.arrayBuffer());
     return new Blob([iv,encrypted],{type:'application/octet-stream'});
@@ -278,16 +367,19 @@
       assertActive(d);
       const item=items[i],kind=item.media_kind;
       if(!['image','video','file','audio'].includes(kind))throw Error('MEDIA_UNAVAILABLE');
-      const base='/api/media/'+encodeURIComponent(item.public_id),query='?deviceId='+encodeURIComponent(device(d.source));
-      const plain=await readEncryptedMedia174(base+'/blob'+query,item.mime_type,sourceKey,{signal});
+      const base='/api/media/'+encodeURIComponent(item.public_id),query=item.resolve?'':'?deviceId='+encodeURIComponent(device(d.source));
+      const plain=item.resolve?await item.resolve():await readEncryptedMedia174(base+'/blob'+query,item.mime_type,sourceKey,{signal});
       const encrypted=await wrapBlob(plain,targetKey);
       const fd=new FormData(),fields={deviceId:device(j.target),uploadId:j.uploadIds[i],mimeType:item.mime_type,mediaKind:kind,sizeBytes:plain.size,encryptedSizeBytes:encrypted.size,durationSeconds:item.duration_seconds||0,fileOrder:i};
       fd.append('encryptedFile',encrypted,'file.bin');
-      if(kind==='audio'){
+      if(kind==='audio'&&item.resolve){
+        const meta=await encryptText(JSON.stringify({version:1,waveform:item.waveform||[]}),targetKey);
+        fields.metaIv=meta.iv;fields.metaCiphertext=meta.ciphertext;
+      }else if(kind==='audio'){
         const data=await request(base+'/voice-meta'+query,null,signal);
         if(data.meta){const meta=await encryptText(await decryptText(data.meta.iv,data.meta.ciphertext,sourceKey),targetKey);fields.metaCiphertext=meta.ciphertext;fields.metaIv=meta.iv;}
       }else{
-        const original=item.original_name_iv&&item.original_name_ciphertext?await decryptText(item.original_name_iv,item.original_name_ciphertext,sourceKey):'media';
+        const original=item.name||(item.original_name_iv&&item.original_name_ciphertext?await decryptText(item.original_name_iv,item.original_name_ciphertext,sourceKey):'media');
         const encName=await encryptText(original,targetKey);
         Object.assign(fields,{originalNameCiphertext:encName.ciphertext,originalNameIv:encName.iv,width:item.width||0,height:item.height||0});
         if(kind!=='file'){
@@ -325,16 +417,16 @@
   async function prepare(d,j,signal){
     const targetKey=await key(j.target),actor=device(j.target);
     if(j.sourceId==null){for(const id of d.ids)await forwardableSource(d.source,id,signal);return {path:'/forward214/send',body:{deviceId:actor,clientMessageId:j.id,messageType:'text',...await encryptText(d.comment,targetKey)}};}
-    const data=await forwardableSource(d.source,j.sourceId,signal),m=data.message,sourceKey=await key(d.source);
+    const data=await forwardableSource(d.source,j.sourceId,signal),m=data.message,sourceKey=groupId(d.source)?null:await key(d.source);
     if(!TYPES.has(m.type))throw Error('MESSAGE_UNAVAILABLE');
     let origin=null;
     if(m.forward_iv214||m.forward_ciphertext214){
       origin=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,sourceKey));
       if(origin.v!==1)throw Error('FORWARD_METADATA_INVALID');
     }
-    const descriptor=d.hidden||origin?.hidden?{v:1,hidden:true}:{v:1,author:String(origin?.author||m.sender_name||'Участник').slice(0,100),username:origin?origin.username||null:data.username||null,source:origin?origin.source||null:{roomId:d.source,messageId:m.id}};
+    const descriptor=d.hidden||origin?.hidden||m.forwarded===''?{v:1,hidden:true}:{v:1,author:String(origin?.author||m.sender_name||'Участник').slice(0,100),username:origin?origin.username||null:data.username||null,source:origin?origin.source||null:groupId(d.source)?null:{roomId:d.source,messageId:m.id}};
     const forward=await encryptText(JSON.stringify(descriptor),targetKey);
-    const body={deviceId:actor,clientMessageId:j.id,forward,forwardSource215:sourceRef(d,j)},text=await decryptText(m.iv,m.ciphertext,sourceKey),enc=await encryptText(text,targetKey);
+    const body={deviceId:actor,clientMessageId:j.id,forward,forwardSource215:sourceRef(d,j)},text=m.text??await decryptText(m.iv,m.ciphertext,sourceKey),enc=await encryptText(text,targetKey);
     if(m.type==='checklist'){
       const data=await request(url(d.source,'/messages/'+m.id+'/checklist?deviceId='+encodeURIComponent(device(d.source))),null,signal);
       const list=data.checklist,items=[];
@@ -354,6 +446,39 @@
     }
     return {path:'/forward214/send',body:{...body,messageType:'text',...enc}};
   }
+  async function toGroup(d,j,signal){
+    const guard=()=>assertActive(d);
+    const send=content=>window.FPSendManager177.dispatch(()=>FPGroups230.forwardTo(groupId(j.target),j,content,signal,guard,persist));
+    if(j.groupPayload)return send({kind:j.groupPayload.kind,forward:j.groupPayload.forward,items:[]});
+    if(j.sourceId==null){
+      for(const id of d.ids)await forwardableSource(d.source,id,signal);
+      return send({kind:'text',text:d.comment,items:[]});
+    }
+    const {message:m}=await forwardableSource(d.source,j.sourceId,signal);
+    if(!['media','text'].includes(m.type))throw Error('GROUP_FORWARD_TYPE');
+    const k=groupId(d.source)?null:await key(d.source);
+    const text=m.text??await decryptText(m.iv,m.ciphertext,k),expression=FPMessagePreview225.parse(text);
+    const items=[];let kind=m.kind||(expression?.kind==='klipy'?'gif_sticker':'text');
+    for(const item of m.media||[]){
+      guard();
+      const next=m.kind||(item.media_kind==='file'?'files':item.media_kind==='audio'?'voice':
+        expression?.kind==='sticker'||FPMessagePreview225.isGIFMedia(item,text)?'gif_sticker':'photo_video');
+      if(items.length&&kind!==next)throw Error('GROUP_FORWARD_MIXED');
+      kind=next;
+      if(item.size_bytes>8*1024*1024)throw Error('GROUP_ATTACHMENT_LIMIT');
+      const base='/api/media/'+encodeURIComponent(item.public_id),query=item.resolve?'':'?deviceId='+encodeURIComponent(device(d.source));
+      const blob=item.resolve?await item.resolve():await readEncryptedMedia174(base+'/blob'+query,item.mime_type,k,{signal});
+      const name=item.name||(item.original_name_iv?await decryptText(item.original_name_iv,item.original_name_ciphertext,k):'Медиа');
+      let waveform=item.waveform;
+      if(kind==='voice'&&!item.resolve){
+        const {meta}=await request(base+'/voice-meta'+query,null,signal);
+        if(meta)waveform=JSON.parse(await decryptText(meta.iv,meta.ciphertext,k)).waveform;
+      }
+      items.push({file:new File([blob],name,{type:item.mime_type}),width:item.width,height:item.height,duration:item.duration_seconds,waveform});
+    }
+    const forward={...sourceRef(d,j),hidden:d.hidden};
+    await send({kind,text,items,forward});
+  }
   async function run(d){
     if(running||!active(d))return;running=true;controller=new AbortController();const signal=controller.signal;
     d.status='sending';updateDock();
@@ -363,21 +488,23 @@
         for(const j of d.jobs.filter(j=>j.target===target&&!j.done)){
           try{
             assertActive(d);j.error=null;
+            if(groupId(j.target)){
+              await toGroup(d,j,signal);assertActive(d);j.done=true;delete j.groupPayload;await persist();updateDock();continue;
+            }
             if(j.ready){
-              const receipt=await request(url(j.target,'/forward214/receipt/'+encodeURIComponent(j.id)+'?deviceId='+encodeURIComponent(device(j.target))),null,signal);
-              if(receipt.saved){j.done=true;j.ready=null;j.error=null;await persist();updateDock();continue;}
+              if(await saved(j,signal)){j.done=true;j.ready=null;j.error=null;await persist();updateDock();continue;}
               if(j.sourceId!=null){await forwardableSource(d.source,j.sourceId,signal);if(!j.ready.body.forwardSource215){j.ready.body.forwardSource215=sourceRef(d,j);await persist();}}
             }else{j.ready=await prepare(d,j,signal);assertActive(d);await persist();}
             assertActive(d);
             // If an ACK was lost, retry precisely the committed ciphertext and ID.
-            await window.FPSendManager177.dispatch(()=>request(url(j.target,j.ready.path),j.ready.body,signal));
+            await deliver(d,j,signal);
             assertActive(d);j.done=true;j.ready=null;j.error=null;await persist();updateDock();
           }catch(e){if(signal.aborted||!active(d))throw e;j.error=String(e.message||e);await persist();break;}
         }
       }
       if(!active(d))return;
       if(d.jobs.every(j=>j.done)){draft=null;await persist();notify('Сообщения пересланы');}
-      else {d.status='paused';await persist();notify('Не все сообщения отправлены. Можно повторить оставшиеся.');}
+      else {d.status='paused';await persist();notify(humanError(d.jobs.find(j=>j.error)?.error||'')+'. Можно повторить оставшиеся.');}
     }catch(e){if(active(d)){d.status='paused';void persist();}}
     finally{running=false;controller=null;updateDock();}
   }
@@ -440,7 +567,9 @@
       if(id&&slot&&!slot.querySelector('svg'))slot.innerHTML=svg(id);
     }
   }
-  window.FPForward214=Object.freeze({pick,canForward,eligible,hasDraft,captureInput,restoreInput,mount,submit,decorate,back:close,suspend,hasPending:()=>Boolean(draft&&draft.status==='sending'),icons,svg});
+  window.FPForward214=Object.freeze({enterGroup:()=>void restore().then(mount),leaveGroup(form){
+    if(bound?.form===form)unmount();close();updateDock();
+  },pick,canForward,eligible,hasDraft,captureInput,restoreInput,mount,submit,decorate,back:close,suspend,hasPending:()=>Boolean(draft&&draft.status==='sending'),icons,svg});
   window.addEventListener('fpchat:room-open170',e=>{if(e.detail.stage==='ready'){void restore().then(mount);}else if(e.detail.stage==='left'){close();unmount();updateDock();}});
   window.addEventListener('fpchat:account-change',()=>{if(scope!==identity()||locked()){controller?.abort();++seq;draft=null;close();unmount();updateDock();scope=identity();}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay){e.preventDefault();e.stopImmediatePropagation();close();}},true);

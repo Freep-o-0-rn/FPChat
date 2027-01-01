@@ -56,7 +56,7 @@
     if(!item)return false;
     if(item.__fpGif226||isNativeGIF(item))return true;
     if(p?.kind!=='gif')return false;
-    if(p.indices228)return item.media_kind==='image'&&/^image\/webp(?:;|$)/i.test(item.mime_type||'')&&p.indices228.includes(Number(item.file_order));
+    if(p.indices228)return (item.media_kind==='image'&&/^image\/webp(?:;|$)/i.test(item.mime_type||'')||item.media_kind==='video'&&item.mime_type==='video/mp4')&&p.indices228.includes(Number(item.file_order));
     return (item.media_kind==='image'&&/^image\/(gif|webp)(?:;|$)/i.test(item.mime_type||''))||
       (item.media_kind==='video'&&/^video\/mp4(?:;|$)/i.test(item.mime_type||''));
   }

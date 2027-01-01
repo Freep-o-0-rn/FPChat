@@ -59,7 +59,7 @@ app.use(['/api/accounts200/stickers221/upload','/api/accounts200/groups230/attac
 app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
 const accounts200 = require('./src/accounts200').installAccounts({
-  app,db,sockets:socketsByDevice,userBlocks:fpUserBlocks165,origin:require('./src/account-origin200').accountOrigin(process.env,domainMigration195?.config)
+  app,db,roomQueries:()=>q,sockets:socketsByDevice,userBlocks:fpUserBlocks165,origin:require('./src/account-origin200').accountOrigin(process.env,domainMigration195?.config)
 });
 app.use('/api',accounts200.guard);
 for (const [name,file] of Object.entries({
@@ -1309,7 +1309,7 @@ function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,i
         if(!isRoomOpen(q.findRoomById.get(room.id))||!q.findParticipant.get(room.id,ws.deviceId))return null;
         const items=q.listPendingMediaByIds.all(room.id,JSON.stringify(ids));
         if(items.length!==ids.length||items.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==ws.deviceId))return null;
-        forwardPrivacy215.validate(db,q,payload,'media',forward,room,ws.deviceId);
+        forwardPrivacy215.validate(db,q,payload,'media',forward,room,ws.deviceId,ws.groupSource230);
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'media',clientMessageId,replyToMessageId);
         forward214.write(db,result.lastInsertRowid,forward);
         for(const item of items)if(q.attachMediaToMessage.run(result.lastInsertRowid,item.id,room.id).changes!==1)throw Error('media attach failed');
@@ -1356,7 +1356,7 @@ async function handleTextMessage(ws, payload) {
   if (!row) {
     try {
       row = db.transaction(()=>{
-        forwardPrivacy215.validate(db,q,payload,'text',forward,room,ws.deviceId);
+        forwardPrivacy215.validate(db,q,payload,'text',forward,room,ws.deviceId,ws.groupSource230);
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'text',clientMessageId,replyToMessageId);
         forward214.write(db,result.lastInsertRowid,forward);
         return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
@@ -1594,7 +1594,7 @@ app.post('/api/rooms/:publicId/forward214/send',async(req,res,next)=>{
   if(!room||!q.findParticipant.get(room.id,deviceId))return res.status(403).json({ok:false,code:'ACCESS_REVOKED'});
   const payload={...req.body,roomId:room.public_id,ready214:true};
   if(!['text','media'].includes(payload.messageType))return res.status(400).json({ok:false,code:'MESSAGE_TYPE_INVALID'});
-  const transport={deviceId,forwardHttp215:true,local206:new Set([room.public_id]),readyState:WebSocket.OPEN,send(raw){
+  const transport={deviceId,forwardHttp215:true,groupSource230:(source,kind)=>accounts200.groupSource230(req,source,kind,room,deviceId),local206:new Set([room.public_id]),readyState:WebSocket.OPEN,send(raw){
     if(res.headersSent)return;
     const ack=JSON.parse(raw);res.status(ack.accepted?200:409).json({ok:ack.accepted,...ack});
   }};

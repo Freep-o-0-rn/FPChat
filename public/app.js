@@ -681,6 +681,7 @@ function setupChatBackSwipe(chatView){
 }
 // Reuse the ordinary chat content pane for group conversation navigation.
 function openGroupPane230(){
+  if(state.view==='contacts')window.FPContacts201?.leave();
   leaveActiveChat();closeMobileMenu();state.view='chats';setActiveNav('chats');
   showContentPane();els.content.classList.add('chat-content');els.appRoot?.classList.add('mobile-chat');
   els.content.replaceChildren();return els.content;
@@ -942,6 +943,16 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   if(key)state.key=key;
   if(state.key)roomKeyCache.set(roomId,{secret,key:state.key});
   state.me=data.participant;
+  // Older entries may lack the room mode. Restore it from an authorised join
+  // before building local206, without another request or a list transition.
+  if(data.mode206==='private'){
+    const persisted=STORAGE.get(STORAGE.roomState(roomId));
+    if(persisted?.deviceId===deviceId&&persisted.secret===secret){
+      if(persisted.mode206!=='private')STORAGE.set(STORAGE.roomState(roomId),{...persisted,mode206:'private',expires206:data.expires206});
+      const entry=state.chats.find(c=>c.roomId===roomId);
+      if(entry&&entry.mode206!=='private'){entry.mode206='private';entry.expires206=data.expires206;saveChats();}
+    }
+  }
   if(data.mode206==='direct')rememberPeer206(roomId,data.participants?.find(p=>p.deviceId!==deviceId));
   window.FPChatAvatars206?.ensureRoom(roomId);
   if(data.mode206==='direct')window.FPChatAvatars206?.notePeer(roomId,data.participants?.find(p=>p.deviceId!==deviceId));
@@ -1062,7 +1073,6 @@ async function joinByInviteText(text){
   }finally{if(navigation)contexts.cancelTransition(navigation,'invite-finished');}
 }
 async function openChat(roomId){
-  if(window.FPGroups230?.isOpen())showChatsList();
   closeMobileMenu();
   const openingToken=++chatOpenToken;
   const persisted=STORAGE.get(STORAGE.roomState(roomId));

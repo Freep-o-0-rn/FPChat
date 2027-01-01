@@ -57,6 +57,8 @@ run(async({newClient,errors,temp})=>{
  await a.getByRole('button',{name:'Target214',exact:true}).click();await a.getByRole('button',{name:'Other214',exact:true}).click();await a.getByRole('button',{name:/Продолжить/}).click();
  await a.getByRole('button',{name:'Скрыть имя отправителя'}).click();
  let lost=false;
+ // If the network also drops the automatic receipt check, retain the draft.
+ await a.route('**/forward214/receipt/**',route=>route.abort(),{times:1});
  await a.route('**/forward214/send',async route=>{if(!lost){lost=true;await route.fetch();await route.abort();}else await route.continue();});
  await a.getByRole('button',{name:/Переслать · 2/}).click();
  await a.getByRole('button',{name:/Пересылка приостановлена/}).waitFor();

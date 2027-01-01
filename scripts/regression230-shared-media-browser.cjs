@@ -46,6 +46,14 @@ run(async({newClient,origin,errors})=>{
     assert.deepEqual(Buffer.from(actual),bytes);
   }
   console.log('PASS 230 My GIF MP4 on sender and recipient, original bytes, shared manual playback, text draft intact');
+  await a.evaluate(()=>FPExpressions221.openManager());
+  const auto=a.getByLabel('Автоматическое воспроизведение');
+  await auto.uncheck();
+  await a.waitForFunction(()=>!FPExpressions221.autoplay()&&document.querySelector('.fp226-chat-gif')?.paused);
+  await auto.check();
+  await a.evaluate(()=>FPExpressions221.closeModal());
+  await playing(a);
+  console.log('PASS 230 GIF autoplay toggle stops and restarts a visible animation in place');
   await a.evaluate(()=>{
     FPExpressions221.back();
     const play=HTMLMediaElement.prototype.play;
@@ -57,6 +65,8 @@ run(async({newClient,origin,errors})=>{
       return play.call(this);
     };
   });
+  await a.locator('#groupBack230').click();
+  await a.waitForFunction(()=>!FPGroups230.activeId());
   await a.evaluate(id=>FPGroups230.open(id),id);
   await a.locator('.fp-g230-message .fp223-local-gif-action').filter({hasText:'Воспроизвести'}).click();
   await playing(a);
@@ -124,6 +134,8 @@ run(async({newClient,origin,errors})=>{
   await a.waitForFunction(()=>!FPMediaSend170.hasPending());
   await b.getByText('Без дублей',{exact:true}).waitFor();
   assert.equal(attempts,2);
+  await b.locator('#groupBack230').click();
+  await b.waitForFunction(()=>!FPGroups230.activeId());
   await b.evaluate(id=>FPGroups230.open(id),id);
   assert.equal(await b.getByText('Без дублей',{exact:true}).count(),1);
   console.log('PASS 230 retry after lost acknowledgement does not duplicate attachment');

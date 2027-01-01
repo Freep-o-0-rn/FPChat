@@ -17,7 +17,7 @@ const loginOf=s=>nameOf(s).replace(/^@/,'').toLowerCase();
 const day218=86400000, lifetime=180*day218, maxLifetime218=365*day218;
 const idleOptions218=[7,30,90,180];
 const encrypted=(text,max=750000)=>typeof text==='string'&&text.length<=max&&/^[a-zA-Z0-9_-]{16}\.[a-zA-Z0-9_-]{24,}$/.test(text);
-function installAccounts({app,db,origin,sockets,userBlocks=null}){
+function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null}){
   require('./username-server').ensureUsernameProfileSchema(db);
   require('./username-server').ensureUserPrivacySchema(db);
   const sql=s=>db.prepare(s);
@@ -317,7 +317,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
   const profileCards=require('./profile-cards206').installProfileCards({db,post,authorized,current,owns,check,sockets,userBlocks,ownerDevices});
   // Group transport and permissions are isolated from legacy rooms.
   let notifyGroupMessage230=null;
-  require('./groups230').installGroups230({db,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets,limit,
+  const groups230=require('./groups230').installGroups230({db,roomQueries,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets,limit,
     notifyGroupMessage:event=>notifyGroupMessage230?.(event),enabled:process.env.FPCHAT_GROUPS230_DEV==='1'});
   post('guest',(req,res,b)=>{
     noSession(req);const id=b.principal;check(isId(id));
@@ -1065,6 +1065,10 @@ function installAccounts({app,db,origin,sockets,userBlocks=null}){
     ws.session200=s.id;ws.expires200=s.expires;
     return true;
   }
-  return {guard,socket,privacy215,canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
+  function groupSource230(req,source,kind,room,device){
+    check(groups230&&sameSite(req),'FORWARD_FORBIDDEN',403);
+    groups230.authorizeRoomForward(req,source,kind,room,device);
+  }
+  return {guard,socket,privacy215,groupSource230,canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
 }
 module.exports={installAccounts};
