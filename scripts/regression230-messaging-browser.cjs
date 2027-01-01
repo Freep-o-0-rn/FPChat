@@ -210,7 +210,7 @@ run(async({browser,newClient,origin,errors,temp})=>{
   const png=await a.evaluate(()=>{const c=document.createElement('canvas');c.width=24;c.height=24;c.getContext('2d').fillRect(0,0,24,24);return c.toDataURL('image/png').split(',')[1];});
   await b.evaluate(()=>FPStorage167.setAutoload('image',false));
   await a.locator('#groupMediaInput230').setInputFiles({name:'test230.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
-  await a.getByRole('button',{name:'Отправить',exact:true}).click();
+  await a.locator('#mediaPreviewRoot .media-send-btn').click();
   await b.locator('.fp-g230-media button').filter({hasText:'test230.png'}).waitFor({timeout:30000});
   assert.equal(await b.locator('.fp-g230-media img').count(),0);
   await b.evaluate(()=>FPStorage167.setAutoload('image',true));
@@ -228,7 +228,7 @@ run(async({browser,newClient,origin,errors,temp})=>{
   assert.equal(await b.locator('.fp-g230-feed').count(),1);
   await b.locator('.fp-g230-identity').click();
   await b.getByRole('tab',{name:'Медиа'}).click();
-  await b.getByRole('button',{name:'test230.png'}).click();
+  await b.locator('.fp-g230-profile-modal').getByRole('button',{name:'test230.png',exact:true}).click();
   await viewer.locator('[data-slot=current] img').waitFor({timeout:30000});
   await viewer.getByRole('button',{name:'Закрыть',exact:true}).click();
   assert.equal(await b.locator('.fp-g230-profile-modal').count(),1);

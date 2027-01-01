@@ -238,15 +238,15 @@ body:has(#messages[data-fp-room-mode2021=direct]) .message-context-copy[data-mes
    and voice/location/list geometry to the existing components. */
 #messages > .bubble-wrap.msg[data-message-type=media]:not(.fp-voice-message) > .bubble:has(> .media-grid),
 body .message-context-copy[data-message-type=media]:not(.fp-voice-message) > .bubble:has(> .media-grid) { padding: 5px; }
-#messages .media-grid.one, body .message-context-copy .media-grid.one { width: min(68vw, 340px); margin: 0; }
-#messages .media-grid:is(.few,.many), body .message-context-copy .media-grid:is(.few,.many) { width: min(76vw, 440px); margin: 0; }
+:is(#messages,.fp-g230-feed) .media-grid.one, body .message-context-copy .media-grid.one { width: min(68vw, 340px); margin: 0; }
+:is(#messages,.fp-g230-feed) .media-grid:is(.few,.many), body .message-context-copy .media-grid:is(.few,.many) { width: min(76vw, 440px); margin: 0; }
 #messages .bubble:has(> .media-grid) > :is(.message-author2021,.message-text,.meta),
 body .message-context-copy .bubble:has(> .media-grid) > :is(.message-author2021,.message-text,.meta) { padding-inline: 5px; }
 #messages .bubble:has(> .media-grid) > .meta,
 body .message-context-copy .bubble:has(> .media-grid) > .meta { margin-top: 4px; }
 #messages .bubble:has(> .media-grid) > .message-text,
 body .message-context-copy .bubble:has(> .media-grid) > .message-text { margin-top: 5px; }
-#messages .media-tile { border-radius: 12px; }
+:is(#messages,.fp-g230-feed) .media-tile { border-radius: 12px; }
 
 /* 211: more breathing room without changing the keyboard/recording owner. */
 #appRoot :is(.chat-view,.fp-g230-shell[data-group-chat230]) .composer{gap:9px;padding:10px 18px 14px}

@@ -343,9 +343,11 @@ async function refresh(a){
 async function sendLocal(a,item){
   if(!live(a)||a.sending)return;a.sending=true;try{const r=await fetch(item.url,{cache:'no-store',credentials:'same-origin',signal:a.view.context?.signal});if(!r.ok){if(r.status===404&&item.kind==='gif'){refreshPersonalGIF2261();throw Error('GIF_UNAVAILABLE');}throw Error('ASSET');}const blob=await r.blob();if(!live(a))return;
     const file=new File([blob],item.name||'sticker',{type:item.mime||blob.type});
-    if(a.view.group230){await a.view.group230.sendLocal(file,code(item.kind,item.id,item.pack||''));if(live(a)){if(a.full)mode(a,false);void mark(item,'recent').catch(()=>{});}return;}
-    await openMediaPreviewFromFiles([file]);if(!live(a)||mediaPreviewState?.items[0]?.file!==file)throw Error('ROOM_CHANGED');
-    mediaPreviewState.caption=code(item.kind,item.id,item.pack||'');const input=document.querySelector('#mediaPreviewRoot .media-caption');if(input)input.value='';
+    const view=a.view.group230?.mediaView||a.view;
+    const preview=await openMediaPreviewFromFiles([file],false,null,view);
+    if(!live(a)||!preview||preview!==mediaPreviewState||preview.items[0]?.file!==file)throw Error('ROOM_CHANGED');
+    preview.expression230=item.kind;preview.caption=code(item.kind,item.id,item.pack||'');
+    const input=document.querySelector('#mediaPreviewRoot .media-caption-input');if(input)input.value='';
     if(a.full)mode(a,false);await sendMediaFromPreview(document.getElementById('mediaPreviewRoot'));void mark(item,'recent').catch(()=>{});
   }catch(e){if(live(a))alert(error(e));}finally{a.sending=false;}
 }
@@ -661,6 +663,11 @@ function decorateExternal(row,view,p){
   if(!action.hidden)showAction('Загрузить GIF');else{frame.classList.add('fp224-gif-placeholder');status.textContent='GIF';status.hidden=false;}
   trackAnimation(row,view,frame,update,()=>{disposed=true;setSource(null);});
 }
+async function animationBlob(view,item,signal){
+  if(view.group230)return item.resolve(signal);
+  const st=STORAGE.get(STORAGE.roomState(view.roomId));if(!st?.deviceId)throw Error('ROOM_CHANGED');
+  return readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(st.deviceId),item.mime_type,view.key,{signal});
+}
 function decorateMP4GIF226(row,view,item,tile,img){
   tile.classList.add('fp226-gif-tile');tile.querySelector('.media-video-badge')?.remove();
   sizeGIF2262(tile,item.width,item.height);
@@ -668,32 +675,43 @@ function decorateMP4GIF226(row,view,item,tile,img){
   const video=configureGIFVideo226(el('video','fp226-chat-gif'));video.preload='auto';video.hidden=true;video.addEventListener('loadedmetadata',()=>sizeGIF2262(tile,video.videoWidth,video.videoHeight));
   const action=el('span','fp223-local-gif-action','GIF · Загрузить');tile.append(video,action);
   let visible=false,disposed=false,manual=false,loading=false,controller=null,url=null,failed=false;
+  let blocked=false;
   const stop=()=>{
-    controller?.abort();controller=null;
+    blocked=false;controller?.abort();controller=null;
     if(url){releaseVideo226(video);URL.revokeObjectURL(url);url=null;}
     video.hidden=true;img.hidden=false;
   };
-  const admitted=()=>!disposed&&visible&&!document.hidden&&row.isConnected&&isRoomViewCurrent170(view)&&(autoloadGIF()||manual)&&(autoplay()||manual);
+  const admitted=()=>!disposed&&visible&&!document.hidden&&row.isConnected&&viewCurrent221(view)&&(autoloadGIF()||manual)&&(autoplay()||manual);
   const update=async(next)=>{
     if(typeof next==='boolean')visible=next;
     if(disposed)return;
     action.hidden=!failed&&(autoloadGIF()&&autoplay()||manual);
     action.textContent=failed?'GIF · Повторить':autoloadGIF()?'GIF · Воспроизвести':'GIF · Загрузить';
     if(!admitted()){stop();return;}
+    if(blocked){action.hidden=false;action.textContent='GIF · Воспроизвести';return;}
     if(failed||url||loading)return;
     loading=true;const c=new AbortController();controller=c;
     try{
-      const st=STORAGE.get(STORAGE.roomState(view.roomId));if(!st?.deviceId)return;
-      const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(st.deviceId),item.mime_type,view.key,{signal:c.signal});
+      const blob=await animationBlob(view,item,c.signal);
       if(c.signal.aborted||!admitted())return;
       url=URL.createObjectURL(blob);video.src=url;video.hidden=false;
-      await video.play();
+      try{await video.play();}catch(e){
+        if(c.signal.aborted||!admitted())return;
+        if(e.name!=='NotAllowedError')throw e;
+        // iOS may require a direct gesture. Keep the authorised blob ready.
+        blocked=true;action.hidden=false;action.textContent='GIF · Воспроизвести';return;
+      }
       if(c.signal.aborted||!admitted()||!url)return;
       video.hidden=false;img.hidden=true;action.hidden=true;
     }catch(e){if(!c.signal.aborted&&admitted()){failed=true;stop();action.hidden=false;action.textContent='GIF · Повторить';}}
     finally{loading=false;if(controller===c)controller=null;if(c.signal.aborted&&admitted()&&!failed&&!url)void update();}
   };
   tile.addEventListener('click',e=>{
+    if(blocked&&url&&admitted()){
+      e.preventDefault();e.stopImmediatePropagation();const source=url;
+      video.play().then(()=>{if(url===source&&admitted()){blocked=false;img.hidden=true;action.hidden=true;}}).catch(()=>{if(source===url){failed=true;stop();action.hidden=false;action.textContent='GIF · Повторить';}});
+      return;
+    }
     if(!action.hidden||loading){e.preventDefault();e.stopImmediatePropagation();if(!loading){manual=true;failed=false;void update();}}
   },true);
   trackAnimation(row,view,tile,update,()=>{disposed=true;stop();});
@@ -709,7 +727,7 @@ function decorateImageAnimation2262(row,view,tile,img,item,isGIF){
     if(!action.hidden||loading){e.preventDefault();e.stopImmediatePropagation();if(!loading){manual=true;failed=false;void update();}}
   },true);}
   const stop=()=>{controller?.abort();controller=null;if(url){URL.revokeObjectURL(url);url=null;}delete img.dataset.full221;if(img.dataset.thumb221)img.src=img.dataset.thumb221;else img.removeAttribute('src');};
-  const admitted=()=>!disposed&&visible&&!document.hidden&&row.isConnected&&isRoomViewCurrent170(view)&&(!isGIF||autoloadGIF()||manual)&&(autoplay()||manual);
+  const admitted=()=>!disposed&&visible&&!document.hidden&&row.isConnected&&viewCurrent221(view)&&(!isGIF||autoloadGIF()||manual)&&(autoplay()||manual);
   const update=async(next)=>{
     if(typeof next==='boolean')visible=next;
     if(disposed)return;
@@ -717,20 +735,20 @@ function decorateImageAnimation2262(row,view,tile,img,item,isGIF){
     if(!admitted()){stop();return;}if(url||loading||failed)return;
     loading=true;const c=new AbortController();controller=c;
     try{
-      const st=STORAGE.get(STORAGE.roomState(view.roomId));if(!st?.deviceId)return;
-      const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(st.deviceId),item.mime_type,view.key,{signal:c.signal});
+      const blob=await animationBlob(view,item,c.signal);
       if(c.signal.aborted||!admitted())return;
       if(!img.dataset.thumb221&&img.getAttribute('src'))img.dataset.thumb221=img.src;
       url=URL.createObjectURL(blob);img.dataset.full221=url;img.src=url;
     }catch{if(!c.signal.aborted&&admitted()){failed=true;if(action){action.hidden=false;action.textContent='GIF · Повторить';}}}
     finally{loading=false;if(controller===c)controller=null;if(c.signal.aborted&&admitted()&&!failed)void update();}
   };
+  if(action)img.addEventListener('error',()=>{if(url&&admitted()&&img.getAttribute('src')===url){failed=true;stop();action.hidden=false;action.textContent='GIF · Повторить';}});
   if(isGIF)img.addEventListener('load',()=>{if(img.dataset.full221&&row.classList.contains('fp2262-gif-message'))sizeGIF2262(tile,img.naturalWidth,img.naturalHeight);});
   trackAnimation(row,view,tile,update,()=>{disposed=true;stop();});
 }
 function decorate(row,message,text,view){
   const p=parse(text),media=Array.isArray(message.media)?message.media:[];
-  const videoGIF=p?.kind==='gif'&&!p.indices228&&media.length===1&&media[0].media_kind==='video'&&media[0].mime_type==='video/mp4';
+  const videoGIF=media.length===1&&media[0].media_kind==='video'&&window.FPMessagePreview225.isGIFMedia(media[0],text);
   const expression=!!p&&(p.kind==='klipy'?message.type==='text':media.length===1&&(media[0].media_kind==='image'||videoGIF));
   if(expression){
     row.classList.add('fp-expression221-message');row.dataset.expression221=p.kind;
@@ -742,7 +760,7 @@ function decorate(row,message,text,view){
   for(const tile of row.querySelectorAll('.media-tile')){
     const item=media[Number(tile.dataset.mediaIndex||0)],img=tile.querySelector('img');
     if(!item||!img)continue;
-    if(videoGIF){decorateMP4GIF226(row,view,item,tile,img);continue;}
+    if(item.media_kind==='video'&&(videoGIF||item.__fpGif226)){decorateMP4GIF226(row,view,item,tile,img);continue;}
     const gif=window.FPMessagePreview225.isGIFMedia(item,text);
     if(gif||expression&&/image\/(gif|webp)/i.test(item.mime_type||''))decorateImageAnimation2262(row,view,tile,img,item,gif);
   }
@@ -802,7 +820,7 @@ async function moderation(){
     m.body.append(el('h3','','Журнал'));for(const log of d.log)m.body.append(el('p','',new Date(log.created).toLocaleString()+' · '+log.action+' · '+(log.reason||'—')));
   }catch(e){m.status.textContent=error(e);}
 }
-window.FPExpressions221=Object.freeze({moderation,bind,header,closeGroup(form){if(active?.form===form){close();closeModal();}},groupPanelOpen:form=>active?.form===form,decorateGroup(row,view,text){const p=parse(text);if(p?.kind==='klipy'&&viewCurrent221(view)){row.classList.add('fp-expression221-message');decorateExternal(row,view,p);}},disposeGroup(row){for(const dispose of animationRows.get(row)||[])dispose();},updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,saveSentGIFs228,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
+window.FPExpressions221=Object.freeze({moderation,bind,header,closeGroup(form){if(active?.form===form){close();closeModal();}},groupPanelOpen:form=>active?.form===form,disposeGroup(row){for(const dispose of animationRows.get(row)||[])dispose();},updateBadge,back,close,openManager,openPack,chooseEditor,parse,summary,decorate,messageMenu,requestGIF,api,saveSentGIFs228,autoplay,autoloadGIF,setAutoloadGIF,closeModal});
 window.addEventListener('fpchat:room-context-ended',()=>{close();closeModal();});
 window.addEventListener('fpchat:boot-ready',()=>{const url=new URL(location.href),id=url.searchParams.get('stickerPack');if(id&&/^[a-f0-9-]{36}$/i.test(id)){url.searchParams.delete('stickerPack');history.replaceState(history.state,'',url.href);openPack(id);}}, {once:true});
 window.addEventListener('fpchat:account-change',()=>{const identity=localKey();if(identity===lastIdentity)return;lastIdentity=identity;accountGeneration++;gifImport2271?.notice.remove();close();closeModal();});

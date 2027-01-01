@@ -101,13 +101,19 @@
       tablet:/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1,
       build:String(window.FPBoot152?.version?.()?.build||document.querySelector('script[src*="account-core200.js"]')?.src.match(/[?&]v=([\d.]+)/)?.[1]||'')};
   }
-  async function api(path,body={},signal=null){
+  async function api(path,body={},signal=null,onProgress=null){
     if(['me','register','claim','accounts204/resume'].includes(path))body={...body,device218:deviceMetadata218()};
     const long=path==='groups230/attachment/upload'||path==='groups230/attachment/get'||path==='avatar-original206'||body.original206===true||typeof body.original206==='string'||typeof body.original206==='object';
     const controller=new AbortController(),cancel=()=>controller.abort();
     const timer=setTimeout(cancel,long?90000:20000);
     if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});
     try{
+      if(path==='groups230/attachment/upload'&&onProgress&&window.FPNetwork171?.upload){
+        const xhr=await window.FPNetwork171.upload({url:'/api/accounts200/'+path,body:JSON.stringify(body),
+          headers:{'Content-Type':'application/json'},signal:controller.signal,onProgress,responseType:'json'});
+        if(xhr.status<200||xhr.status>=300||!xhr.response?.ok)fail(xhr.response?.code||'NETWORK');
+        return xhr.response;
+      }
       const res=await fetch('/api/accounts200/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',referrerPolicy:'strict-origin',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:path==='activity218',signal:controller.signal});
       const data=await res.json().catch(()=>null);

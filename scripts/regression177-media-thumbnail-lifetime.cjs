@@ -29,7 +29,7 @@ assert(app.includes('FPMediaManager177.ownPreviewThumbnailObjectUrl(item);items.
   'existing preview worker must hand generated thumbnail cleanup ownership to MediaManager');
 assert(app.includes('else FPMediaManager177.releasePreviewThumbnailObjectUrl(item);'),
   'stale preview preparation must release generated thumbnail through MediaManager');
-assert(app.includes('if(item){FPMediaManager177.releasePreviewThumbnailObjectUrl(item);void deleteUploadedPendingMedia'),
+assert(app.includes('if(item){FPMediaManager177.releasePreviewThumbnailObjectUrl(item);if(!preview.media230)void deleteUploadedPendingMedia'),
   'item removal must release generated thumbnail through MediaManager after rerender');
 assert(media.includes('FPMediaManager177.releasePreviewThumbnailObjectUrl(item);'),
   'stale media-send preview release must delegate generated thumbnail cleanup');

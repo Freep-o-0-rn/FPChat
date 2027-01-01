@@ -30,6 +30,7 @@ function cleanName(value,fallback='Файл'){
 }
 function label(name,bytes){
  const ext=name.includes('.')?name.split('.').pop():'';
+ if(bytes==null)return ext&&ext.length<=10?ext.toUpperCase():'Файл';
  return size(bytes)+(ext&&ext.length<=10?' · '+ext.toUpperCase():'');
 }
 async function filename(item,key){
@@ -45,10 +46,10 @@ function cardMarkup(item,index){
 }
 let activeDownload=null;
 function mount(row,media,view,message){
- const active=()=>row.isConnected&&isRoomViewCurrent170(view)&&!view.context?.signal?.aborted&&!row.dataset.fpEvicted174;
+ const active=()=>row.isConnected&&(view.group230?view.group230.current():isRoomViewCurrent170(view))&&!view.context?.signal?.aborted&&!row.dataset.fpEvicted174;
  for(const card of row.querySelectorAll('.fp-file211-card')){
    const item=media[Number(card.dataset.fileIndex)];if(!item||item.media_kind!=='file')continue;
-   const title=card.querySelector('strong'),detail=card.querySelector('small'),resolved=filename(item,view.key);
+   const title=card.querySelector('strong'),detail=card.querySelector('small'),resolved=view.group230?Promise.resolve(cleanName(item.name)):filename(item,view.key);
    resolved.then(name=>{if(active()){title.textContent=name;detail.textContent=label(name,item.size_bytes);card.setAttribute('aria-label','Скачать '+name);}});
    card.addEventListener('click',async e=>{
      e.stopPropagation();e.preventDefault();
@@ -58,16 +59,21 @@ function mount(row,media,view,message){
      let name;
      try{
        name=await resolved;
-       const deviceId=STORAGE.get(STORAGE.roomState(view.roomId))?.deviceId;
-       if(!deviceId||!active())return;
-       const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(deviceId),'application/octet-stream',view.key,{signal:view.context?.signal,cache:'no-store',fpConsumer186:'file-download',fpParent186:window.FPRuntime169?.loading?.roomToken(view.context)?.id});
        if(!active())return;
-       if(blob.size!==Number(item.size_bytes))throw Error('file size mismatch');
+       let blob;
+       if(view.group230)blob=await item.resolve(view.context.signal);
+       else {
+         const deviceId=STORAGE.get(STORAGE.roomState(view.roomId))?.deviceId;
+         if(!deviceId)return;
+         blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(item.public_id)+'/blob?deviceId='+encodeURIComponent(deviceId),'application/octet-stream',view.key,{signal:view.context?.signal,cache:'no-store',fpConsumer186:'file-download',fpParent186:window.FPRuntime169?.loading?.roomToken(view.context)?.id});
+       }
+       if(!active())return;
+       if((!view.group230||item.size_bytes!=null)&&blob.size!==Number(item.size_bytes))throw Error('file size mismatch');
        const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;
        a.style.display='none';document.body.append(a);
        try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-       detail.textContent=label(name,item.size_bytes);
-       if(row.dataset.incoming==='1'&&row.dataset.read!=='1')markMessageRead(message.id);
+       detail.textContent=label(name,blob.size);
+       if(!view.group230&&row.dataset.incoming==='1'&&row.dataset.read!=='1')markMessageRead(message.id);
      }catch{if(active())detail.textContent='Не удалось скачать. Повторить';}
      finally{if(activeDownload===ticket)activeDownload=null;if(active())card.disabled=false;}
    });

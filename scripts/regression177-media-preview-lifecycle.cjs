@@ -36,11 +36,11 @@ for(const forbidden of [
   assert(!managerBlock.includes(forbidden),'MediaManager took forbidden media implementation: '+forbidden);
 }
 
-const openStart=app.indexOf('async function openMediaPreviewFromFiles(rawFiles,fileMode=false,addTo=null)');
+const openStart=app.indexOf('async function openMediaPreviewFromFiles(rawFiles,fileMode=false,addTo=null,view=');
 const closeWorkerStart=app.indexOf('function closeMediaPreviewModalWorker177(preview)',openStart);
 assert(openStart>=0&&closeWorkerStart>openStart,'existing preview open worker missing');
 const openBlock=app.slice(openStart,closeWorkerStart);
-assert(openBlock.includes('const view=captureRoomView170();'),'room-open guard changed');
+assert(openBlock.includes('view=window.FPGroups230?.mediaView?.()||captureRoomView170()')&&openBlock.includes('group?group.current():isRoomViewCurrent170(view)')&&openBlock.includes('if(!current()||'),'room-open guard changed');
 assert(openBlock.includes("const item={id:crypto.randomUUID(),file:f,kind:isVid?'video':'image'"),
   'existing preview item creation/order changed');
 assert(openBlock.includes('items.push(item);total+=f.size;'),
@@ -48,7 +48,7 @@ assert(openBlock.includes('items.push(item);total+=f.size;'),
 assert(openBlock.includes('FPMediaManager177.ownPreviewThumbnailObjectUrl(item);'),
   'generated thumbnail cleanup ownership must be handed to MediaManager');
 assert(openBlock.includes("caption:'',sending:false,failedIndex:null"),'existing preview state shape changed');
-assert(openBlock.includes('FPMediaManager177.open(preview,(next)=>{mediaPreviewState=next;window.FPMediaSend170?.register(next,view.context);renderMediaPreviewModal();})'),
+assert(openBlock.includes('FPMediaManager177.open(preview,(next)=>{mediaPreviewState=next;window.FPMediaSend170?.register(next,view.context);if(autoMode)window.FPMediaSend170.moveDraft228(next);renderMediaPreviewModal();})'),
   'preview open must delegate only final lifecycle mount');
 
 const closeFacadeStart=app.indexOf('function closeMediaPreviewModal(preview=mediaPreviewState)',closeWorkerStart);
@@ -65,7 +65,7 @@ assert(managerBlock.includes('releasePreviewThumbnailObjectUrl(item)'),
 assert(closeWorker.includes("root.innerHTML=''"),'existing preview DOM cleanup changed');
 assert(closeFacade.includes('FPMediaManager177.close(preview,closeMediaPreviewModalWorker177)'),
   'close facade must delegate to MediaManager');
-assert(app.includes("root.querySelector('.media-caption-input').oninput=e=>{if(!preview.started)preview.caption=e.target.value;};"),
+assert(app.includes("root.querySelector('.media-caption-input').oninput=e=>{if(!preview.started){if(window.FPMediaSend170?.isTracked(preview))window.FPMediaSend170.editCaption229(preview,e.target.value);else preview.caption=e.target.value;}};"),
   'caption behavior changed');
 assert(app.includes('const draft=ensureDraftState(state.roomId)'),'existing reply draft path missing');
 assert(media.includes('closeMediaPreviewModal(preview);'),

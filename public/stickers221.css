@@ -250,4 +250,9 @@ body #appRoot[data-pane] :is(.chat-view,.fp-g230-shell[data-group-chat230]) .cha
 #appRoot .fp2262-gif-message .fp223-gif-status{position:absolute;inset:0;display:grid;place-items:center}
 :is(#appRoot .fp2262-gif-message,body .message-context-copy.fp2262-gif-message) [hidden]{display:none!important}
 
-#appRoot .fp-expression221-full :is(.fp-g230-pin,.fp-g230-error,.fp-g230-reply,.fp-g230-pending){display:none!important}
+#appRoot .fp-expression221-full :is(.fp-g230-pin,.fp-g230-error,.fp-g230-reply){display:none!important}
+
+#appRoot .fp-g230-message .fp-g230-media.media-tile{position:relative;max-width:100%;min-width:0}
+#appRoot .fp-g230-message.fp2262-gif-message>.bubble{max-width:100%}
+#appRoot .fp-g230-message .media-tile:is(.fp226-gif-tile,.fp2262-gif-image){background:color-mix(in srgb,var(--panel) 35%,transparent)}
+#appRoot .fp-g230-message .media-tile [hidden]{display:none!important}

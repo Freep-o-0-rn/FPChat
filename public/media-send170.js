@@ -17,9 +17,9 @@
   const profile=()=>[localStorage.getItem(STORAGE.deviceId),localStorage.getItem('fpchat:account200')];
   const sameProfile=p=>{const current=profile();return p.profile.every((value,i)=>value===current[i]);};
   const stored=p=>STORAGE.get(STORAGE.roomState(p.roomId));
-  const access=p=>sameProfile(p)&&stored(p)?.deviceId===p.deviceId&&stored(p)?.secret===p.secret&&!state.chats.find(c=>c.roomId===p.roomId)?.closed;
+  const access=p=>sameProfile(p)&&(p.media230?p.media230.alive():stored(p)?.deviceId===p.deviceId&&stored(p)?.secret===p.secret&&!state.chats.find(c=>c.roomId===p.roomId)?.closed);
   const tracked=p=>!!p&&previews.get(p.id212)===p&&!p.cancelled&&!p.committed;
-  const liveView=p=>state.roomId===p.roomId&&contexts.current()?.roomId===p.roomId&&contexts.isCurrent(contexts.current());
+  const liveView=p=>p.media230?p.media230.live():state.roomId===p.roomId&&contexts.current()?.roomId===p.roomId&&contexts.isCurrent(contexts.current());
   const safeProgress=(node,value)=>{if(node?.isConnected&&node.textContent!==value)node.textContent=value;};
   const currentContext=()=>{const c=contexts.current();return contexts.isCurrent(c)&&state.roomId===c.roomId?c:null;};
   const isFile=p=>p.items.every(item=>item.kind==='file');
@@ -37,12 +37,12 @@
       case 'sending':return 'Отправка…';
       case 'unconfirmed':return 'Нет подтверждения · повторите';
       case 'unavailable':return 'Чат недоступен';
-      case 'error':return 'Не удалось отправить';
+      case 'error':return p.groupError||'Не удалось отправить';
       default:return '';
     }
   };
   const submitted=p=>p.queued&&(p.hasTransmitted||Number(pendingTextSends.get(p.clientMessageId)?.attempts)>0);
-  const canCancel=p=>!submitted(p)&&!p.committed&&!p.scheduleCommitPending;
+  const canCancel=p=>!p.groupCommitting&&!submitted(p)&&!p.committed&&!p.scheduleCommitPending;
   const retryable=p=>['error','unconfirmed','waiting-network'].includes(p.status);
   // Build 228: clipboard/drop are just sources of Files for the existing
   // preview, uploader, limits, encryption and acknowledged-send owner.
@@ -60,6 +60,8 @@
   function fileTransfer228(data){return !!data&&(Array.from(data.types||[]).includes('Files')||Array.from(data.items||[]).some(i=>i.kind==='file')||Number(data.files?.length)>0);}
   const canAppend2291=p=>tracked(p)&&access(p)&&!p.started;
   function validIngress228(view,preview=null,allowPreparing=false){
+    if(view?.media230)return view.media230.canPick()&&!window.FPAccount200?.shouldLock204?.()&&
+      (preview?mediaPreviewState===preview&&canAppend2291(preview)&&liveView(preview)&&(!preview.preparing||allowPreparing):!mediaPreviewState);
     const form=document.getElementById('sendForm'),input=form?.querySelector('#msgInput');
     return !!(view&&isRoomViewCurrent170(view)&&chatViewReadyRoomId===view.roomId&&input?.isConnected&&!input.disabled&&!input.readOnly&&
       !form.closest('.room-closed,.fp-editing-message')&&!form.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing')&&
@@ -111,7 +113,7 @@
   // can arrive while decoding the preceding batch; append them in arrival order.
   // The job never adopts another preview or follows navigation to another room.
   async function ingest228(files){
-    const view=captureRoomView170(),preview=mediaPreviewState;
+    const view=window.FPGroups230?.mediaView?.()||captureRoomView170(),preview=mediaPreviewState;
     const existing=ingressJob228?.token===view.token&&ingressJob228.preview===preview?ingressJob228:null;
     if(!validIngress228(view,preview,!!existing)){notice228('Завершите текущее действие в чате.');return;}
     const available=Math.max(0,MEDIA_LIMITS.maxFiles-(preview?.items.length||0)-(existing?.pending||0));
@@ -122,7 +124,7 @@
     try{
       while(job.queue.length&&ingressJob228===job&&validIngress228(view,job.preview)){
         const next=job.queue.splice(0).flat();
-        const result=await openMediaPreviewFromFiles(next,'auto',job.preview);
+        const result=await openMediaPreviewFromFiles(next,'auto',job.preview,view);
         job.pending-=next.length;
         if(result)job.preview=result;
         else if(validIngress228(view,job.preview))notice228('Нет подходящих вложений для отправки.');
@@ -132,21 +134,21 @@
   function previewSurface2291(target){
     if(!mediaPreviewState||window.FPBack192?.current()!=='media-preview')return false;
     const root=document.getElementById('mediaPreviewRoot');
-    return !!(root?.contains(target)||target===document.body||target===document.documentElement||target===document||target===document.getElementById('msgInput'));
+    return !!(root?.contains(target)||target===document.body||target===document.documentElement||target===document||target===document.getElementById('msgInput')||target===document.getElementById('groupMsgInput230'));
   }
   document.addEventListener('paste',e=>{
-    if(e.defaultPrevented||!(mediaPreviewState?previewSurface2291(e.target):e.target===document.getElementById('msgInput')))return;
+    if(e.defaultPrevented||!(mediaPreviewState?previewSurface2291(e.target):e.target===document.getElementById('msgInput')||e.target===document.getElementById('groupMsgInput230')))return;
     const files=transferFiles228(e.clipboardData);if(!files.length)return;
     e.preventDefault();void ingest228(files);
   });
   document.addEventListener('dragover',e=>{
-    if(!(e.target?.closest?.('.chat-view,#mediaPreviewRoot'))||!fileTransfer228(e.dataTransfer))return;
+    if(!(e.target?.closest?.('.chat-view,.fp-g230-shell[data-group-chat230],#mediaPreviewRoot'))||!fileTransfer228(e.dataTransfer))return;
     e.preventDefault();
-    const preview=mediaPreviewState,view=captureRoomView170(),existing=ingressJob228?.token===view.token&&ingressJob228.preview===preview;
+    const preview=mediaPreviewState,view=window.FPGroups230?.mediaView?.()||captureRoomView170(),existing=ingressJob228?.token===view.token&&ingressJob228.preview===preview;
     e.dataTransfer.dropEffect=(!preview||previewSurface2291(e.target))&&validIngress228(view,preview,existing)?'copy':'none';
   });
   document.addEventListener('drop',e=>{
-    if(!(e.target?.closest?.('.chat-view,#mediaPreviewRoot'))||!fileTransfer228(e.dataTransfer))return;
+    if(!(e.target?.closest?.('.chat-view,.fp-g230-shell[data-group-chat230],#mediaPreviewRoot'))||!fileTransfer228(e.dataTransfer))return;
     // Prevent browser navigation even when the current composer cannot accept a file.
     e.preventDefault();if(mediaPreviewState&&!previewSurface2291(e.target))return;
     const files=transferFiles228(e.dataTransfer);if(files.length)void ingest228(files);
@@ -162,6 +164,7 @@
     return {text:texts.join('\n'),replyToMessageId:draft.replyTo?.messageId||owned.find(p=>p.started&&p.replyAtOpen?.messageId)?.replyAtOpen.messageId||null};
   }
   function moveDraft228(p){
+    if(p.media230){p.media230.takeCaption(p);return;}
     const input=document.getElementById('msgInput'),draft=ensureDraftState(p.roomId);
     if(!p.ingress228||!tracked(p)||!liveView(p)||!input?.isConnected||window.FPForward214?.hasDraft(p.roomId))return;
     p.caption=input.value;p.captionMoved228=true;
@@ -171,11 +174,12 @@
   function editCaption229(p,text){
     if(!tracked(p)||p.started)return;
     p.caption=text;
-    if(p.captionMoved228&&access(p))scheduleDraftSave(p.roomId);
+    if(p.captionMoved228&&access(p)){if(p.media230)p.media230.persist();else scheduleDraftSave(p.roomId);}
   }
   function restoreDraft228(p){
     if(!p?.captionMoved228||!access(p)||p.committed)return;
     p.captionMoved228=false;
+    if(p.media230){p.media230.restoreCaption(p);return;}
     const text=String(p.caption??''),draft=ensureDraftState(p.roomId);
     if(text){const current=String(draft.text||'');draft.text=current===text?current:current?text+'\n'+current:text;}
     if(p.started&&p.replyAtOpen&&!draft.replyTo)draft.replyTo=p.replyAtOpen;
@@ -187,6 +191,13 @@
   }
   function savedGIFs228(p){return p.ingress228?p.items.filter(i=>i.animation228&&i.file.size<=8*1024*1024):[];}
   function register(preview,context=currentContext()){
+    if(preview?.media230){
+      if(tracked(preview))return true;
+      if(!preview.media230.current()||preview.started||preview.cancelled||preview.committed)return false;
+      Object.assign(preview,{id212:crypto.randomUUID(),profile:profile(),replyAtOpen:preview.media230.reply(),
+        status:'draft',progress:0,started:false,sending:false,queued:false,hasTransmitted:false});
+      previews.set(preview.id212,preview);return true;
+    }
     if(!preview||!context||!contexts.isCurrent(context)||context.roomId!==preview.roomId)return false;
     if(tracked(preview))return true;
     if(preview.started||preview.cancelled||preview.committed)return false;
@@ -210,7 +221,7 @@
     try{
       if(mediaPreviewState===preview)return;
       if(mediaPreviewState)minimize(mediaPreviewState);
-      if(!liveView(preview))await openChat(preview.roomId);
+      if(!liveView(preview)){if(preview.media230)await preview.media230.open();else await openChat(preview.roomId);}
       if(!tracked(preview)||!access(preview)||!liveView(preview))return;
       FPMediaManager177.open(preview,next=>{mediaPreviewState=next;renderMediaPreviewModal();});
       syncDock();
@@ -232,9 +243,9 @@
     const visible=[...previews.values()].filter(p=>tracked(p)&&p!==mediaPreviewState&&sameProfile(p));
     if(!visible.length){dockObserver?.disconnect();dockObserver=null;dock?.remove();dock=null;dockSpace();if(!previews.size)queuePendingAppUpdate207();return;}
     const root=document.getElementById('appRoot');if(!root)return;
-    const form=state.roomId?document.getElementById('sendForm'):null;
+    const form=document.getElementById('groupSendForm230')||(state.roomId?document.getElementById('sendForm'):null);
     if(!dock){dock=document.createElement('div');dock.id='fp-media212-dock';dock.setAttribute('aria-label','Исходящие вложения');if(typeof ResizeObserver==='function'){dockObserver=new ResizeObserver(dockSpace);dockObserver.observe(dock);}}
-    if(form?.parentElement?.classList.contains('chat-view')){
+    if(form?.parentElement?.matches('.chat-view,.fp-g230-shell[data-group-chat230]')){
       dock.classList.remove('fp-media212-global');if(dock.parentElement!==form.parentElement||dock.nextElementSibling!==form)form.before(dock);
     }else{dock.classList.add('fp-media212-global');if(dock.parentElement!==root)root.append(dock);}
     const ids=new Set(visible.map(p=>p.id212));for(const child of Array.from(dock.children))if(!ids.has(child.dataset.id212))child.remove();
@@ -250,10 +261,10 @@
         const cancel=button('Отменить','<path d="m6 6 12 12M18 6 6 18"/>',()=>void requestCancel(p));cancel.classList.add('fp-media212-discard');
         row.append(details,retry,expand,cancel);dock.append(row);
       }
-      const name=state.roomNames[p.roomId]||'Комната '+shortId(p.roomId);
-      const caption=p.roomId!==state.roomId?name+' · '+title(p):title(p);
+      const name=p.media230?.title()||state.roomNames[p.roomId]||'Комната '+shortId(p.roomId);
+      const caption=!liveView(p)?name+' · '+title(p):title(p);
       safeProgress(row.querySelector('strong'),p.status==='draft'?'Черновик медиа':caption);
-      safeProgress(row.querySelector('small'),p.status==='draft'?(p.roomId!==state.roomId?name+' · ':'')+title(p):statusText(p));
+      safeProgress(row.querySelector('small'),p.status==='draft'?(!liveView(p)?name+' · ':'')+title(p):statusText(p));
       row.querySelector('.fp-media212-track').hidden=p.status==='draft';
       const progress=(p.progress||0)+'%';if(row.querySelector('i').style.width!==progress)row.querySelector('i').style.width=progress;
       row.querySelector('.fp-media212-retry').hidden=!retryable(p);
@@ -291,7 +302,7 @@
     else releasePreview(preview);
     syncDock();
     await preview.task?.catch(() => {});
-    if(!preview.committed)await deleteUploadedPendingMedia(preview.items, preview.roomId, preview.deviceId);
+    if(!preview.committed){if(preview.media230)await preview.media230.cancel(preview);else await deleteUploadedPendingMedia(preview.items, preview.roomId, preview.deviceId);}
     pump();return true;
   }
   function cancelPreview(preview=mediaPreviewState){
@@ -301,7 +312,7 @@
   }
   function retire(p){
     if(p.clientMessageId)clearPendingText(p.clientMessageId);
-    p.captionMoved228=false;p.hasTransmitted=false;p.scheduleCommitPending=false;
+    p.captionMoved228=false;p.hasTransmitted=false;p.scheduleCommitPending=false;p.groupCommitting=false;
     void cancelPreview(p);
   }
   function revokeRoom(room){for(const p of [...previews.values()])if(p.roomId===room)retire(p);}
@@ -328,7 +339,7 @@
     const clearRecovery=preview.captionMoved228&&access(preview);preview.captionMoved228=false;
     preview.committed=true;preview.queued=false;preview.sending=false;preview.scheduleCommitPending=false;clearPendingText(preview.clientMessageId);
     previews.delete(preview.id212);releasePreview(preview);syncDock();
-    if(clearRecovery)void saveDraftNow(preview.roomId);
+    if(clearRecovery){if(preview.media230)preview.media230.persist();else void saveDraftNow(preview.roomId);}
     if(status==='scheduled'&&liveView(preview))window.FPScheduled193?.refresh();
     if(save.length&&sameProfile(preview))void window.FPExpressions221?.saveSentGIFs228(save,()=>sameProfile(preview));
   }
@@ -375,6 +386,11 @@
     const weight=item=>Math.max(1,item.file.size+(item.thumbnailBlob?.size||0));
     const total=items.reduce((sum,item)=>sum+weight(item),0);let done=0,status='failed';
     try{
+      if(preview.media230){
+        guard();preview.groupError='';
+        await preview.media230.transfer(preview,operation.signal,guard,(phase,percent)=>{if(tracked(preview))setStatus(preview,phase,percent);});
+        guard();finish(preview,'sent');status='sent';return;
+      }
       for(let i=0;i<items.length;i++){
         guard();const item=items[i],bytes=weight(item);
         if(item.uploadedMedia){done+=bytes;continue;}
@@ -409,7 +425,8 @@
     }catch(error){
       status=error.name==='AbortError'?'cancelled':'failed';
       if(tracked(preview)){
-        if(error.message==='ACCESS_REVOKED'){setStatus(preview,'unavailable');}
+        if(preview.media230)preview.groupError=preview.media230.error(error);
+        if(['ACCESS_REVOKED','GROUP_MEMBER_REQUIRED','GROUP_NOT_FOUND','GROUP_ACCOUNT_CHANGED'].includes(error.message)){setStatus(preview,'unavailable');}
         else if(navigator.onLine===false){setStatus(preview,'waiting-network');status='paused';}
         else setStatus(preview,'error');
       }
@@ -446,16 +463,21 @@
     if(!preview||preview.cancelled||preview.committed||preview.preparing)return;
     if(preview.started){if(retryable(preview)){minimize(preview);return retryPreview(preview);}return;}
     const context=currentContext();
-    if(!context||!register(preview,context)||!access(preview))return;
+    if((!context&&!preview.media230)||!register(preview,context)||!access(preview))return;
+    if(preview.media230){
+      if(dueAt!==null||!liveView(preview))return;
+      try{preview.media230.prepare(preview);}catch(e){notice228(preview.media230.error(e));return;}
+    }
     const plainCaption=String(preview.caption||'').trim();
-    const animatedWebP=preview.ingress228?preview.items.flatMap((i,index)=>i.animation228&&i.kind==='image'&&i.file.type==='image/webp'?[index]:[]):[];
+    const animatedWebP=preview.ingress228&&!preview.media230?preview.items.flatMap((i,index)=>i.animation228&&i.kind==='image'&&i.file.type==='image/webp'?[index]:[]):[];
     const encodedCaption=animatedWebP.length?window.FPMessagePreview225.encodeAnimations228(plainCaption,animatedWebP):plainCaption;
     if(encodedCaption===null){notice228('Подпись слишком длинная.');return;}
     preview.started=true;preview.dueAt=dueAt;preview.captionFrozen=encodedCaption;
     preview.clientMessageId=crypto.randomUUID();
     preview.replyToMessageId=preview.replyAtOpen?.messageId||null;
-    const draft=ensureDraftState(preview.roomId);
-    if(preview.replyToMessageId&&draft.replyTo?.messageId===preview.replyToMessageId){
+    if(preview.media230)preview.media230.consumeReply(preview);
+    const draft=preview.media230?null:ensureDraftState(preview.roomId);
+    if(preview.replyToMessageId&&draft?.replyTo?.messageId===preview.replyToMessageId){
       if(dueAt===null)markReplyTargetRead(preview.replyToMessageId);
       draft.replyTo=null;updateReplyComposerBar();scheduleDraftSave(preview.roomId);
     }
@@ -477,7 +499,10 @@
   window.addEventListener('storage',event=>{if(event.key===STORAGE.deviceId||event.key==='fpchat:account200'||event.key===null)checkProfile();});
   sendMediaFromPreview = dispatchMediaFromPreview170;
   sendMediaFromPreview.__fp170=true;sendMediaFromPreview.__fpLegacy=legacySendMediaFromPreview;
-  window.FPMediaSend170=Object.freeze({active:true,register,minimize,restore,requestCancel,cancelPreview,forgetClosed,updatePreview,handleAck,observeMessage,
+  window.FPMediaSend170=Object.freeze({active:true,syncDock,
+    leaveGroup(id){if(mediaPreviewState?.roomId==='group230:'+id)minimize(mediaPreviewState);syncDock();},
+    groupCaptions(id){return [...previews.values()].filter(p=>p.media230&&p.roomId==='group230:'+id&&p.captionMoved228&&tracked(p)&&access(p)).map(p=>p.caption).filter(Boolean);},
+    register,minimize,restore,requestCancel,cancelPreview,forgetClosed,updatePreview,handleAck,observeMessage,
     hasPending:()=>previews.size>0,isTracked:tracked,revokeRoom,prepareIngressFile228,validIngress228,canAppend2291,moveDraft228,editCaption229,recoveryDraft229,savedGIFs228,snapshot:()=>[...previews.values()].map(p=>({roomId:p.roomId,status:p.status,progress:p.progress,clientMessageId:p.clientMessageId||null,items:p.items.length})),
     schedule:(root,dueAt)=>window.FPSendManager177?.dispatch(()=>executeMediaFromPreview170(root,dueAt))});
   window.dispatchEvent(new Event('fpchat:send-owners-ready174'));
