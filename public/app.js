@@ -598,7 +598,27 @@ function leaveActiveChat(){window.FPRead216?.leave();++chatOpenToken;if(!state.r
 function getSessionDeviceId(){if(state.roomId){const device=STORAGE.get(STORAGE.roomState(state.roomId))?.deviceId;if(device)return device;}const current=String(localStorage.getItem(STORAGE.deviceId)||'').trim(),pairs=getLocalRoomDevicePairs();const held=state.ws?.deviceId||stableWsDesiredDeviceId;if(held&&(held===current||pairs.some(p=>p.deviceId===held)))return held;return current||pairs[0]?.deviceId||'';}
 function hasKnownSessionRooms(){return Boolean(state.roomId||getLocalRoomDevicePairs().length);}
 function startAppSessionSync({resume=false}={}){if(document.visibilityState!=='visible'||!hasKnownSessionRooms())return;const deviceId=getSessionDeviceId();if(!deviceId)return;updateAppSyncWatchdog();if(!resume&&state.ws?.readyState===WebSocket.OPEN&&state.ws.deviceId===deviceId){sendStableClientState();return Promise.resolve(true);}return reconcileKnownChats(deviceId);}
-function setView(v){window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();queuePendingAppUpdate207();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
+// Per-tab, account-scoped navigation metadata only; no keys or message content.
+const reloadChatKey230='fpchat:reload-chat230';
+let pendingGroupReload230=null;
+function reloadOwner230(){return (localStorage.getItem('fpchat:account200')||'')+'|'+(localStorage.getItem(STORAGE.deviceId)||'');}
+function rememberReloadChat230(kind,id){
+  pendingGroupReload230=null;
+  try{if(parseChat()&&(kind!=='room'||parseChat()!==id)){const url=new URL(location.href);url.pathname='/';history.replaceState(history.state,'',url.pathname+url.search+url.hash);}}catch{}
+  try{if(id)sessionStorage.setItem(reloadChatKey230,JSON.stringify({owner:reloadOwner230(),kind,id}));else sessionStorage.removeItem(reloadChatKey230);}catch{}
+}
+function readReloadChat230(){
+  try{
+    if(performance.getEntriesByType('navigation')[0]?.type!=='reload')return null;
+    const saved=JSON.parse(sessionStorage.getItem(reloadChatKey230)||'null');
+    return saved?.owner===reloadOwner230()&&typeof saved.id==='string'&&['room','group'].includes(saved.kind)?saved:null;
+  }catch{return null;}
+}
+function takeGroupReload230(){
+  const target=pendingGroupReload230;pendingGroupReload230=null;
+  return target?.owner===reloadOwner230()&&state.view==='chats'&&!state.roomId&&!window.FPGroups230?.isOpen()&&els.appRoot?.dataset.pane==='list'&&!window.FPRoomContext170?.pending?.()&&(!window.FPLayer173?.topLayer?.()||window.FPLayer173.topLayer()==='base')?target.id:null;
+}
+function setView(v){rememberReloadChat230(null);window.FPGroups230?.leaveView?.();const was=state.view;if(was==='contacts'&&v!=='contacts')window.FPContacts201?.leave();if(state.roomId)leaveActiveChat();els.appRoot?.classList.remove('mobile-chat');state.view=v; setActiveNav(v); closeMobileMenu(); if(v==='chats'){if(was==='contacts'){els.search.value='';els.search.dispatchEvent(new Event('input',{bubbles:true}));}showListPane(); renderMainChatsPlaceholder(); startAppSessionSync();queuePendingAppUpdate207();return;} if(v==='contacts'){showContentPane();window.FPContacts201?.render(els.content);return;} if(v==='create'){renderCreate(); showContentPane(); return;} if(v==='restore'){renderRestore(); showContentPane(); return;} if(v==='join'){renderJoin(); showContentPane(); return;} if(v==='settings'){renderSettings(); showContentPane();}}
 function isMobileViewport(){return window.matchMedia('(max-width: 900px)').matches;}
 function isBackGestureBlockedTarget(target){
   if(!target)return true;
@@ -681,6 +701,7 @@ function setupChatBackSwipe(chatView){
 }
 // Reuse the ordinary chat content pane for group conversation navigation.
 function openGroupPane230(){
+  rememberReloadChat230(null);
   if(state.view==='contacts')window.FPContacts201?.leave();
   leaveActiveChat();closeMobileMenu();state.view='chats';setActiveNav('chats');
   showContentPane();els.content.classList.add('chat-content');els.appRoot?.classList.add('mobile-chat');
@@ -959,6 +980,7 @@ async function openChatWithJoinData(roomId,secret,deviceId,data,key=null){
   state.presence={};
   (data.participants||[]).forEach((item)=>{if(!item?.deviceId)return;state.presence[item.deviceId]={participantId:Number(item.participantId)||null,deviceId:item.deviceId,displayName:item.displayName,online:Boolean(item.online),lastSeenAt:item.lastSeenAt||null,presenceState:item.presenceState||null,statusUnavailable:item.statusUnavailable===true};});
   localStorage.setItem(STORAGE.lastSelectedRoomId,roomId);
+  rememberReloadChat230('room',roomId);
   const view=captureRoomView170();
   // The authorised join snapshot defines the point after which live arrivals
   // must be replayed, even if history hydration opens an older window.
@@ -2482,6 +2504,7 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
   applyTheme(localStorage.getItem(STORAGE.theme)||'auto');
   const inv=parseInvite();
   const chat=parseChat();
+  const reload=!inv&&!chat&&!window.FPAccount200?.readPush218()&&!location.hash&&!location.search?readReloadChat230():null;
 
   if(inv){
     if(inv.error==='legacy'){alert('Старая invite-ссылка больше не поддерживается. Попросите новую ссылку.');hideBootSplash();return;}
@@ -2519,7 +2542,12 @@ let initialNavigation193Done=false,pendingRoomPush193=null,pushOpening218=null,p
     return;
   }
 
+  if(reload?.kind==='room'&&state.chats.some(c=>c.roomId===reload.id)&&STORAGE.get(STORAGE.roomState(reload.id))?.secret){
+    await openChat(reload.id);
+    if(state.roomId===reload.id){hideBootSplash();return;}
+  }
   showChatsList();
+  if(reload?.kind==='group')pendingGroupReload230=reload;
   if(!els.appRoot?.dataset.pane) showListPane();
   hideBootSplash();
 })().finally(()=>{

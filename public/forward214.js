@@ -81,14 +81,14 @@
     if(groupId(id)){
       const group=groupId(id),c=K().context();
       const {message:m}=await K().call('thread/message',{id:group,messageId},c,signal);
-      if(!m.canForward)throw Error('FORWARD_FORBIDDEN');
+      if(!m.canForward||m.structured)throw Error('FORWARD_FORBIDDEN');
       await K().fetchKeys(group,[m.epoch],c);
       const plain=await K().openMessage(group,m,c);
       const media=m.attachments.map(f=>{
         const meta=plain.files?.find(x=>x.id===f.id);if(!meta)throw Error('MEDIA_UNAVAILABLE');
         const kind=f.kind==='files'?'file':f.kind==='voice'?'audio':meta.type.startsWith('video/')?'video':'image';
-        return {media_kind:kind,mime_type:kind==='file'?'application/octet-stream':meta.type,name:meta.name,
-          duration_seconds:meta.duration,waveform:meta.waveform,width:meta.width,height:meta.height,
+        return {media_kind:kind,mime_type:meta.type,name:meta.name,
+          duration_seconds:meta.duration,waveform:meta.waveform,width:meta.width,height:meta.height,size_bytes:meta.size,
           async resolve(){
             const {sealed}=await K().call('attachment/get',{id:group,attachmentId:f.id},c,signal);
             await K().fetchKeys(group,[m.epoch],c);
@@ -133,6 +133,7 @@
   }
   function canForward(roomId,id,node){
     if(!roomId||!Number.isSafeInteger(Number(id))||Number(id)<=0)return false;
+    if(groupId(roomId))return !node?.dataset?.groupStructured230&&!node?.dataset?.deleted230;
     return TYPES.has(node?.dataset?.messageType||window.FPMessageStore172?.get?.(roomId,id)?.raw?.type||'text');
   }
   async function pick(sourceRoom,ids){
@@ -147,12 +148,20 @@
     const unique=[...new Set(ids.map(Number))].filter(id=>Number.isSafeInteger(id)&&id>0).sort((a,b)=>a-b);
     if(!unique.length)return;
     if(unique.length>100){notify('Можно переслать до 100 сообщений за раз.');return;}
-    scope=identity();draft={source:String(sourceRoom),ids:unique,targets:[],hidden:false,comment:'',status:'draft',jobs:[],preview:[]};
+    // Group structured forwarding is not authorised by the current server
+    // contract. Unknown/evicted legacy messages must be checked, not assumed
+    // to be text. Retain the existing room-to-room structured forwarding.
+    let allowGroups=true;
+    if(!groupId(sourceRoom)){
+      try{for(const id of unique){
+        const type=window.FPMessageStore172?.get?.(sourceRoom,id)?.raw?.type||(await forwardableSource(sourceRoom,id)).message.type;
+        if(!stillHere())return;
+        if(type!=='text'&&type!=='media'){allowGroups=false;break;}
+      }}catch{if(stillHere())notify('Некоторые сообщения недоступны.');return;}
+    }
+    if(!stillHere()||draft)return;
+    scope=identity();draft={source:String(sourceRoom),ids:unique,targets:[],hidden:false,comment:'',status:'draft',jobs:[],preview:[],allowGroups};
     const d=draft;
-    d.allowGroups=!!groupId(d.source)||unique.every(id=>{
-      const type=window.FPMessageStore172?.get?.(d.source,id)?.raw?.type;
-      return !type||type==='text'||type==='media';
-    });
     picker();void persist();updateDock();
     // Preview data is optional; actual access and contents are checked again at send.
     try{
@@ -164,7 +173,7 @@
         const t=m.text??await decryptText(m.iv,m.ciphertext,k);
         let meta=null;if(m.forward_iv214)meta=JSON.parse(await decryptText(m.forward_iv214,m.forward_ciphertext214,k));
         if(!active(d))return;
-        d.preview.push({id,author:meta?.hidden?'':meta?.author||m.sender_name||'',text:String(window.FPMessagePreview225.summary(t)||'').slice(0,240)||({media:'Медиа',checklist:'Список',location:'Геопозиция',live_location:'Геопозиция'}[m.type]||'Сообщение')});
+        d.preview.push({id,author:meta?.hidden||m.forwarded===''?'':meta?.author||m.sender_name||'',text:String(window.FPMessagePreview225.summary(t)||'').slice(0,240)||({media:'Медиа',checklist:'Список',location:'Геопозиция',live_location:'Геопозиция'}[m.type]||'Сообщение')});
       }
       await persist();mount();
     }catch{if(active(d))notify('Некоторые сообщения недоступны.');}
@@ -370,7 +379,7 @@
       const base='/api/media/'+encodeURIComponent(item.public_id),query=item.resolve?'':'?deviceId='+encodeURIComponent(device(d.source));
       const plain=item.resolve?await item.resolve():await readEncryptedMedia174(base+'/blob'+query,item.mime_type,sourceKey,{signal});
       const encrypted=await wrapBlob(plain,targetKey);
-      const fd=new FormData(),fields={deviceId:device(j.target),uploadId:j.uploadIds[i],mimeType:item.mime_type,mediaKind:kind,sizeBytes:plain.size,encryptedSizeBytes:encrypted.size,durationSeconds:item.duration_seconds||0,fileOrder:i};
+      const fd=new FormData(),fields={deviceId:device(j.target),uploadId:j.uploadIds[i],mimeType:kind==='file'?'application/octet-stream':item.mime_type,mediaKind:kind,sizeBytes:plain.size,encryptedSizeBytes:encrypted.size,durationSeconds:item.duration_seconds||0,fileOrder:i};
       fd.append('encryptedFile',encrypted,'file.bin');
       if(kind==='audio'&&item.resolve){
         const meta=await encryptText(JSON.stringify({version:1,waveform:item.waveform||[]}),targetKey);

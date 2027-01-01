@@ -7,6 +7,8 @@
   const NATIVE_CONTROL='button,a,[role=button],label,.chat-row,[role=tab]';
   const OWNED='.media-viewer-overlay,.maplibregl-map,.fp-loc-map194,.fp-voice-waveform,.fp-voice-preview-waveform,.fp-voice-live-waveform,.fp-checklist-handle192,video,audio';
   const NO_NATIVE_IMAGE='.p-face206 img,.fp-profile142-avatar img,.fp-username-search143-avatar img,.fp-media191-content img,.fp-gallery134 img';
+  const GROUP_SURFACE='.fp-g230-overlay,.fp-g230-list-row,.fp-g230-top,.fp-g230-search-button,#fp-g230-global-results,.fp-g230-create-chooser';
+  const GROUP_PORTAL='dialog,.message-context-root,#mediaViewerRoot,.fp-forward214-overlay,.fp221-modal,.fp-profile144-overlay,.fp-reaction-details188-overlay';
   const NO_NATIVE_CONTROL='#sidebar button,#fpBottomNav201 button,.chat-header button,.fp-media191-head button,.fp-media191-tabs button';
   let start=null;
   const element=target=>target instanceof Element?target:target?.parentElement;
@@ -64,7 +66,9 @@
   for(const type of ['contextmenu','dragstart']){
     document.addEventListener(type,e=>{
       const node=element(e.target);
-      if(node&&!node.closest(EDIT)&&node.closest(NO_NATIVE_IMAGE+','+NO_NATIVE_CONTROL))prevent(e);
+      if(!node||node.closest(EDIT))return;
+      const group=node.closest(GROUP_SURFACE)||document.querySelector('.fp-g230-overlay')&&node.closest(GROUP_PORTAL);
+      if(group||node.closest(NO_NATIVE_IMAGE+','+NO_NATIVE_CONTROL))prevent(e);
     },{capture:true});
   }
   window.FPBrowserBoundary207=Object.freeze({edge:EDGE});

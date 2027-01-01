@@ -119,6 +119,7 @@
   }
 
   openChat = async function openChat170(roomId, options = {}) {
+    if(typeof pendingGroupReload230!=='undefined')pendingGroupReload230=null;
     if(!options?.notification){const p=window.FPAccount200?.readPush218();if(p?.type==='open-chat')window.FPAccount200.clearPush218(p);}
     closeMobileMenu();
 

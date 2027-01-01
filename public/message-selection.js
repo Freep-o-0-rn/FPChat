@@ -5,8 +5,10 @@
   const ROOT = '.message-context-root';
   const MENU = '.message-context-menu';
   const COPY = '.message-context-copy';
-  const MESSAGE = '#messages .bubble-wrap.msg:not(.system-event-wrap)';
-  const MESSAGE_LOCAL = '.bubble-wrap.msg:not(.system-event-wrap)';
+  const MESSAGE = '#messages .bubble-wrap.msg:not(.system-event-wrap),.fp-g230-feed .fp-g230-message[data-message230]:not([data-deleted230])';
+  const MESSAGE_LOCAL = '.bubble-wrap.msg:not(.system-event-wrap),.fp-g230-message[data-message230]:not([data-deleted230]):not(.message-context-copy)';
+  const VIEW='.chat-view,.fp-g230-shell[data-group-chat230]';
+  const feed=()=>document.querySelector('#messages,.fp-g230-feed');
   const MODE_CLASS = 'fp-message-selection-open';
   const VIEW_CLASS = 'fp-selection-mode';
   const EDGE_BACK_PX = 32;
@@ -23,7 +25,7 @@
   }
 
   function currentRoomId() {
-    try { return String(typeof state !== 'undefined' ? state?.roomId || '' : ''); } catch { return ''; }
+    try { const group=window.FPGroups230?.activeId();if(group)return 'group230:'+group;return String(typeof state !== 'undefined' ? state?.roomId || '' : ''); } catch { return ''; }
   }
 
   function currentDeviceId(roomId = currentRoomId()) {
@@ -32,7 +34,7 @@
   }
 
   function messageId(el) {
-    return numericId(el?.dataset?.messageId || el?.dataset?.id);
+    return numericId(el?.dataset?.message230 || el?.dataset?.messageId || el?.dataset?.id);
   }
 
   function messageElement(id) {
@@ -43,7 +45,7 @@
   function isSelectableMessage(el) {
     return Boolean(
       el?.matches?.(MESSAGE_LOCAL) &&
-      document.getElementById('messages')?.contains(el) &&
+      feed()?.contains(el) &&
       messageId(el)
     );
   }
@@ -79,7 +81,7 @@
   }
 
   function decorateContext(root) {
-    if (!(root instanceof Element) || selection) return;
+    if (!(root instanceof Element) || selection || root.dataset.fpGroup230) return;
     const menu = root.querySelector(MENU);
     const clone = root.querySelector(COPY);
     if (!menu || !clone || !messageId(clone) || clone.classList.contains('system-event-wrap')) return;
@@ -127,7 +129,7 @@
 
   function ensureTopBar() {
     if (!selection) return null;
-    const header = document.querySelector('.chat-view .chat-header');
+    const header = document.querySelector('.chat-view .chat-header,.fp-g230-shell[data-group-chat230] .chat-header');
     if (!header) return null;
     let bar = header.querySelector(':scope > .message-selection-topbar');
     if (!bar) {
@@ -143,7 +145,7 @@
 
   function ensureBottomBar() {
     if (!selection) return null;
-    const form = document.getElementById('sendForm');
+    const form = document.querySelector('#sendForm,#groupSendForm230');
     const host = form?.parentElement;
     if (!form || !host) return null;
     let bar = host.querySelector(':scope > .message-selection-bottombar');
@@ -169,6 +171,7 @@
         };
         bar.prepend(forward);
       }
+      if(selection.roomId.startsWith('group230:'))bar.querySelector('.message-selection-delete')?.remove();
       host.insertBefore(bar, form);
       bar.querySelector('.message-selection-delete')?.addEventListener('click', openBulkDeleteDialog);
     }
@@ -212,7 +215,7 @@
     };
 
     document.body.classList.add(MODE_CLASS);
-    document.querySelector('.chat-view')?.classList.add(VIEW_CLASS);
+    document.querySelector(VIEW)?.classList.add(VIEW_CLASS);
     updateAllVisuals();
   }
 
@@ -222,7 +225,7 @@
 
   function removeSelectionUi() {
     document.body.classList.remove(MODE_CLASS);
-    document.querySelector('.chat-view')?.classList.remove(VIEW_CLASS);
+    document.querySelector(VIEW)?.classList.remove(VIEW_CLASS);
     document.querySelectorAll('.message-selection-topbar,.message-selection-bottombar').forEach((el) => el.remove());
     document.querySelectorAll('.message-selection-check').forEach((el) => el.remove());
     document.querySelectorAll('.message-selection-selected').forEach((el) => el.classList.remove('message-selection-selected'));
@@ -341,7 +344,7 @@
       const manager = window.FPGesture135;
       if (manager && manager.currentLayer(event, event.target) !== 'selection') return;
     } catch { return; }
-    const messages = document.getElementById('messages');
+    const messages = feed();
     if (!messages?.contains(event.target)) return;
     const touch = event.touches[0];
     // Build 192: the central edge recognizer owns Back; retain ordinary selection taps/scroll.
@@ -451,7 +454,7 @@
     window.FPDOM173.on('chat', 'unmounted', () => {
       if (!selection) return;
       queueMicrotask(() => {
-        if (selection && (currentRoomId() !== selection.roomId || !document.querySelector('.chat-view'))) exitSelection();
+        if (selection && (currentRoomId() !== selection.roomId || !document.querySelector(VIEW))) exitSelection();
       });
     });
   } else {
@@ -489,7 +492,7 @@
       }
 
       if (!selection) return;
-      if (currentRoomId() !== selection.roomId || !document.querySelector('.chat-view')) {
+      if (currentRoomId() !== selection.roomId || !document.querySelector(VIEW)) {
         exitSelection();
         return;
       }
@@ -508,5 +511,6 @@
     updateBars();
   });
 
+  window.FPMessageSelection230=Object.freeze({start:startSelection,closeGroup(id){if(selection?.roomId==='group230:'+id)exitSelection();},refreshGroup(id){if(selection?.roomId!=='group230:'+id)return;for(const mid of selection.ids)if(!messageElement(mid)){selection.ids.delete(mid);selection.mineById.delete(mid);}updateAllVisuals();}});
   document.querySelectorAll(ROOT).forEach(decorateContext);
 })();

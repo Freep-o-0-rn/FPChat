@@ -70,7 +70,7 @@
   }
   function close(returnToList=true){
     clearModals();const old=active;
-    if(old)window.FPForward214?.leaveGroup?.(old.composer);
+    if(old){window.FPMessageSelection230?.closeGroup(old.id);window.FPForward214?.leaveGroup?.(old.composer);}
     active=null;window.FPGroupMediaGallery230?.close(old?.id);
     if(old){window.FPMediaSend170?.leaveGroup(old.id);window.FPMessageContext216?.closeGroup(old.id);window.FPExpressions221?.closeGroup(old.composer);window.FPVoice?.unmountGroup?.(old.composer);old.closed=true;old.controller.abort();window.FPVoice?.stopGroupPlayback?.(old.id);old.layerRelease?.();for(const entry of old.nodes.values())window.FPExpressions221?.disposeGroup(entry.node);clearTimeout(old.timer);clearTimeout(old.draftTimer);saveDraft(old);old.observer?.disconnect();for(const url of old.urls)URL.revokeObjectURL(url);K().forget(old.id);}
     const wasOpen=!!overlay;overlay?._release230?.();overlay?.remove();overlay=null;if(wasOpen)window.FPMediaSend170?.syncDock();if(wasOpen){renderRows();window.FPViewport173?.settle();window.FPViewport136?.sync();}
@@ -418,7 +418,7 @@
       }
       response=await call('thread/sync',request);if(!valid(s))return false;
       const wasBottom=nearBottom(s),initial=s.after===null,priorChange=s.after,priorRevision=s.group?.revision;
-      s.group=response.group;s.title.textContent=s.group.title;s.subtitle.textContent=s.group.count+' участников'+(Number.isInteger(s.group.online)?' · '+s.group.online+' онлайн':'');setAvatar(s.avatar,s.group.title,s.group.avatar);
+      s.group=response.group;if(initial)window.rememberReloadChat230?.('group',s.id);s.title.textContent=s.group.title;s.subtitle.textContent=s.group.count+' участников'+(Number.isInteger(s.group.online)?' · '+s.group.online+' онлайн':'');setAvatar(s.avatar,s.group.title,s.group.avatar);
       s.pinId=response.pin;s.pin.hidden=!s.pinId;s.pin.textContent=s.pinId?'Закреплённое сообщение':'';
       if(initial)s.more=response.more;
       const membershipChanged=s.epoch!==s.group.membershipRevision;s.epoch=s.group.membershipRevision;
@@ -496,6 +496,7 @@
     }
     if(stick)s.feed.scrollTop=s.feed.scrollHeight;
     else if(prepend)s.feed.scrollTop=oldTop+s.feed.scrollHeight-oldHeight;
+    window.FPMessageSelection230?.refreshGroup(s.id);
     void refreshPeople(s);
     const last=ordered.filter(r=>!r.deleted).at(-1);if(last?.plain){previews.set(s.id,{id:last.id,edited:last.edited,text:summary(last)});renderRows();}
     window.FPGroupMediaGallery230?.invalidate(s.id,rows.filter(r=>r.deleted).map(r=>r.id));
@@ -560,7 +561,7 @@
       if(row.author?.id&&s.people.has(row.author.id)){paintPerson(author,s.people.get(row.author.id));paintPerson(face,s.people.get(row.author.id));}
     }
     outer.append(bubble);
-    if(row.deleted){bubble.append(el('span','fp-g230-muted','Сообщение удалено'));return outer;}
+    if(row.deleted){outer.dataset.deleted230='1';bubble.append(el('span','fp-g230-muted','Сообщение удалено'));return outer;}
     if(row.forwarded!=null){
       const origin=el('div','fp-fwd214-origin');
       origin.append(el('small','',row.forwarded?'Переслано от':'Пересланное сообщение'));
@@ -919,7 +920,8 @@
     act('Ответить','↩',()=>composeReply(s,row));
     if(!(meta&&isImage(meta.type))&&row.plain.text)act('Копировать','⧉',()=>navigator.clipboard.writeText(String(row.plain.text)));
     if(meta&&isImage(meta.type)){act('Копировать','⧉',()=>window.FPMessageContext216.copyImage(mediaPayload(s,row,meta,attachment).then(data=>new Blob([data],{type:meta.type}))));act('Сохранить фото','⇩',async()=>{const url=URL.createObjectURL(new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type}));const a=el('a');a.href=url;a.download=safeFileName(meta.name);a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);});}
-    if(!['checklist','location'].includes(row.kind)&&isAdmin(s,'forward'))act('Переслать',window.FPForward214?.svg('forward')||'→',()=>forward(s,row),'',()=>forwardEligible(s,row));
+    if(!row.structured&&isAdmin(s,'forward'))act('Переслать',window.FPForward214?.svg('forward')||'→',()=>forward(s,row),'',()=>forwardEligible(s,row));
+    if(!row.structured&&isAdmin(s,'forward'))act('Выбрать',window.FPForward214?.svg('select')||'✓',()=>window.FPMessageSelection230?.start(row.id,row.mine));
     if(row.mine&&row.kind==='text'&&row.epoch===s.epoch)act('Редактировать','✎',()=>composeReply(s,row,true));
     if(isAdmin(s,'pin'))act(s.pinId===row.id?'Открепить':'Закрепить','⌖',async()=>{await call('thread/pin',{id:s.id,messageId:s.pinId===row.id?null:row.id});scheduleSync(s);});
     if(canDelete(s,row))act('Удалить у всех','⌫',()=>confirmAction('Удалить сообщение у всех?',async current=>{await call('thread/delete',{id:s.id,messageId:row.id});if(current())closeModal();scheduleSync(s);}), 'danger');
@@ -945,11 +947,17 @@
   async function forwardTo(id,job,content,signal,guard,persist){
     guard();
     const c=K().context(),target=mediaView230(id,signalOwner(),null).media230;
-    const info=(await K().call('info',{id},c,signal)).group;guard();
-    if(!info.me?.permissions?.includes(content.kind)||content.forward&&!info.me.permissions.includes('forward'))throw Error('GROUP_FORBIDDEN');
-    if(content.items.some(i=>i.file.size>target.limit))throw Error('GROUP_ATTACHMENT_LIMIT');
-    const epoch=info.membershipRevision;
-    if(!K().hasEpoch(id,epoch,c)&&!await K().prepareEpoch(id,epoch,c))throw Error('GROUP_KEY_WAIT');
+    // An uncertain ACK must be retried with exactly the original epoch,
+    // client ID and ciphertext. The destination transaction checks access and
+    // returns the existing message before testing the current epoch/rights.
+    let epoch=job.groupPayload?.epoch;
+    if(!job.groupPayload){
+      const info=(await K().call('info',{id},c,signal)).group;guard();
+      if(!info.me?.permissions?.includes(content.kind)||content.forward&&!info.me.permissions.includes('forward'))throw Error('GROUP_FORBIDDEN');
+      if(content.items.some(i=>i.file.size>target.limit))throw Error('GROUP_ATTACHMENT_LIMIT');
+      epoch=info.membershipRevision;
+      if(!K().hasEpoch(id,epoch,c)&&!await K().prepareEpoch(id,epoch,c))throw Error('GROUP_KEY_WAIT');
+    }
     guard();
     const batch={kind:content.kind,clientId:job.id,items:content.items,files:(job.groupPayload?.attachments||[]).map(id=>({id})),payload:job.groupPayload};
     const p={account230:c,epoch230:epoch,items:content.items,captionFrozen:content.text,forward230:content.forward,batches230:[batch],
@@ -1252,6 +1260,7 @@
       if(code){url.hash='';history.replaceState(history.state,'',url.pathname+url.search);await showLink(code);}
       const target=pendingPush||C().readPush218()||C().capturePush218();pendingPush=null;
       if(target?.type==='open-group230')void handlePush(target);
+      else if(!target&&!code){const restore=window.takeGroupReload230?.();if(restore&&groups.some(g=>g.id===restore))void openGroup(restore);}
     }catch{booted=false;}
   }
   function reset(){

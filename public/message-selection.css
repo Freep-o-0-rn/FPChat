@@ -8,11 +8,11 @@ body.fp-message-selection-open .message-context-root {
   display: none !important;
 }
 
-.chat-view.fp-selection-mode .chat-header {
+:is(.chat-view,.fp-g230-shell).fp-selection-mode .chat-header {
   position: relative;
 }
 
-.chat-view.fp-selection-mode .chat-header > :not(.message-selection-topbar) {
+:is(.chat-view,.fp-g230-shell).fp-selection-mode .chat-header > :not(.message-selection-topbar) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
@@ -239,3 +239,10 @@ body.fp-message-selection-open #messages .bubble-wrap.msg.message-selection-sele
     transition: none;
   }
 }
+
+.fp-g230-shell.fp-selection-mode :is(#groupSendForm230,.reply-composer-bar){display:none!important}
+.fp-g230-shell.fp-selection-mode .fp-g230-feed{padding-left:46px}
+.fp-g230-shell.fp-selection-mode .fp-g230-message{position:relative;cursor:pointer}
+.fp-g230-shell.fp-selection-mode .message-selection-check{left:-36px}
+.fp-g230-shell.fp-selection-mode .fp-g230-message.mine .message-selection-check{left:auto;right:calc(100% + 10px)}
+.fp-g230-shell.fp-selection-mode .message-selection-selected .bubble{outline:2px solid var(--accent)}

@@ -29,7 +29,7 @@ run(async({newClient,origin,errors})=>{
   }
   const create=label=>a.evaluate(async label=>{
    const deviceId=getOrCreateDeviceId(),secret='forward214-'+crypto.randomUUID(),recovery=await buildRecoveryPayload(generateRecoveryCode(),secret);
-   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Original214',roomSecret:secret,mode206:label==='Direct230'?'direct':'private',...recovery})});
+   const r=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'Original214',roomSecret:secret,mode206:label.startsWith('Direct')?'direct':'private',...recovery})});
    const d=await r.json();if(!r.ok)throw Error(JSON.stringify(d));
    STORAGE.set(STORAGE.roomState(d.publicId),{secret,deviceId,inviteLink:d.inviteLink,mode206:d.mode206});state.roomNames[d.publicId]=label;STORAGE.set(STORAGE.roomNames,state.roomNames);upsertChat(d.publicId,{mode206:d.mode206});
    return {roomId:d.publicId,deviceId,inviteLink:d.inviteLink};
@@ -40,7 +40,7 @@ run(async({newClient,origin,errors})=>{
    const d=await r.json();if(!r.ok)throw Error(JSON.stringify(d));
    STORAGE.set(STORAGE.roomState(d.publicId),{secret:d.roomSecret,deviceId});upsertChat(d.publicId,{});return deviceId;
  },fixture.inviteLink);
-  const direct=await create('Direct230'),priv=await create('Private230');await join(priv);
+  const direct=await create('Direct230'),priv=await create('Private230'),direct2=await create('DirectSecond230'),priv2=await create('PrivateSecond230');await join(priv);
   const open=async(page,room)=>{await page.evaluate(id=>openChat(id),room.roomId);await page.waitForFunction(id=>state.roomId===id&&chatViewReadyRoomId===id&&state.ws?.readyState===1,room.roomId);};
   const openGroup=async(page,g)=>{await page.evaluate(id=>FPGroups230.open(id),g.id);await page.waitForFunction(()=>document.querySelector('#groupSendForm230')?.dataset.groupReady230==='1');};
   const button=name=>a.getByRole('button',{name,exact:true});
@@ -141,5 +141,46 @@ run(async({newClient,origin,errors})=>{
   },{id,sourceId,roomId:priv.roomId});
   assert.equal(deniedReverse,'GROUP_FORWARD_FORBIDDEN');
   console.log('PASS 230 privacy rechecked on both transports for existing messages');
+  assert(await policy(false));
+  // Complete the missing edges via the same context -> picker -> draft -> send flow.
+  await open(a,direct);await a.fill('#msgInput','MatrixDirect230');await a.click('#sendBtn');
+  await message(a,'MatrixDirect230').waitFor();
+  await pick('MatrixDirect230');await target('DirectSecond230');await finish();
+  await message(a,'MatrixDirect230').waitFor();console.log('PASS 230 direct to direct');
+  await open(a,priv);await a.fill('#msgInput','MatrixPrivate230');await a.click('#sendBtn');
+  await message(a,'MatrixPrivate230').waitFor();
+  await pick('MatrixPrivate230');await target('PrivateSecond230');await finish();
+  await message(a,'MatrixPrivate230').waitFor();console.log('PASS 230 private to private');
+  await pick('MatrixPrivate230');await target(group.title);await finish();
+  await message(a,'MatrixPrivate230').waitFor();console.log('PASS 230 private to group');
+  await pick('MatrixPrivate230');await target('DirectSecond230');await finish();
+  await message(a,'MatrixPrivate230').waitFor();console.log('PASS 230 group to direct');
+  // Group multi-selection reuses the room selection bar and the same forwarding draft.
+  await openGroup(a,group);
+  await message(a,'MatrixPrivate230').waitFor();await message(a,'GroupText230').waitFor();
+  await message(a,'MatrixPrivate230').locator('.bubble').click({button:'right'});
+  await button('Выбрать').click();await a.locator('.message-selection-topbar').waitFor();
+  await message(a,'GroupText230').locator('.bubble').click();
+  assert.equal(await a.locator('.message-selection-count').innerText(),'Выбрано 2');
+  await a.locator('.message-selection-forward214').click();await a.locator('.fp-forward214-overlay').waitFor();
+  await target('PrivateSecond230');await finish();
+  await message(a,'GroupText230').waitFor();
+  assert.equal(await message(a,'MatrixPrivate230').count(),2);
+  console.log('PASS 230 group multi-selection uses common forwarding bar and destination');
+  await openGroup(a,group);
+  await a.fill('#groupMsgInput230','GroupAck230');await a.click('#groupSendBtn230');
+  await message(a,'GroupAck230').waitFor();
+  await pick('GroupAck230');await target(other.title);
+  await a.route('**/groups230/thread/send',async route=>{
+    const response=await route.fetch();assert(response.ok());await route.abort();
+  },{times:1});
+  await a.click('#groupSendBtn230');
+  await a.getByRole('button',{name:/Пересылка приостановлена/}).waitFor();
+  await a.getByRole('button',{name:/Пересылка приостановлена/}).click();
+  await a.getByRole('button',{name:'Повторить оставшиеся'}).click();
+  await a.waitForFunction(()=>!localStorage.getItem('fpchat:forward214'));
+  await message(a,'GroupAck230').waitFor();
+  assert.equal(await message(a,'GroupAck230').count(),1);
+  console.log('PASS 230 group lost ACK retry preserves the client ID and avoids duplicates');
   assert.deepEqual(errors,[]);
 }).catch(e=>{console.error(e);process.exitCode=1;});

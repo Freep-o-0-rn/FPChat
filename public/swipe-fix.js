@@ -295,7 +295,7 @@
       if(visible192(panel))return route192('reaction-picker','context',panel,()=>window.FPReactionPicker188?.closePanel(panel),panel,context);
       return route192('message-context','context',context,()=>window.FPMessageContext216?.back()||click192(context,'.message-context-backdrop'));
     }
-    const selection=lastVisible192('.chat-view.fp-selection-mode');
+    const selection=lastVisible192('.chat-view.fp-selection-mode,.fp-g230-shell.fp-selection-mode');
     if(selection&&document.body.classList.contains('fp-message-selection-open'))return route192('selection','selection',selection,()=>click192(selection,'.message-selection-close'),selection.querySelector('.message-selection-topbar'),selection);
     return null;
   }
