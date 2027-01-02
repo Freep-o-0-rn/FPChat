@@ -142,14 +142,15 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
       notify(ownerDevices(account.id),p?.visible&&p.username?{type:'profile:access201',username:p.username,photoVisible:!!access().photoFor(person(subject),me.principal)}:{type:'profile:access201'});
     }
   }
-  function add(me,subject){
-    const id=person(subject),p=profile.get(id);
+  function add(me,subject,{groupScoped=false}={}){
+    const id=person(subject),p=profile.get(id)||(groupScoped?sql('SELECT display_name name FROM user_identities WHERE device_id=?').get(id):null);
     if(!p||id===me.principal||access().relation(me.principal,id).blocked)return false;
     if(rows.all(me.account).some(r=>person(r.subject)===id))return true;
     check(rows.all(me.account).length<500,'CONTACT_LIMIT',409);
     insert.run(randomUUID(),me.account,id,p.name);
     return true;
   }
+  let groupCard=()=>null;
   function list(me){
     const seen=new Set(),out=[];
     for(const r of rows.all(me.account)){
@@ -163,7 +164,8 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
           .get(JSON.stringify([id,r.subject]),JSON.stringify(ownerDevices(me.account)),Date.now());
         if(peer){const {participantId,deviceId,displayName,...projected}=userBlocks.participantPresenceDto(peer,me.principal);presence=projected;}
       }
-      out.push({presence,id:r.id,displayName:available?p.name:r.name,alias:r.alias,username:available?p.username:null,
+      const scoped=rel.blocked?null:groupCard(me,id,!p?.visible);if(!presence&&scoped)presence=scoped.presence;
+      out.push({presence,...(scoped&&!p?.visible?{avatarUrl:scoped.avatarUrl}:{}),id:r.id,displayName:available?p.name:scoped?.name||r.name,alias:r.alias,username:available&&p.visible?p.username:null,
         blocked:!!rel.blocked,favorite:!!r.favorite220});
     }
     return out;
@@ -268,6 +270,15 @@ function installContacts201({db,post,authorized,current,owns,check,sockets,owner
     })();
     notify(d.members.filter(m=>!m.access_revoked).map(m=>m.device_id),{type:'room:avatar201',roomId:d.room.public_id,hasPhoto:!empty,revision:b.revision+1});
     return {revision:b.revision+1};
+  });
+  // Group caller must first authorize both live memberships with needMember.
+  return Object.freeze({
+    setGroupCard(resolver){if(typeof resolver==='function')groupCard=resolver;},
+    contactId(me,subject){return rows.all(me.account).find(r=>person(r.subject)===person(subject))?.id||null;},
+    addGroupMember(me,subject){
+      check(me.account&&registered.get(subject,subject)&&add(me,subject,{groupScoped:true}),'CONTACT_UNAVAILABLE',404);
+      contactChanged(me,subject);return {contacts:list(me),contactId:rows.all(me.account).find(r=>person(r.subject)===subject)?.id||null};
+    }
   });
 }
 module.exports={installContacts201};

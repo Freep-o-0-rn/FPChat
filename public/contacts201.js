@@ -35,11 +35,11 @@
     }
   }
   function invalidate(){loadedAt=0;if(mutating){dirty=true;return;}void refresh(true).catch(()=>{});}
-  async function mutate(body){
+  async function mutate(body,request=()=>A().api('contacts201',body)){
     if(!scope())throw Error('SESSION_REQUIRED');
     if(mutating)throw Error('CONTACT_BUSY');
     const token=++revision;loading=null;
-    const promise=A().api('contacts201',body).then(result=>{update(result,token);if(token!==revision)throw Error('SESSION_CHANGED');return contacts;});
+    const promise=request().then(result=>{update(result,token);if(token!==revision)throw Error('SESSION_CHANGED');return contacts;});
     mutating=promise;
     try{return await promise;}
     finally{if(mutating===promise){mutating=null;if(dirty){dirty=false;void refresh(true).catch(()=>{});}}}
@@ -75,6 +75,23 @@
     renderButton();void refresh().then(renderButton).catch(()=>{});
     const changed=()=>{if(n.isConnected)renderButton();else window.removeEventListener('fpchat:contacts201',changed);};
     window.addEventListener('fpchat:contacts201',changed);
+    return n;
+  }
+  function groupProfileButton(person,groupId,current){
+    if(!signed()||!person.canAddContact)return null;
+    let id=person.contactId,owner=scope();
+    const n=btn('',async()=>{
+      if(n.disabled||scope()!==owner||!current())return;
+      n.disabled=true;
+      try{
+        await refresh(true);if(!current()||scope()!==owner)return;
+        if(id&&contacts.some(c=>c.id===id)){await mutate({action:'remove',id});id=null;}
+        else await mutate(null,async()=>{const result=await window.FPGroupCrypto230.call('contact',{id:groupId,memberId:person.id});id=result.contactId;return result;});
+        renderButton();
+      }catch{n.textContent='Не удалось сохранить · повторить';}finally{n.disabled=false;}
+    },'p-btn206 p-contact206 contacts201-profile-action');
+    function renderButton(){const added=!!id&&contacts.some(c=>c.id===id);n.textContent=added?'Убрать из контактов':'Добавить в контакты';n.setAttribute('aria-pressed',String(added));}
+    renderButton();void refresh().then(renderButton).catch(()=>{});
     return n;
   }
   function roomAction(id){
@@ -151,7 +168,7 @@
     return d;
   }
   function stillHere(token,root){return !!scope()&&token===actionSeq&&root===screen&&root?.isConnected&&state.view==='contacts';}
-  function openProfile(c){if(!c?.username||c.blocked)return;closeDialog();window.FPUsernameSearch143?.openProfile({username:c.username,displayName:c.displayName,role:'user',isSelf:false});}
+  function openProfile(c){if(!c||c.blocked)return;closeDialog();if(c.username)window.FPUsernameSearch143?.openProfile({username:c.username,displayName:c.displayName,role:'user',isSelf:false});else window.FPUsernameSearch143?.openGroupMember({id:c.id,name:c.displayName,roleName:'Контакт',avatarUrl:c.avatarUrl,...c.presence},null);}
   async function writeTo(id){
     const c=getContact(id);if(!c?.username||c.blocked)return;
     closeDialog();const token=++actionSeq,root=screen;const user={username:c.username,displayName:c.displayName};
@@ -178,7 +195,7 @@
     if(!scope())return;const c=getContact(id);if(!c)return;const enabled=!!c.username&&!c.blocked,d=dialog(nameOf(c),{menu:true,anchor,delay,openingTouchId});
     // Actions resolve the latest saved contact ID, not a detached row or old username.
     const invoke=fn=>()=>{const item=scope()&&getContact(id);if(item)fn(item);else closeDialog();};
-    d.append(actionButton('chat','Написать',()=>void writeTo(id),{disabled:!enabled,action:'write'}),actionButton('person','Открыть профиль',invoke(openProfile),{disabled:!enabled,action:'profile'}),actionButton('star',c.favorite?'Убрать из избранного':'В избранное',invoke(changeFavorite),{action:'favorite'}),actionButton('pen','Изменить имя',invoke(editName),{action:'rename'}),actionButton('block','Заблокировать',invoke(item=>confirmAction(item,'block')),{disabled:!enabled,action:'block'}),actionButton('trash','Удалить контакт',invoke(item=>confirmAction(item,'remove')),{danger:true,action:'remove'}));
+    d.append(actionButton('chat','Написать',()=>void writeTo(id),{disabled:!enabled,action:'write'}),actionButton('person','Открыть профиль',invoke(openProfile),{disabled:c.blocked,action:'profile'}),actionButton('star',c.favorite?'Убрать из избранного':'В избранное',invoke(changeFavorite),{action:'favorite'}),actionButton('pen','Изменить имя',invoke(editName),{action:'rename'}),actionButton('block','Заблокировать',invoke(item=>confirmAction(item,'block')),{disabled:!enabled,action:'block'}),actionButton('trash','Удалить контакт',invoke(item=>confirmAction(item,'remove')),{danger:true,action:'remove'}));
     d._position220?.();
   }
   function sortMenu(anchor){
@@ -237,10 +254,10 @@
         row.append(face,open,options);row.dataset.contactId=c.id;entry={row,face,name,star,handle,presence,options,contact:null};rows.set(c.id,entry);gestures(entry);
       }
       const old=entry.contact;entry.contact=c;
-      if(!old||old.username!==c.username||old.displayName!==c.displayName||old.blocked!==c.blocked)window.FPChatAvatars206.decorate(entry.face,c.displayName,c.blocked?null:c.username);
-      const name=nameOf(c),handle=c.username?'@'+c.username:'Профиль недоступен',presence=online(c)?'В сети':c.presence?formatPresenceLabel(c.presence):'Статус недоступен';
+      if(!old||old.username!==c.username||old.displayName!==c.displayName||old.blocked!==c.blocked||old.avatarUrl!==c.avatarUrl){if(!c.username)window.FPChatAvatars206.paint(entry.face,c.displayName,c.blocked?null:c.avatarUrl,c.id);else window.FPChatAvatars206.decorate(entry.face,c.displayName,c.blocked?null:c.username);}
+      const name=nameOf(c),handle=c.username?'@'+c.username:c.blocked?'Профиль недоступен':'Без публичного логина',presence=online(c)?'В сети':c.presence?formatPresenceLabel(c.presence):'Статус недоступен';
       if(entry.name.textContent!==name)entry.name.textContent=name;if(entry.handle.textContent!==handle)entry.handle.textContent=handle;if(entry.presence.textContent!==presence)entry.presence.textContent=presence;
-      entry.star.style.display=c.favorite?'':'none';entry.presence.classList.toggle('online',online(c));entry.face.disabled=!c.username||c.blocked;entry.face.setAttribute('aria-label','Профиль '+name);entry.options.setAttribute('aria-label','Настройки контакта '+name);ordered.push(entry.row);
+      entry.star.style.display=c.favorite?'':'none';entry.presence.classList.toggle('online',online(c));entry.face.disabled=!!c.blocked;entry.face.setAttribute('aria-label','Профиль '+name);entry.options.setAttribute('aria-label','Настройки контакта '+name);ordered.push(entry.row);
     }
     for(const [key,node] of headingRows)if(!groups.has(key)){node.remove();headingRows.delete(key);}
     let previous=null;for(const node of ordered){const next=previous?previous.nextElementSibling:list.firstElementChild;if(next!==node)list.insertBefore(node,next||null);previous=node;}
@@ -275,5 +292,5 @@
   window.addEventListener('fpchat:room-open170',e=>{if(e.detail?.stage==='started')leave();});
   setInterval(()=>{if(screen?.isConnected&&!document.hidden&&!mutating)void refreshScreen();},15000);
   window.addEventListener('storage',e=>{if(e.key===A()?.MARK||e.key===null)scope();});
-  window.FPContacts201=Object.freeze({render,leave,refresh,invalidate,profileButton,roomAction,ingest,toast});
+  window.FPContacts201=Object.freeze({render,leave,refresh,invalidate,profileButton,groupProfileButton,roomAction,ingest,toast});
 })();

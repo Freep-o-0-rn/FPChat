@@ -97,7 +97,7 @@ function ensureGroups230(db){
     CREATE INDEX IF NOT EXISTS group_audit230_expiry ON group_audit230(created);
   `);
 }
-function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets=new Map(),limit=null,notifyGroupMessage=null,enabled=false,clock=Date.now}){
+function installGroups230({db,roomQueries=null,contacts201=null,post,current,owns,check,confirm,ownerDevices,userBlocks,sockets=new Map(),limit=null,notifyGroupMessage=null,enabled=false,clock=Date.now}){
   post('groups230/capabilities',()=>({enabled:!!enabled,messaging:!!enabled,phase:enabled?2:1,maxMembers:LIMIT}));
   if(!enabled)return;
   ensureGroups230(db);
@@ -164,20 +164,27 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
   const roles=createRoleStore({db,sql,check,now});
   const presencePrivacy=require('./presence-privacy187').createPresencePrivacy187(db);
   const photoAccess=require('./profile-cards206').createPhotoAccess(db);
-  function visibleOnline(g,viewer){
-    let result=0;
-    for(const target of activeMembers(g.id)){
-      const account=accountFor(target.principal);
-      // Converted guests do not count under their obsolete group identity.
-      if(account&&account.principal!==target.principal)continue;
-      const live=[...(sockets.get(target.principal)||[])].some(ws=>ws.readyState===1&&ws.visible===true&&
-        (target.guest?ws.groupGuestVerified230:ws.session200&&(!ws.expires200||ws.expires200>now())));
-      if(!live)continue;
-      const hidden=photoAccess.relation(viewer.principal,target.principal).blocked;
-      if(presencePrivacy.project({device_id:target.principal,online:true},viewer.principal,{hidden,nowMs:now()}).online)result++;
-    }
-    return result;
+  function memberPresence(viewer,target){
+    const live=[...(sockets.get(target.principal)||[])].some(ws=>ws.readyState===1&&ws.visible===true&&
+      (target.guest?ws.groupGuestVerified230:ws.session200&&(!ws.expires200||ws.expires200>now())));
+    const hidden=photoAccess.relation(viewer.principal,target.principal).blocked;
+    return presencePrivacy.project({device_id:target.principal,online:live},viewer.principal,{hidden,nowMs:now()});
   }
+  function visibleOnline(g,viewer){
+    return activeMembers(g.id).filter(target=>{const account=accountFor(target.principal);return (!account||account.principal===target.principal)&&memberPresence(viewer,target).online;}).length;
+  }
+  function groupCard(me,subject,includePhoto=false){
+    // Both principals must still hold the canonical, unbanned membership in a live group.
+    const shared=sql("SELECT g.id FROM groups230 g JOIN group_members230 v ON v.group_id=g.id AND v.principal=? AND v.active=1 JOIN group_members230 t ON t.group_id=g.id AND t.principal=? AND t.active=1 AND t.anonymous=0 WHERE g.state='active'").all(me.principal,subject);
+    for(const {id} of shared){
+      const g=findGroup(id),viewer={...me,aliases:ownerDevices(me.account)},targetAccount=accountFor(subject);
+      if(!targetAccount||targetAccount.principal!==subject||banned(g,viewer)||banned(g,{aliases:ownerDevices(targetAccount.account)}))continue;
+      if(viewer.aliases.some(p=>p!==me.principal&&member(id,p))||ownerDevices(targetAccount.account).some(p=>p!==subject&&member(id,p)))continue;
+      return {name:idName(subject).name,presence:memberPresence(member(id,me.principal),member(id,subject)),avatarUrl:includePhoto?photoAccess.photoFor(me.principal,subject,{roomKnown:true})||null:null};
+    }
+    return null;
+  }
+  contacts201?.setGroupCard(groupCard);
   function admin(m,right){return ADMIN_RIGHTS.includes(right)&&roles.has(m,right);}
   function requireAdmin(m,right){check(admin(m,right),'GROUP_FORBIDDEN',403);}
   function canMember(g,m,right){return roles.has(m,right);}
@@ -407,13 +414,19 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
   });
   // Use the same publication/privacy resolver as personal-chat avatars.
   // Member IDs are opaque, and the shared-group audience is verified here.
+  function canContact(a,target){return !!(contacts201&&a.account&&target?.active&&!target.guest&&!target.anonymous&&target.principal!==a.principal&&accountFor(target.principal)?.principal===target.principal&&!photoAccess.relation(a.principal,target.principal).blocked);}
+  route('contact',(a,b)=>{
+    const g=findGroup(b.id);needMember(g,a);check(validID(b.memberId),'GROUP_VALUE');const target=byMember(g.id,b.memberId);
+    check(canContact(a,target),'CONTACT_UNAVAILABLE',404);return contacts201.addGroupMember(a,target.principal);
+  });
   route('people',(a,b)=>{
     const g=findGroup(b.id),m=needMember(g,a);
     check(Array.isArray(b.memberIds)&&b.memberIds.length<=20&&b.memberIds.every(validID),'GROUP_VALUE');
     return {people:[...new Set(b.memberIds)].flatMap(id=>{
       const target=byMember(g.id,id);
       if(!target?.active||target.guest&&accountFor(target.principal))return [];
-      return [{...memberDto(target),avatarUrl:photoAccess.photoFor(m.principal,target.principal,{roomKnown:true})||null}];
+      const canAddContact=canContact(a,target);
+      return [{...memberDto(target),...memberPresence(m,target),avatarUrl:photoAccess.photoFor(m.principal,target.principal,{roomKnown:true})||null,canAddContact,contactId:canAddContact?contacts201.contactId(a,target.principal):null}];
     })};
   });
   route('avatar',(a,b)=>tx(()=>{

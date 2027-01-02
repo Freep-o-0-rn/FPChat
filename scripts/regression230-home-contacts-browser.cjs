@@ -1,0 +1,73 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {run}=require('./browser-harness174.cjs'),wizard=require('./account-registration-steps.cjs');
+process.env.FPCHAT_GROUPS230_DEV='1';
+run(async({newClient,origin,errors})=>{
+  async function register(name,username){
+    const p=await newClient(page=>page.setViewportSize({width:390,height:844}));
+    await p.goto(origin+'/account?mode=register');await wizard.fill(p,name,username,'demo456','Какая была первая игра?','тестовая фраза');
+    await p.click('button[type=submit]');await p.waitForURL(origin+'/',{timeout:30000});
+    await p.waitForFunction(()=>window.FPGroups230?.enabled()&&window.FPUsernameSearch143&&!document.getElementById('bootHold152'));return p;
+  }
+  const a=await register('HomeOwner','homeowner230'),b=await register('HiddenMember','hiddenmember230');
+  const call=(p,route,body={})=>p.evaluate(({route,body})=>FPGroupCrypto230.call(route,body),{route,body});
+  const group=await a.evaluate(async()=>{await FPGroupCrypto230.identity();const {group}=await FPGroupCrypto230.call('create',{title:'Original group',type:'open',history:'visible'});await FPGroupCrypto230.prepareEpoch(group.id,group.membershipRevision);await FPGroups230.refresh();return group;});
+  const id=group.id;
+  await b.evaluate(async id=>{await FPGroupCrypto230.identity();await FPGroupCrypto230.call('join',{id});await FPGroups230.refresh();},id);
+  await a.evaluate(()=>FPGroups230.refresh());
+  for(const mode206 of ['direct','private']){
+    await a.evaluate(async mode206=>{
+      const deviceId=getOrCreateDeviceId(),secret='home230-'+crypto.randomUUID();
+      const recovery=await buildRecoveryPayload(generateRecoveryCode(),secret),response=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId,displayName:'HomeOwner',roomSecret:secret,mode206,...recovery})}),data=await response.json();
+      if(!response.ok)throw Error(JSON.stringify(data));STORAGE.set(STORAGE.roomState(data.publicId),{secret,deviceId,mode206:data.mode206,inviteLink:data.inviteLink});upsertChat(data.publicId,{mode206});
+    },mode206);
+  }
+  await a.evaluate(()=>renderChats());const row=a.locator('[data-group230="'+id+'"]');
+  await row.waitFor();assert.equal(await row.getAttribute('data-chat-row230'),'1');
+  assert.equal(await a.locator('[data-room-id][data-chat-row230="1"]').count(),2);
+  assert.equal(await row.locator('.p-row206').count(),1);
+  await a.locator('#accountFilters200 [data-group="groups"]').click();await a.waitForFunction(()=>!document.querySelector('#chatRows [data-room-id]'));
+  await a.locator('#accountFilters200 [data-group="all"]').click();await a.waitForFunction(()=>document.querySelectorAll('#chatRows [data-room-id]').length===2);
+  const cdp=await a.context().newCDPSession(a);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  const rect=await row.boundingBox(),touch={x:Math.round(rect.x+rect.width*.65),y:Math.round(rect.y+rect.height*.5)};
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[touch]});await a.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await a.locator('#contextMenu').getByText('Переименовать у себя',{exact:true}).waitFor();assert.equal(await a.evaluate(()=>FPGroups230.activeId()),null);
+  const itemRect=await a.locator('#contextMenu').getByText('Переименовать у себя',{exact:true}).boundingBox();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:Math.round(itemRect.x+itemRect.width/2),y:Math.round(itemRect.y+itemRect.height/2)}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await a.getByLabel('Новое имя').waitFor();
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});await cdp.detach();
+  await a.getByLabel('Новое имя').fill('My local name');await a.getByRole('dialog',{name:'Переименовать у себя'}).getByRole('button',{name:'Сохранить'}).click();
+  await row.getByText('My local name',{exact:true}).waitFor();assert.equal((await call(b,'info',{id})).group.title,'Original group');
+  await a.waitForTimeout(500);await row.click({button:'right'});await a.locator('#contextMenu').getByText('Переименовать у себя',{exact:true}).waitFor();await a.evaluate(()=>hideMenu());
+  await a.reload();await row.getByText('My local name',{exact:true}).waitFor();
+  console.log('PASS home 230: same row, filters, touch hold and right-click menu, personal rename, account isolation and F5');
+  await a.locator('#chatSearch').fill('Original group');await a.getByRole('button',{name:'Найти группы по названию'}).click();
+  await a.locator('#fp-g230-global-results .fp-username-search143-card').getByText('Original group',{exact:true}).waitFor();
+  await a.locator('#chatSearch').fill('@hiddenmember230');await a.locator('.fp-username-search143-card').getByText('HiddenMember',{exact:true}).waitFor();
+  await a.locator('#chatSearch').fill('');
+  await b.evaluate(async()=>{const r=await fetch('/api/profile/privacy',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:getOrCreateDeviceId(),allowUsernameSearch:false,showOnlineStatus:false})});if(!r.ok)throw Error('privacy '+r.status);});
+  await a.evaluate(id=>FPGroups230.open(id),id);await a.waitForFunction(()=>document.querySelector('.fp-g230-composer')?.dataset.groupReady230==='1');
+  await a.locator('.fp-g230-identity').click();await a.getByRole('tab',{name:'Участники'}).waitFor();
+  const member=a.locator('[data-list-member230]').filter({hasText:'HiddenMember'});await member.waitFor();await member.click();
+  const profile=a.getByRole('dialog',{name:'Профиль HiddenMember'});await profile.waitFor();
+  assert.equal(await profile.getByText('@hiddenmember230',{exact:true}).count(),0);
+  assert.equal(await profile.locator('.fp-profile145-request').count(),0);
+  await profile.getByRole('button',{name:'Добавить в контакты'}).click();
+  await profile.getByRole('button',{name:'Убрать из контактов'}).waitFor();
+  const contacts=await a.evaluate(()=>FPContacts201.refresh(true));assert(contacts.some(c=>c.displayName==='HiddenMember'&&c.username===null));
+  const person=(await call(a,'people',{id,memberIds:[await member.getAttribute('data-list-member230')]})).people[0];assert.equal(person.username,null);assert.equal(person.online,false);assert.equal(person.contactId,contacts.find(c=>c.displayName==='HiddenMember').id);
+  await profile.getByRole('button',{name:'Закрыть'}).click();await a.locator('.fp-g230-profile-modal').getByRole('button',{name:'Назад'}).click();
+  console.log('PASS home 230: shared global result cards, scoped profile without handle, hidden presence and existing contact store');
+  await a.locator('#groupMsgInput230').fill('encrypted group draft');await a.waitForTimeout(500);await a.locator('#groupBack230').click();await a.waitForFunction(()=>!FPGroups230.activeId()&&document.getElementById('appRoot').dataset.pane==='list');
+  await row.locator('.draft-text').filter({hasText:'encrypted group draft'}).waitFor();
+  await a.reload();await row.locator('.draft-text').filter({hasText:'encrypted group draft'}).waitFor();await row.click();await a.waitForFunction(()=>document.querySelector('#groupMsgInput230')?.value==='encrypted group draft');
+  await a.locator('#groupMsgInput230').fill('');await a.waitForTimeout(500);await a.locator('#groupMsgInput230').fill('home message');
+  await a.getByRole('button',{name:'Отправить',exact:true}).click();await a.locator('.fp-g230-feed').getByText('home message',{exact:true}).waitFor();
+  await b.evaluate(()=>FPGroups230.refresh());const brow=b.locator('[data-group230="'+id+'"]');
+  await brow.getByText('HomeOwner: home message').waitFor({timeout:20000});await brow.locator('.chat-unread-badge').waitFor();
+  assert(Number(await b.evaluate(()=>chatUnreadTotal230()))>0);await b.waitForFunction(()=>document.title.startsWith('('));
+  console.log('PASS home 230: group draft list/restore/F5, encrypted last-message preview and global unread');
+  assert.deepEqual(errors,[]);
+}).catch(e=>{console.error(e);process.exitCode=1;});

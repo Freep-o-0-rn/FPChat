@@ -66,6 +66,16 @@
   function isImageGIF(media){
     return Array.isArray(media)&&media.length===1&&isNativeGIF(media[0]);
   }
+  function groupSummary(row){
+    const value=summary(row?.plain?.text);
+    const caption=typeof value==='string'?value.trim().replace(/\s+/g,' '):'';
+    if(row?.kind==='checklist')return ('Список'+(caption?': '+caption:'')).slice(0,140);
+    if(row?.kind==='location')return row.structured?.type==='live_location'?'Трансляция геопозиции':'Геопозиция';
+    if(caption)return caption.slice(0,140);
+    const types=(row?.plain?.files||[]).map(f=>String(f.type||''));
+    const photo=types.length&&types.every(t=>t.startsWith('image/')),video=types.length&&types.every(t=>t.startsWith('video/')),gif=types.length===1&&/^image\/gif(?:;|$)/i.test(types[0]);
+    return ({mixed:'Вложения',text:'Сообщение',photo_video:gif?'GIF':photo?'Фото':video?'Видео':'Фото / видео',files:'Файл',voice:'Голосовое сообщение',gif_sticker:'GIF / стикер',location:'Геопозиция',checklist:'Список'})[row?.kind]||'Сообщение';
+  }
   function messageSummary(value,message){
     return message?.type==='media'&&isImageGIF(message.media)&&!String(value||'').trim()?'GIF':summary(value);
   }
@@ -76,5 +86,5 @@
     if(typeof value!=='string'||!value.trim())return '';
     return notification(value).slice(0,80);
   }
-  return Object.freeze({prefix,parse,encodeAnimations228,displayCaption228,validProviderSlug,kind,summary,notification,isNativeGIF,isGIFMedia,isViewerMedia,isImageGIF,messageSummary,messageNotification,pushPreview});
+  return Object.freeze({prefix,parse,encodeAnimations228,displayCaption228,validProviderSlug,kind,summary,notification,isNativeGIF,isGIFMedia,isViewerMedia,isImageGIF,groupSummary,messageSummary,messageNotification,pushPreview});
 });

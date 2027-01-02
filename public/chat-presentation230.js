@@ -3,7 +3,7 @@
 (() => {
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const paths={
-    back:'M19 12H5m7-7-7 7 7 7',refresh:'M20 4v6h-6M20 10a8 8 0 1 0 .1 5',more:'M12 5h.01M12 12h.01M12 19h.01',
+    muted:'M3 3l18 18M9 18H5l2-3v-4a5 5 0 0 1 1-3m4-2a5 5 0 0 1 5 5v4l2 3h-2m-7 2a2 2 0 0 0 4 0',back:'M19 12H5m7-7-7 7 7 7',refresh:'M20 4v6h-6M20 10a8 8 0 1 0 .1 5',more:'M12 5h.01M12 12h.01M12 19h.01',
     reply:'M9 10 4 15l5 5M4 15h10a5 5 0 0 0 0-10',copy:'M8 8h12v12H8zM16 4H4v12',save:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
     edit:'m4 16 13-13 4 4L8 20H4z',delete:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
     pin:'m16 3 5 5-5 2-3 6-5-5 6-3 2-5ZM10 14l-7 7',select:'M4 4h16v16H4zM7 12l3 3 7-7',
@@ -118,5 +118,83 @@
     const detail={read:['read','#3390ec','Прочитано'],delivered:['read','#9aa0a6','Доставлено'],sent:['sent','currentColor','Отправлено']}[status]||['pending','currentColor','Отправляется'];
     return '<span class="fp-chat-receipt230" data-fp-receipt230="'+escape(status)+'" role="img" aria-label="'+detail[2]+'" style="color:'+detail[1]+'">'+icon(detail[0])+'</span>';
   }
-  window.FPChatPresentation230=Object.freeze({headerMarkup,badge,withRefresh,messageShell,textMarkup,textNode,mentionMarkup,mentionNames,bindMentionLinks,bindMentions,dismissMentions,replyMarkup,icon,menuIcon,receipt});
+
+  // Room and group list share markup, gesture handling, sort and menu.
+  // Authorization, decryption and destructive actions stay in their adapters.
+  function chatRow(row,{title,subtitle='',privateRoom=false,preview='',sender='',unread=0,mentions=0,time='',draft=null,muted=false,active=false}){
+    row.classList.add('chat-row');row.classList.toggle('active',!!active);row.classList.toggle('unread',unread>0);
+    const avatar=row.querySelector(':scope > .p-row206'),content=document.createElement('template');
+    const text=window.FPMessagePreview225.summary(draft?.text?.trim())||'';
+    const last=draft&&(draft.text?.trim()||draft.replyTo)?'<div class="last"><span class="draft-label">Черновик</span>'+(text?'<div class="draft-text">'+escape(text)+'</div>':'')+'</div>':'<div class="last">'+(muted?'<span class="fp-list-muted230" aria-label="Без звука">'+icon('muted')+'</span> ':'')+(sender?escape(sender)+': ':'')+escape(window.FPMessagePreview225.summary(preview)||preview||'')+'</div>';
+    content.innerHTML='<div class="row-top"><div><div><strong>'+(privateRoom?'<span class="lock206" aria-label="Приватная комната"></span>':'')+escape(title)+'</strong></div>'+(subtitle?'<div class="sys">'+escape(subtitle)+'</div>':'')+'</div><div class="chat-row-meta">'+(mentions?'<span class="fp-g230-mention-badge" aria-label="Упоминания">@</span>':'')+(unread>0?'<span class="chat-unread-badge">'+(unread>99?'99+':unread)+'</span>':'')+'<span class="chat-time">'+escape(time)+'</span></div></div><div class="row-top">'+last+'</div>';
+    for(const child of [...row.children])if(child!==avatar)child.remove();
+    row.append(content.content);row.dataset.chatRow230='1';
+  }
+  function bindChatRow(row,{open,menu}){
+  let longPressTimer=null,longPressTriggered=false,suppressNextClickUntil=0,startX=0,startY=0;
+  let actionLease=null,gestureCancelled=false;
+  const clearPressTimer=()=>{if(longPressTimer)clearTimeout(longPressTimer);longPressTimer=null;};
+  const releaseAction=()=>{actionLease?.release();actionLease=null;};
+  const allowed=(event)=>window.FPGesture135
+    ?FPGesture135.currentLayer(event,row)==='base'
+    :!document.getElementById('sidebar')?.classList.contains('open')&&document.getElementById('contextMenu')?.classList.contains('hidden');
+  row.addEventListener('touchstart',(e)=>{
+    clearPressTimer();releaseAction();longPressTriggered=false;gestureCancelled=false;
+    const touch=e.touches?.[0];
+    if(e.touches?.length!==1||!touch||!allowed(e)){gestureCancelled=true;return;}
+    startX=touch.clientX;startY=touch.clientY;
+    actionLease=window.FPGesture135?.watchAction?.('room-long-press',e,(reason)=>{
+      clearPressTimer();
+      if(reason!=='end')gestureCancelled=true;
+    })||null;
+    longPressTimer=setTimeout(()=>{
+      longPressTimer=null;
+      if(!row.isConnected||gestureCancelled||!allowed(e))return;
+      if(actionLease&&!actionLease.claim())return;
+      longPressTriggered=true;suppressNextClickUntil=Date.now()+500;
+      menu(startX,startY);navigator.vibrate?.(10);
+    },600);
+  },{passive:true});
+  row.addEventListener('touchmove',(e)=>{
+    const touch=e.touches?.[0];if(!touch||!longPressTimer)return;
+    if(Math.abs(touch.clientX-startX)>10||Math.abs(touch.clientY-startY)>10){clearPressTimer();releaseAction();}
+  },{passive:true});
+  row.addEventListener('touchend',(e)=>{
+    clearPressTimer();releaseAction();
+    if(longPressTriggered===true){e.preventDefault();e.stopPropagation();longPressTriggered=false;}
+  },{passive:false});
+  row.addEventListener('touchcancel',()=>{clearPressTimer();releaseAction();longPressTriggered=false;gestureCancelled=true;});
+  row.addEventListener('pointerdown',(e)=>{if(e.pointerType==='mouse')gestureCancelled=false;},{passive:true});
+  row.addEventListener('click',e=>{if(gestureCancelled||longPressTriggered||Date.now()<suppressNextClickUntil){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
+  row.onclick=(e)=>{
+    if(gestureCancelled||longPressTriggered===true||Date.now()<suppressNextClickUntil){e.preventDefault();e.stopPropagation();return;}
+    open();
+  };
+  row.oncontextmenu=(e)=>{
+    e.preventDefault();e.stopPropagation();
+    if(Date.now()<suppressNextClickUntil||isMobileViewport()&&(gestureCancelled||!allowed(e)))return;
+    menu(e.clientX,e.clientY);
+  };
+    row.tabIndex=0;
+    row.onkeydown=e=>{if(e.target!==row)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}else if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();const r=row.getBoundingClientRect();menu(r.left+20,r.top+20);}};
+  }
+  function orderChatRows(host){
+    const selector=':scope > [data-room-id], :scope > [data-group230]';
+    const ordered=[...host.querySelectorAll(selector)].sort((a,b)=>Number(b.dataset.favoriteOrder||0)-Number(a.dataset.favoriteOrder||0)||Number(b.dataset.chatOrder||0)-Number(a.dataset.chatOrder||0));
+    let before=host.querySelector(selector);for(const row of ordered){if(row!==before)host.insertBefore(row,before||null);before=row.nextElementSibling;}
+  }
+  function chatMenu(host,items,x,y,hide){
+    host.replaceChildren();
+    for(const [index,[title,action]] of items.entries()){const button=document.createElement('button');button.type='button';button.className='context-item'+(/Удалить|Покинуть/.test(title)?' danger':'');if(index)button.dataset.sep='1';button.textContent=title;button.onclick=()=>{hide();void action();};host.append(button);}
+    host.classList.remove('hidden');const r=host.getBoundingClientRect(),margin=8;
+    host.style.left=Math.max(margin,Math.min(x,innerWidth-margin-r.width))+'px';host.style.top=Math.max(margin,Math.min(y,innerHeight-margin-r.height))+'px';host.onclick=e=>e.stopPropagation();
+  }
+  function matchesChatQuery(query,values){const q=String(query||'').trim().toLowerCase();return !q||values.some(value=>String(value||'').toLowerCase().includes(q));}
+  function totalUnread(rooms,groups,{roomId=null,groupId=null}={}){
+    const count=(rows,excluded,key)=>rows.reduce((n,r)=>n+(r[key]===excluded?0:Math.max(0,Number(r.unread)||0)),0);
+    return count(rooms,roomId,'roomId')+count(groups,groupId,'id');
+  }
+  async function restoreDraft(current,decode,apply){if(!current())return false;const value=await decode();if(!current())return false;apply(value);return true;}
+  function creationMode(root,selected){for(const b of root.querySelectorAll('[data-chat-mode230]'))b.setAttribute('aria-pressed',String(b.dataset.chatMode230===selected));}
+  window.FPChatPresentation230=Object.freeze({chatRow,bindChatRow,orderChatRows,chatMenu,matchesChatQuery,totalUnread,restoreDraft,creationMode,headerMarkup,badge,withRefresh,messageShell,textMarkup,textNode,mentionMarkup,mentionNames,bindMentionLinks,bindMentions,dismissMentions,replyMarkup,icon,menuIcon,receipt});
 })();

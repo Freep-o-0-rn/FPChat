@@ -301,23 +301,12 @@ function room({room:id,info,title,policy,close,signal}){
   }
   refreshName();
   function rename(){
-    const d=dialog('Переименовать у себя'),input=el('input');
-    input.maxLength=48;input.value=state.roomNames[id]||'';input.placeholder=peer?.displayName||'Название чата';
-    input.setAttribute('aria-label','Новое имя');
-    const save=()=>{
-      if(!live())return d.close();
-      const value=input.value.trim();
-      if(value)state.roomNames[id]=value;else delete state.roomNames[id];
-      saveRoomNames();renderChats();refreshName();
-      const label=document.querySelector('#roomInfo191 strong');
-      if(label){
-        const lock=label.querySelector('.lock206');
-        label.textContent=name.textContent;if(lock)label.prepend(lock);
+    return renameChat({value:state.roomNames[id]||'',placeholder:peer?.displayName||'Название чата',maxLength:48,current:live,save:value=>{
+      if(value)state.roomNames[id]=value;else delete state.roomNames[id];saveRoomNames();renderChats();refreshName();
+      const label=document.querySelector('#roomInfo191 strong');if(label&&state.roomId===id){
+        const lock=label.querySelector('.lock206');label.textContent=name.textContent;if(lock)label.prepend(lock);
       }
-      d.close();
-    };
-    d.append(input,el('small','','Это имя видите только вы.'),button('check','Сохранить',save));
-    input.onkeydown=e=>{if(e.key==='Enter')save();};input.select();
+    }});
   }
   function more(){
     const d=dialog(privateRoom?'Действия с комнатой':'Действия с чатом');
@@ -383,6 +372,14 @@ function room({room:id,info,title,policy,close,signal}){
     extra.append(handle);
   });
 }
+function renameChat({value='',placeholder='Название чата',current=()=>true,save,maxLength=100}){
+  const d=dialog('Переименовать у себя'),input=el('input');input.maxLength=maxLength;input.value=value;input.placeholder=placeholder;input.setAttribute('aria-label','Новое имя');
+  const apply=()=>{if(current())save(input.value.trim());d.close();};d.append(input,el('small','','Это имя видите только вы.'),button('check','Сохранить',apply));input.onkeydown=e=>{if(e.key==='Enter')apply();};input.select();return d;
+}
+function renameRoom(id){
+  const owner=localStorage.getItem('fpchat:device-id');
+  return renameChat({value:state.roomNames[id]||'',maxLength:48,current:()=>owner===localStorage.getItem('fpchat:device-id')&&state.chats.some(c=>c.roomId===id),save:value=>{if(value)state.roomNames[id]=value;else delete state.roomNames[id];saveRoomNames();renderChats();if(state.roomId===id)openChat(id);}});
+}
 function row(node,chat,label,privateRoom){
   const avatar=node.querySelector(':scope > .p-row206')||el('button','p-row206');avatar.type='button';
   avatar.setAttribute('aria-label','Профиль собеседника');
@@ -410,6 +407,6 @@ function navigation(){
     menu.replaceChildren(icon('menu'));menu.setAttribute('aria-label','Меню');
   }
 }
-window.FPProfiles206=Object.freeze({main,owner,publicSheet,fromRequest,room,row,header,linked,openRoom,openUsername});
+window.FPProfiles206=Object.freeze({renameChat,renameRoom,main,owner,publicSheet,fromRequest,room,row,header,linked,openRoom,openUsername});
 navigation();
 })();

@@ -105,6 +105,24 @@ async function main(){
     assert.equal((await ok('info',{id:open.id},a)).group.online,1);
     db.prepare('DELETE FROM chat_request_blocks WHERE blocker_device_id=? AND blocked_device_id=?').run(g1.principal,a.principal);
     assert.equal(Object.hasOwn((await ok('info',{id:open.id},d)).group,'online'),false);
+    const homeGuestMember=(await ok('members',{id:open.id},a)).members.find(m=>m.guest);
+    assert.equal((await ok('people',{id:open.id,memberIds:[homeGuestMember.id]},a)).people[0].online,true);
+    await deny('contact',{id:open.id,memberId:homeGuestMember.id},a,'CONTACT_UNAVAILABLE',404);
+    await deny('contact',{id:open.id,memberId:homeGuestMember.id},d,'GROUP_MEMBER_REQUIRED',403);
+    const contactGroup=(await ok('create',{title:'Contact scope',type:'open'},e)).group;
+    const homeTarget=(await ok('join',{id:contactGroup.id},b)).group.me;
+    db.prepare('INSERT INTO user_privacy_settings(device_id,allow_username_search,show_online_status) VALUES(?,0,0)').run(b.principal);
+    const scoped=(await ok('people',{id:contactGroup.id,memberIds:[homeTarget.id]},e)).people[0];
+    assert.equal(scoped.username,null);assert.equal(scoped.canAddContact,true);assert.equal(scoped.online,false);
+    const homeSaved=await ok('contact',{id:contactGroup.id,memberId:homeTarget.id},e);
+    assert(homeSaved.contactId);assert.equal(homeSaved.contacts.find(c=>c.id===homeSaved.contactId).username,null);
+    assert.equal((await ok('contact',{id:contactGroup.id,memberId:homeTarget.id},e)).contactId,homeSaved.contactId);
+    await deny('contact',{id:contactGroup.id,memberId:homeTarget.id},d,'GROUP_MEMBER_REQUIRED',403);
+    await ok('leave',{id:contactGroup.id},b);
+    await deny('contact',{id:contactGroup.id,memberId:homeTarget.id},e,'CONTACT_UNAVAILABLE',404);
+    db.prepare('DELETE FROM contacts201 WHERE id=?').run(homeSaved.contactId);
+    db.prepare('DELETE FROM user_privacy_settings WHERE device_id=?').run(b.principal);
+    console.log('PASS 230.0.20 group contact using opaque member ID, hidden username, idempotency, guest/outsider/revoked access denial');
     f.sockets.clear();
     console.log('PASS 230 viewer-filtered online count, deduplicated sockets, verified guests and hidden/block privacy');
 

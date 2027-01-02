@@ -325,7 +325,8 @@ run(async({browser,newClient,origin,errors,temp})=>{
   await input.fill('encrypted-draft-230');
   await a2.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('fpchat:group-draft230:')&&localStorage.getItem(k)&&!localStorage.getItem(k).includes('encrypted-draft-230')));
   await a2.reload();await a2.waitForFunction(()=>window.FPGroups230?.enabled()&&!document.getElementById('bootHold152'));
-  await a2.getByText('Черновик: encrypted-draft-230',{exact:true}).waitFor({timeout:15000});
+  await a2.locator('[data-group230="'+id+'"] .draft-label').filter({hasText:'Черновик'}).waitFor({timeout:15000});
+  await a2.locator('[data-group230="'+id+'"] .draft-text').filter({hasText:'encrypted-draft-230'}).waitFor({timeout:15000});
   await open(a2);await a2.waitForFunction(()=>document.querySelector('.fp-g230-composer textarea')?.value==='encrypted-draft-230');
   console.log('PASS 230 encrypted group draft restored in list and composer after reload');
   assert.deepEqual(errors,[]);

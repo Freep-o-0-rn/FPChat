@@ -894,26 +894,26 @@
   }
   let selected='all';
   function filterChats(){
-    const groups={all:null,direct:[],private:[],favorites:[],contacts:[]};
+    const groups={all:null,direct:[],private:[],groups:(window.FPGroups230?.listSnapshot()||[]).map(g=>'group230:'+g.id),favorites:[],contacts:[]};
     if(read(MARK)){groups.favorites=json(FAVORITES,[]);}
     for(const chat of state.chats){
       const mode=chat.mode206;
       if(mode==='private'||mode==='private-sync')groups.private.push(chat.roomId);
       else groups.direct.push(chat.roomId);
     }
-    if(!groups.private.length)groups.direct=[];
+    if(!groups.private.length&&!groups.groups.length)groups.direct=[];
     if(selected!=='all'&&!groups[selected].length)selected='all';
     let bar=document.getElementById('accountFilters200');
-    if(!bar&&(groups.private.length||groups.favorites.length||groups.contacts.length)){
+    if(!bar&&(groups.private.length||groups.groups.length||groups.favorites.length||groups.contacts.length)){
       bar=document.createElement('div');bar.id='accountFilters200';
-      for(const [id,label] of [['all','Все'],['direct','Чаты'],['private','Комнаты'],['favorites','Избранное'],['contacts','Контакты']]){
+      for(const [id,label] of [['all','Все'],['direct','Чаты'],['private','Комнаты'],['groups','Группы'],['favorites','Избранное'],['contacts','Контакты']]){
         const b=document.createElement('button');b.type='button';b.dataset.group=id;b.textContent=label;
         b.onclick=()=>{selected=id;renderChats();};bar.append(b);
       }
       document.getElementById('emptyChats')?.before(bar);
     }
     if(bar){
-      bar.hidden=!groups.private.length&&!groups.favorites.length&&!groups.contacts.length;
+      bar.hidden=!groups.private.length&&!groups.groups.length&&!groups.favorites.length&&!groups.contacts.length;
       for(const b of bar.children){
         const id=b.dataset.group;b.hidden=id!=='all'&&!groups[id].length;
         b.setAttribute('aria-pressed',String(id===selected));

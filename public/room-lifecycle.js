@@ -239,15 +239,11 @@
     const closed = getRoomLifecycle(roomId).status === 'closed';
     const local=STORAGE.get(STORAGE.roomState(roomId));
     const items = [
+      ...(state.roomId===roomId?[['Поиск по сообщениям',()=>window.FPHistory174?.openRoomSearch()]]:[]),
       ...(window.FPAccount200?.roomActions(roomId)||[]),
+      ...([window.FPContacts201?.roomAction(roomId)].filter(Boolean)),
       ...(local?.recoveryCode?[['Код восстановления чата',()=>showRecoveryCodeModal(local.recoveryCode)]]:[]),
-      ['Переименовать у себя', () => {
-        const value = prompt('Новое имя', state.roomNames[roomId] || '');
-        if (value !== null) {
-          if (value.trim()) state.roomNames[roomId] = value.trim(); else delete state.roomNames[roomId];
-          saveRoomNames(); renderChats(); if (state.roomId === roomId) openChat(roomId);
-        }
-      }],
+      ['Переименовать у себя', () => window.FPProfiles206.renameRoom(roomId)],
       [state.roomMute[roomId] ? 'Включить уведомления в этом чате' : 'Выключить уведомления в этом чате', () => {
         state.roomMute[roomId] = !state.roomMute[roomId];
         saveRoomMute(); renderChats();
@@ -266,24 +262,7 @@
       ['Удалить из списка', () => { void removeRoomFromList(roomId); }],
       ['Удалить чат', () => { void permanentlyDeleteRoom(roomId); }]
     ];
-    items.forEach(([title, action], index) => {
-      const button = document.createElement('button');
-      button.className = 'context-item' + (title.includes('Удалить') ? ' danger' : '');
-      if (index > 0) button.dataset.sep = '1';
-      button.textContent = title;
-      button.onclick = () => { hideMenu(); action(); };
-      els.context.appendChild(button);
-    });
-    els.context.classList.remove('hidden');
-    const margin = 8;
-    const rect = els.context.getBoundingClientRect();
-    let left = x;
-    let top = y;
-    if (left + rect.width > window.innerWidth - margin) left = window.innerWidth - rect.width - margin;
-    if (top + rect.height > window.innerHeight - margin) top = window.innerHeight - rect.height - margin;
-    els.context.style.left = `${Math.max(margin, left)}px`;
-    els.context.style.top = `${Math.max(margin, top)}px`;
-    els.context.onclick = (event) => event.stopPropagation();
+    window.FPChatPresentation230.chatMenu(els.context,items,x,y,hideMenu);
   };
 
   // Improve recovery errors without changing the recovery protocol.

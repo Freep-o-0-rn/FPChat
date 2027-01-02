@@ -231,7 +231,7 @@
     }
   }
 
-  function openProfile(user) {
+  function openProfile(user,scoped=false) {
     closeProfile();
 
     const overlay = document.createElement('div');
@@ -242,7 +242,7 @@
     sheet.className = 'fp-profile144-sheet';
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
-    sheet.setAttribute('aria-label', `Профиль @${user.username}`);
+    sheet.setAttribute('aria-label', scoped?'Профиль '+user.displayName:`Профиль @${user.username}`);
 
     const close = document.createElement('button');
     close.className = 'fp-profile144-close';
@@ -263,7 +263,7 @@
 
     const handle = document.createElement('div');
     handle.className = 'fp-profile144-handle';
-    handle.textContent = `@${user.username}`;
+    handle.textContent = scoped?(user.roleName||'Участник группы'):`@${user.username}`;
 
     const badges = document.createElement('div');
     badges.className = 'fp-profile144-badges';
@@ -293,7 +293,7 @@
     let requestButton = null;
     let requestStatus = null;
     let unblockButton = null;
-    if (!user.isSelf) {
+    if (!user.isSelf&&!scoped) {
       const actions = document.createElement('div');
       actions.className = 'fp-profile145-actions';
       requestButton = document.createElement('button');
@@ -394,7 +394,14 @@
     });
     document.addEventListener('keydown', onProfileKey, true);
     profileOverlay = overlay;
-    window.FPProfiles206?.publicSheet({sheet,avatar,handle,user,info});
+    if(scoped){
+      window.FPChatAvatars206.paint(avatar,user.displayName,user.avatarUrl,user.memberId);
+      info.textContent=window.formatPresenceLabel?.(user)||'Статус недоступен';
+      if(user.signal){const abort=()=>{if(profileOverlay===overlay)closeProfile();};user.signal.addEventListener('abort',abort,{once:true});sheet._fpUnwatch206=()=>user.signal.removeEventListener('abort',abort);}
+      const contact=window.FPContacts201?.groupProfileButton(user,user.groupId,()=>profileOverlay===overlay&&!user.signal?.aborted);if(contact)info.after(contact);
+      sheet._groupMember230=user.memberId;
+      sheet._updateGroup230=person=>{if(!person)return closeProfile();name.textContent=person.name;handle.textContent=person.roleName||'Участник группы';window.FPChatAvatars206.paint(avatar,person.name,person.avatarUrl,user.memberId);info.textContent=window.formatPresenceLabel?.(person)||'Статус недоступен';};
+    }else window.FPProfiles206?.publicSheet({sheet,avatar,handle,user,info});
     queueMicrotask(() => close.focus({ preventScroll: true }));
     if (requestButton) void hydrateRequestAction(user, requestButton, requestStatus, unblockButton);
   }
@@ -418,23 +425,18 @@
     host.append(label, state);
   }
 
-  function renderUser(user) {
-    host.hidden = false;
-    host.replaceChildren();
-
-    const label = document.createElement('div');
-    label.className = 'fp-username-search143-label';
-    label.textContent = 'Глобальный поиск';
+  function resultCard(user,{group=false,open=()=>openProfile(user)}={}) {
 
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'fp-username-search143-card';
-    card.setAttribute('aria-label', `Открыть профиль @${user.username}`);
+    card.setAttribute('aria-label',group?'Открыть группу '+user.displayName:`Открыть профиль @${user.username}`);
 
     const avatar = document.createElement('div');
     avatar.className = 'fp-username-search143-avatar';
     // Build 200.6: инициалы сразу, фотография — из единого кэша, если доступ разрешён.
-    window.FPChatAvatars206 ? window.FPChatAvatars206.decorate(avatar, user.displayName, user.username) : (avatar.textContent = initials(user.displayName));
+    if(group)window.FPChatAvatars206.paint(avatar,user.displayName,user.avatar?'data:image/jpeg;base64,'+user.avatar:null,'group230:'+user.id);
+    else window.FPChatAvatars206 ? window.FPChatAvatars206.decorate(avatar, user.displayName, user.username) : (avatar.textContent = initials(user.displayName));
 
     const copy = document.createElement('div');
     copy.className = 'fp-username-search143-copy';
@@ -445,7 +447,7 @@
 
     const handle = document.createElement('div');
     handle.className = 'fp-username-search143-handle';
-    handle.textContent = `@${user.username}`;
+    handle.textContent = group?user.subtitle:`@${user.username}`;
 
     const badges = document.createElement('div');
     badges.className = 'fp-username-search143-badges';
@@ -470,8 +472,22 @@
     copy.append(name, handle);
     if (badges.childElementCount) copy.appendChild(badges);
     card.append(avatar, copy, chevron);
-    card.onclick = () => openProfile(user);
-    host.append(label, card);
+    card.onclick = open;
+    return card;
+  }
+
+  function renderUser(user){
+    host.hidden=false;host.replaceChildren();
+    const label=document.createElement('div');label.className='fp-username-search143-label';label.textContent='Глобальный поиск';host.append(label,resultCard(user));
+  }
+  function renderGroupResults(query,groups,error,open){
+    if(search.value.trim()!==query||query.startsWith('@'))return;
+    host.hidden=false;host.replaceChildren();
+    const results=document.createElement('section');results.id='fp-g230-global-results';results.className='fp-g230-global-results';
+    const label=document.createElement('div');label.className='fp-username-search143-label';label.textContent='Поиск групп';results.append(label);
+    for(const g of groups){results.append(resultCard({...g,displayName:g.title,subtitle:({open:'Открытая группа',closed:'Закрытая группа',private:'Приватная группа'})[g.type]+' · '+g.count+' участников'},{group:true,open:()=>open(g)}));}
+    if(error){const state=document.createElement('div');state.className='fp-username-search143-state';state.textContent=error===true?'Ничего не найдено':'Не удалось загрузить результаты';results.append(state);}
+    host.append(results);
   }
 
   // The contacts dialog and chat search share the exact, privacy-filtered lookup.
@@ -526,6 +542,9 @@
       openProfile(user);
       return true;
     },
+    renderGroupResults,
+    openGroupMember(person,signal,isSelf=false,groupId=null){if(!person?.id||signal?.aborted)return false;openProfile({...person,displayName:person.name,memberId:person.id,signal,isSelf,groupId},true);return true;},
+    updateGroupMember(memberId,person){const sheet=profileOverlay?.querySelector('.fp-profile144-sheet');if(sheet?._groupMember230===memberId)sheet._updateGroup230(person);},
     closeProfile, lookupUser, getRequestStatus
   });
 
