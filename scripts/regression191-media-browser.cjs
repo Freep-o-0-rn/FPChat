@@ -14,7 +14,7 @@ run(async({newClient,errors,temp})=>{
   const c=document.createElement('canvas');c.width=32;c.height=32;const ctx=c.getContext('2d');ctx.fillStyle='#369';ctx.fillRect(0,0,32,32);
   const blob=await new Promise(resolve=>c.toBlob(resolve,'image/webp'));
   const encrypted=await encryptBlobWithIvPrefix(blob);
-  return {roomId:room.publicId,deviceId,bytes:Array.from(new Uint8Array(await encrypted.arrayBuffer())),title:await encryptText('Test encrypted caption')};
+  return {roomId:room.publicId,deviceId,bytes:Array.from(new Uint8Array(await encrypted.arrayBuffer())),title:await encryptText('Test encrypted caption'),link:await encryptText('https://example.test/room-catalog')};
  });
  const db=new Database(path.join(temp,'test.sqlite'));
  const room=db.prepare('SELECT id FROM rooms WHERE public_id=?').get(fixture.roomId).id;
@@ -23,7 +23,7 @@ run(async({newClient,errors,temp})=>{
  fs.mkdirSync(path.join(temp,'uploads'),{recursive:true});fs.writeFileSync(path.join(temp,'uploads',filename),Buffer.from(fixture.bytes));
  const add=db.prepare("INSERT INTO messages(room_id,sender_id,ciphertext,iv,type,status,created_at) VALUES(?,?,?,?,?,'read',?)");
  const addMedia=db.prepare("INSERT INTO media(public_id,room_id,message_id,status,file_order,server_filename,thumbnail_filename,mime_type,media_kind,size_bytes,encrypted_size_bytes,width,height,duration_seconds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
- const all=[];let hidden,deleted,checklist;
+ const all=[];let hidden,deleted,checklist,linkMessage;
  db.transaction(()=>{
   for(let i=0;i<count;i++){
    const id=Number(add.run(room,sender,fixture.title.ciphertext,fixture.title.iv,'media',new Date(Date.UTC(2026,10,1)+i*60000).toISOString()).lastInsertRowid);
@@ -37,6 +37,7 @@ run(async({newClient,errors,temp})=>{
   addMedia.run('audit191-pending',room,null,'pending',0,filename,filename,'image/webp','image',128,fixture.bytes.length,32,32,null);
   checklist=Number(add.run(room,sender,fixture.title.ciphertext,fixture.title.iv,'checklist','2026-12-11T00:00:00Z').lastInsertRowid);
   db.prepare('INSERT INTO message_checklists(message_id,room_id,mode,items_json) VALUES(?,?,?,?)').run(checklist,room,'shared',JSON.stringify([{id:'x',checked:true,iv:fixture.title.iv,ciphertext:fixture.title.ciphertext}]));
+  linkMessage=Number(add.run(room,sender,fixture.link.ciphertext,fixture.link.iv,'text','2026-12-11T00:01:00Z').lastInsertRowid);
  })();db.close();
  const expected=all.filter(x=>x!==hidden&&x!==deleted);
  const query=opts=>page.evaluate(async({fixture,opts})=>{const p=new URLSearchParams({deviceId:fixture.deviceId,...opts});const r=await fetch('/api/rooms/'+fixture.roomId+'/media-library?'+p);return {status:r.status,data:await r.json()};},{fixture,opts});
@@ -51,7 +52,8 @@ run(async({newClient,errors,temp})=>{
  const around=(await query({around:center.publicId})).data;assert(around.items.some(x=>x.public_id===center.publicId));assert(around.items.length<=60);
  const audio=(await query({kind:'audio'})).data;assert(audio.items.length&&audio.items.every(x=>x.media_kind==='audio'&&!x.thumbnail_url));
  const lists=(await query({kind:'checklist'})).data;assert.equal(lists.items[0].message_id,checklist);assert.equal(lists.items[0].checked,1);
- console.log('PASS membership, filters, around, audio and checklist');
+ const linkPage=(await query({kind:'links'})).data;assert.equal(linkPage.items[0].message_id,linkMessage);assert.equal(linkPage.items[0].ciphertext,fixture.link.ciphertext);assert(!JSON.stringify(linkPage).includes('example.test'));
+ console.log('PASS membership, filters, around, audio, checklist and encrypted link catalog');
  await page.evaluate(id=>openChat(id),fixture.roomId);await page.waitForFunction(id=>chatViewReadyRoomId===id,fixture.roomId);
  const pos=await page.evaluate(()=>document.getElementById('messages').scrollTop);
  const requests=[];page.on('request',r=>requests.push(r.url()));
@@ -95,6 +97,7 @@ run(async({newClient,errors,temp})=>{
  await page.locator('[data-slot="current"] img').dblclick();await page.waitForFunction(()=>document.querySelector('[data-slot="current"] img')?.style.transform.includes('scale(2)'));
  console.log('PASS header, lazy thumbnails, pagination, shared viewer, stable overlay and double-click');
  await page.locator('.media-viewer-close').click();assert.equal(await page.locator('.fp-room-media191').count(),1);
+ await page.getByRole('tab',{name:'Ссылки',exact:true}).click();await page.getByRole('link',{name:'Открыть ссылку'}).waitFor();assert.equal(await page.getByRole('link',{name:'Открыть ссылку'}).getAttribute('href'),'https://example.test/room-catalog');
  await page.getByRole('tab',{name:'Списки'}).click();await page.locator('.fp-media191-row').first().waitFor();assert.match(await page.locator('.fp-media191-row').first().innerText(),/Test encrypted caption/);
  await page.locator('.fp-media191-head button').click();assert.equal(await page.locator('.fp-room-media191').count(),0);
  assert(Math.abs(await page.evaluate(()=>document.getElementById('messages').scrollTop)-pos)<=2);

@@ -28,7 +28,8 @@ const source=read('app.js'),start=source.indexOf('const reloadChatKey230='),end=
 assert(start>=0&&end>start);
 const disk=new Map(),local=new Map([['fpchat:account200','a'],['fpchat:device-id','device']]);
 let type='reload';
-const app={state:{view:'chats',roomId:null},els:{appRoot:{dataset:{pane:'list'}}},window:{FPGroups230:{isOpen:()=>false},FPRoomContext170:{pending:()=>null}},
+const catalogWindow={addEventListener(){}};vm.runInNewContext(read('room-media191.js'),{window:catalogWindow});
+const app={state:{view:'chats',roomId:null},els:{appRoot:{dataset:{pane:'list'}}},window:{FPRoomMedia191:catalogWindow.FPRoomMedia191,FPGroups230:{isOpen:()=>false},FPRoomContext170:{pending:()=>null}},
  STORAGE:{deviceId:'fpchat:device-id'},localStorage:{getItem:k=>local.get(k)},sessionStorage:{setItem:(k,v)=>disk.set(k,v),getItem:k=>disk.get(k),removeItem:k=>disk.delete(k)},
  performance:{getEntriesByType:()=>[{type}]},parseChat:()=>null};
 const helpers=vm.createContext(app);vm.runInContext('let navigationEpoch207=0;'+source.slice(start,end),helpers);

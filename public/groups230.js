@@ -996,22 +996,27 @@
     if(!s.observer)s.observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){s.observer.unobserve(entry.target);entry.target._load230?.();}},{root:s.feed,rootMargin:'120px'});
     node._load230=fn;s.observer.observe(node);
   }
-  async function mediaPayload(s,row,meta,f){
-    const live=()=>valid(s)&&!s.rows.get(row.id)?.deleted;const context=K().context(),request=extra=>K().call('attachment/get',{id:s.id,attachmentId:f.id,...extra},context,s.controller.signal);
+  async function mediaPayload(s,row,meta,f,signal=s.controller.signal,thumbnail=false){
+    const live=()=>valid(s)&&!signal?.aborted&&!cachedRow(s,row.id)?.deleted;
+    const context=K().context(),request=extra=>K().call('attachment/get',{id:s.id,attachmentId:f.id,...(thumbnail?{thumbnail:true}:{}),...extra},context,signal);
     const cache=window.FPStorage167;
-    const sealed=cache?.groupCipher230?await cache.groupCipher230({attachmentId:f.id,kind:mediaKind230(row,f,meta),current:live,authorize:async()=>{if((await request({authorizeOnly:true})).authorized!==true)throw Error('GROUP_ATTACHMENT_NOT_FOUND');},download:async()=>(await request({})).sealed}):(await request({})).sealed;
-    if(!live())throw Error('GROUP_ATTACHMENT_NOT_FOUND');return K().openFile(s.id,row,meta.token,sealed);
+    const sealed=cache?.groupCipher230?await cache.groupCipher230({attachmentId:f.id,kind:mediaKind230(row,f,meta),thumbnail,current:live,authorize:async()=>{if((await request({authorizeOnly:true})).authorized!==true)throw Error('GROUP_ATTACHMENT_NOT_FOUND');},download:()=>K().downloadAttachment(s.id,f,context,signal,thumbnail)}):await K().downloadAttachment(s.id,f,context,signal,thumbnail);
+    if(!live())throw Error('GROUP_ATTACHMENT_NOT_FOUND');return K().openFile(s.id,row,thumbnail?meta.thumbToken:meta.token,sealed);
   }
   async function loadMedia(s,row,f,meta,tile,automatic=false){
     if(!valid(s)||tile.dataset.loading||!tile.isConnected)return;
     tile.dataset.loading='1';if(!automatic)tile.dataset.manual230='1';const b=$('button.fp-g230-file',tile);if(b)b.textContent='Загрузка…';
     try{
-      const data=await mediaPayload(s,row,meta,f);if(!valid(s)||!tile.isConnected)return;
+      const media=f.kind==='photo_video'?catalogItems(s,[row],'media').find(x=>x.public_id===f.id):null;
+      let thumbnail=!!media?.resolveThumbnail,data;
+      if(thumbnail)try{data=await window.FPMediaManager177.thumbnail(groupStore(s),media,s.controller.signal,{consumer:'chat-thumb'});}catch{if(!valid(s)||!tile.isConnected)return;thumbnail=false;}
+      if(!thumbnail)data=await mediaPayload(s,row,meta,f);
+      if(!valid(s)||!tile.isConnected)return;
       if(automatic){tile.dataset.autoDone230='1';if(f.kind==='files')return; // Warm only the ciphertext cache. Download still requires a tap.
         if(!shouldAutoload(row,f,meta)||animated230(row,f,meta)&&!(window.FPExpressions221?.autoplay?.()??true)){if(b)b.textContent=labels[f.kind]+' · '+safeFileName(meta.name);return;}}
-      const type=String(meta.type||''),file=new Blob([data],{type:isImage(type)||isVideo(type)||isAudio(type)?type:'application/octet-stream'}),url=URL.createObjectURL(file);s.urls.add(url);
+      const type=String(meta.type||''),file=thumbnail?data:new Blob([data],{type:isImage(type)||isVideo(type)||isAudio(type)?type:'application/octet-stream'}),url=URL.createObjectURL(file);s.urls.add(url);
       let node;
-      if(isImage(type)&&f.kind!=='files'){node=el('img','fp-g230-image');node.alt=safeFileName(meta.name);node.src=url;if(f.kind!=='gif_sticker')node.onclick=()=>viewMedia(s,f.id);}
+      if(thumbnail||isImage(type)&&f.kind!=='files'){node=el('img','fp-g230-image');node.alt=safeFileName(meta.name);node.src=url;if(f.kind!=='gif_sticker')node.onclick=()=>viewMedia(s,f.id);}
       else if(isVideo(type)&&f.kind!=='files'){node=el('video');node.src=url;node.playsInline=true;node.preload='metadata';if(f.kind==='gif_sticker'){node.muted=true;node.loop=true;node.autoplay=true;node.controls=false;}else {node.controls=true;node.onclick=()=>viewMedia(s,f.id);}}
       else if(isAudio(type)&&f.kind!=='files'){node=window.FPVoice?.groupPlayer?.({groupId:s.id,attachmentId:f.id,url,blob:file,duration:meta.duration,waveform:meta.waveform,current:()=>valid(s)&&tile.isConnected})||el('audio');if(node.tagName==='AUDIO'){node.src=url;node.controls=true;}}
       else {node=el('a','fp-g230-file',safeFileName(meta.name)+' · Скачать');node.href=url;node.download=safeFileName(meta.name);}
@@ -1025,39 +1030,65 @@
     }catch(e){if(tile.isConnected&&b)b.textContent='Повторить · '+safeFileName(meta.name);}
     finally{delete tile.dataset.loading;}
   }
-  function mediaItems(s,rows=[...s.rows.values()]){
-    return [...rows].sort((a,b)=>a.id-b.id).flatMap(r=>r.deleted||!r.plain?[]:(r.attachments||[]).flatMap(f=>{
-      const meta=r.plain.files?.find(v=>v.id===f.id);if(f.kind!=='photo_video'||!meta||!isImage(meta.type)&&!isVideo(meta.type))return [];
-      return [{public_id:f.id,message_id:r.id,media_kind:isVideo(meta.type)?'video':'image',mime_type:meta.type,sender_name:r.author?.name,created_at:new Date(r.created).toISOString(),caption:r.plain.text||'',name:safeFileName(meta.name),canDeleteForAll:canDelete(s,r),canForward:!!r.canForward&&isAdmin(s,'forward'),
-        resolve:async signal=>{if(!valid(s)||signal.aborted||cachedRow(s,r.id)?.deleted)throw Error('GROUP_MEMBER_REQUIRED');const data=await mediaPayload(s,r,meta,f);if(!valid(s)||signal.aborted||cachedRow(s,r.id)?.deleted)throw Error('GROUP_MEMBER_REQUIRED');return new Blob([data],{type:meta.type});}}];
-    }));
+  function catalogItems(s,rows,kind){
+    return rows.flatMap(r=>{
+      if(r.deleted||!r.plain)return [];
+      const common={message_id:r.id,sender_name:r.author?.name,created_at:new Date(r.created).toISOString()};
+      if(kind==='links')return window.FPMediaManager177.extractLinks(r.plain.text).map(url=>({...common,url}));
+      if(kind==='checklist')return r.kind==='checklist'?[{...common,title:r.plain.text||'Список',...r.catalogChecklist}]:[];
+      return (r.attachments||[]).flatMap((f,index)=>{
+        const meta=r.plain.files?.find(v=>v.id===f.id);if(!meta)return [];
+        const type=f.kind==='photo_video'?(isVideo(meta.type)?'video':isImage(meta.type)?'image':null):f.kind==='voice'?'audio':f.kind==='files'?'file':null;
+        if(!type||(kind==='media'?!['image','video'].includes(type):kind!==type))return [];
+        const live=signal=>valid(s)&&!signal?.aborted&&!cachedRow(s,r.id)?.deleted;
+        const resolve=async(signal,thumbnail=false)=>{
+          if(!live(signal))throw Error('GROUP_MEMBER_REQUIRED');
+          const data=await mediaPayload(s,r,meta,f,signal,thumbnail);
+          if(!live(signal))throw Error('GROUP_MEMBER_REQUIRED');
+          return new Blob([data],{type:thumbnail?'image/webp':meta.type});
+        };
+        return [{...common,public_id:f.id,file_order:index,media_kind:type,mime_type:meta.type,size_bytes:meta.size,duration_seconds:meta.duration||0,caption:r.plain.text||'',name:safeFileName(meta.name),title:type==='audio'?'Голосовое сообщение':safeFileName(meta.name),canDeleteForAll:canDelete(s,r),canForward:!!r.canForward&&isAdmin(s,'forward'),resolve:signal=>resolve(signal),
+          ...(f.thumb_size>0&&typeof meta.thumbToken==='string'?{resolveThumbnail:signal=>resolve(signal,true)}:{})}];
+      });
+    });
   }
-  async function viewMedia(s,id,source=null){
+  async function catalogPage(roomId,options={},signal){
+    const s=active;if(!s||groupStore(s)!==String(roomId)||!valid(s))throw Error('GROUP_MEMBER_REQUIRED');
+    const ctx=K().context(),live=()=>valid(s)&&!signal?.aborted;
+    let cursor=options.cursor;
+    for(let page=0;;page++){
+      if(!live())throw new DOMException('Aborted','AbortError');
+      const data=await K().call('thread/library',{id:s.id,...options,...(cursor?{cursor}:{})},ctx,signal);
+      const decoded=await decodePage(s,data.messages,live);
+      if(!live())throw new DOMException('Aborted','AbortError');
+      const items=catalogItems(s,decoded,options.kind||'media');
+      // Catalog pages use the same descending order as room catalog pages.
+      // Around and newer requests arrive ascending, including album order.
+      if(!options.around&&options.direction!=='newer')items.sort((a,b)=>b.message_id-a.message_id||(b.file_order||0)-(a.file_order||0));
+      if(options.around||items.length||!data.hasMore||!data.nextCursor||data.nextCursor===cursor||options.kind==='links'&&page>=3)return {...data,items};
+      cursor=data.nextCursor;
+    }
+  }
+  async function viewMedia(s,id,current=()=>valid(s)){
     if(!valid(s))return;const ticket=s.viewerTicket=(s.viewerTicket||0)+1;
-    try{await window.FPViewerStartup192.ensure();}catch{if(valid(s))s.error.textContent='Не удалось загрузить медиапросмотрщик';return;}
-    if(!valid(s)||ticket!==s.viewerTicket)return;
-    const initial=source||[...s.rows.values()],items=mediaItems(s,initial),index=items.findIndex(x=>x.public_id===id);if(index<0)return;
-    let olderCursor=Math.min(...initial.map(r=>r.id)),newerCursor=Math.max(...initial.map(r=>r.id));
-    let hasOlder=source?true:s.more,hasNewer=source?true:s.hasNewer;
-    const known=new Map(items.map(x=>[x.public_id,x.message_id])),knownItems=items.slice();
+    let initial;
+    try{await window.FPViewerStartup192.ensure();initial=await window.FPMediaManager177.libraryPage(groupStore(s),{kind:'media',around:id,limit:13},s.controller.signal);}catch{if(valid(s)&&ticket===s.viewerTicket)s.error.textContent='Не удалось загрузить медиапросмотрщик';return;}
+    if(!valid(s)||!current()||ticket!==s.viewerTicket)return;
+    const items=initial.items,index=items.findIndex(x=>x.public_id===id);if(index<0)return;
+    let {olderCursor,newerCursor,hasOlder,hasNewer}=initial;
+    const knownItems=items.slice();
     const loadPage=async(edge,olderDirection,signal)=>{
       if(!valid(s)||signal.aborted)return null;
-      const pivot=known.get(edge);if(!pivot)return null;
-      const position=knownItems.findIndex(x=>x.public_id===edge);
+      const position=knownItems.findIndex(x=>x.public_id===edge);if(position<0)return null;
       const existing=olderDirection?knownItems.slice(Math.max(0,position-60),position).reverse():knownItems.slice(position+1,position+61);
       if(existing.length)return {items:existing,hasMore:olderDirection?position>existing.length||hasOlder:position+existing.length+1<knownItems.length||hasNewer};
-      let found=[];
-      try{for(let i=0;i<3&&(olderDirection?hasOlder:hasNewer)&&!found.length&&valid(s)&&!signal.aborted;i++){
-        const data=await historyOwner().groupPage(s.historyAdapter,olderDirection?{before:olderCursor}:{afterId:newerCursor},signal);
-        const decoded=await decodePage(s,data.messages,()=>valid(s)&&!signal.aborted);if(!valid(s)||signal.aborted)return null;
-        if(olderDirection){hasOlder=data.hasOlder;if(data.messages.length)olderCursor=Math.min(...data.messages.map(r=>r.id));else hasOlder=false;}
-        else{hasNewer=data.hasNewer;if(data.messages.length)newerCursor=Math.max(...data.messages.map(r=>r.id));else hasNewer=false;}
-        found=mediaItems(s,decoded).filter(x=>!known.has(x.public_id));for(const item of found)known.set(item.public_id,item.message_id);
-        if(olderDirection)knownItems.unshift(...found);else knownItems.push(...found);
-      }}catch{return null;}
-      return {items:olderDirection?found.reverse():found,hasMore:olderDirection?hasOlder:hasNewer};
+      const data=await window.FPMediaManager177.libraryPage(groupStore(s),{kind:'media',direction:olderDirection?'older':'newer',cursor:olderDirection?olderCursor:newerCursor,limit:10},signal);
+      if(!valid(s)||signal.aborted)return null;
+      if(olderDirection){olderCursor=data.nextCursor;hasOlder=data.hasMore;knownItems.unshift(...data.items.slice().reverse());}
+      else{newerCursor=data.nextCursor;hasNewer=data.hasMore;knownItems.push(...data.items);}
+      return {items:data.items,hasMore:data.hasMore};
     };
-    window.FPGroupMediaGallery230?.open({id:s.id,items,index,hasOlder,hasNewer,loadPage,jump:messageId=>{clearModals();void jump(s,messageId);},photos:()=>groupProfile(s,'media'),
+    window.FPGroupMediaGallery230?.open({id:s.id,items,index,hasOlder,hasNewer,loadPage,jump:messageId=>{clearModals();void jump(s,messageId);},photos:()=>groupProfile(s,'image'),
       remove:messageId=>{const row=cachedRow(s,messageId);if(valid(s)&&canDelete(s,row))confirmGroupDelete(s,messageId);},
       forward:messageId=>{const row=cachedRow(s,messageId);if(valid(s)&&row&&!row.deleted&&row.plain&&isAdmin(s,'forward'))void forward(s,row);}
     });
@@ -1079,7 +1110,7 @@
       }
     }
     const adapter={
-      alive,current,live:()=>!!live(),limit:8*1024*1024,
+      alive,current,live:()=>!!live(),limit:(kind,mime)=>window.FPMediaPolicy230.maxBytes(kind,mime),
       title:()=>live()?.group?.title||groups.find(g=>g.id===id)?.title||'Группа',
       canPick(){const s=live();return current()&&s.composer.dataset.forward214!=='1'&&s.keyReady&&!s.edit&&!s.busy&&!s.composer.matches('.fp-voice-recording,.fp-voice-previewing,.fp-voice-processing');},
       open:()=>alive()&&openGroup(id),
@@ -1103,6 +1134,7 @@
         const batches=[];
         for(const item of p.items){
           const kind=kindOf(item,p.expression230);
+          if(item.file.size>adapter.limit(kind,item.file.type))throw Error('GROUP_ATTACHMENT_LIMIT');
           if(!isAdmin(s,kind)||dueAt!==null&&!['photo_video','files','gif_sticker'].includes(kind))throw Error('GROUP_FORBIDDEN');
           if(batches.at(-1)?.kind!==kind)batches.push({kind,clientId:crypto.randomUUID(),items:[],files:[]});
           batches.at(-1).items.push(item);
@@ -1123,9 +1155,15 @@
                 progress('uploading',99*done/total);
                 const bytes=await f.arrayBuffer(),token=crypto.randomUUID();await requireKey();
                 const sealed=await K().sealFile(id,epoch,clientId,kind,token,bytes,c);guard();
-                const result=await K().call('attachment/upload',{id,epoch,clientId,kind:attachmentKind,sealed},c,signal,
+                let thumbnail,thumbToken,preview=item.thumbnailBlob,duration=item.duration??item.durationSeconds;
+                if(attachmentKind==='photo_video'){
+                  if(!preview?.size)try{const thumb=await (isVideo(f.type)?createVideoThumbBlob(f):createImageThumbBlob(f));preview=thumb.thumbnailBlob;duration??=thumb.durationSeconds;}catch{}
+                  guard();
+                  if(preview?.size&&preview.size<=window.FPMediaPolicy230.thumbnailBytes){thumbToken=crypto.randomUUID();thumbnail=await K().sealFile(id,epoch,clientId,kind,thumbToken,await preview.arrayBuffer(),c);guard();}
+                }
+                const result=await K().uploadAttachment({id,epoch,clientId,kind:attachmentKind,sealed,...(thumbnail?{thumbnail}:{})},c,signal,
                   (loaded,wire)=>{if(wire&&!signal.aborted)progress('uploading',99*(done+size*Math.min(1,loaded/wire))/total);});
-                files.push({id:result.attachmentId,token,name:safeFileName(f.name),size:f.size,type:f.type||'application/octet-stream',width:item.width,height:item.height,...(attachmentKind==='voice'?{duration:item.duration,waveform:item.waveform}:{})});
+                files.push({id:result.attachmentId,token,name:safeFileName(f.name),size:f.size,type:f.type||'application/octet-stream',width:item.width,height:item.height,...(thumbToken?{thumbToken}:{}),...(duration!=null?{duration}:{}),...(attachmentKind==='voice'?{waveform:item.waveform}:{})});
                 guard();
               }
               done+=size;
@@ -1192,7 +1230,7 @@
       for(const f of files){
         const token=crypto.randomUUID(),sealed=await K().sealFile(s.id,epoch,client,kind,token,await f.arrayBuffer());
         if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');
-        const {attachmentId}=await call('attachment/upload',{id:s.id,epoch,clientId:client,kind,sealed});attachments.push(attachmentId);meta.push({id:attachmentId,token,name:safeFileName(f.name),type:f.type||'application/octet-stream',...(kind==='voice'&&f._voice230?f._voice230:{})});
+        const {attachmentId}=await K().uploadAttachment({id:s.id,epoch,clientId:client,kind,sealed},K().context(),s.controller.signal);attachments.push(attachmentId);meta.push({id:attachmentId,token,name:safeFileName(f.name),size:f.size,type:f.type||'application/octet-stream',...(kind==='voice'&&f._voice230?f._voice230:{})});
       }
       const sealed=intent?.payload?.sealed||await K().sealMessage(s.id,epoch,client,kind,{text,files:meta});
       if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');const mentionIds=intent?.payload?.mentionIds||(!forward?await mentionTargets(s.id,text,undefined,s.controller.signal):[]);if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');const payload={id:s.id,epoch,clientId:client,kind,sealed,attachments,mentionIds,...(kind==='gif_sticker'&&!files.length&&window.FPMessagePreview225?.parse(text)?.kind==='klipy'?{expressionRef:true}:{}),replyId,...(forward?{forward}:{})};
@@ -1234,7 +1272,7 @@
   }
   async function sendSpecial(s,kind,text,files=[]){
     if(!valid(s)||!s.keyReady||s.busy||s.edit||!isAdmin(s,kind))throw Error('GROUP_FORBIDDEN');
-    if(files.some(f=>f.size>8*1024*1024))throw Error('GROUP_ATTACHMENT_LIMIT');
+    if(files.some(f=>f.size>window.FPMediaPolicy230.maxBytes(kind,f.type)))throw Error('GROUP_ATTACHMENT_LIMIT');
     const reply=s.reply;s.busy=true;syncGroupComposer(s);try{await sendOne(s,kind,text,files,null,reply?.id||null);if(valid(s)){if(s.reply===reply&&!s.edit){s.reply=null;s.replyBar.hidden=true;saveDraft(s);}scheduleSync(s,100);}return true;}catch(e){if(valid(s))status(s.error,e);throw e;}finally{if(valid(s)){s.busy=false;syncGroupComposer(s);}}
   }
   async function sendGroupVoice(s,data){const type=(data.blob.type||'audio/webm').split(';')[0];const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';const file=new File([data.blob],'voice.'+ext,{type});file._voice230={duration:data.duration,waveform:data.waveform};try{return await sendSpecial(s,'voice','',[file]);}catch{return false;}}
@@ -1249,7 +1287,8 @@
     const selected=target?.closest?.('[data-attachment230]')?.dataset.attachment230,attachment=row.attachments?.find(f=>String(f.id)===selected)||row.attachments?.[0],meta=row.plain.files?.find(f=>f.id===attachment?.id);
     act('Ответить','↩',()=>composeReply(s,row));
     if(!node.dataset.expression221&&!(meta&&isImage(meta.type))&&row.plain.text)act('Копировать','⧉',async()=>{if(!await window.FPMessageContext216.copyText(row.plain.text))throw Error('CLIPBOARD_FAILED');});
-    if(meta&&isImage(meta.type)){if(!node.dataset.expression221)act('Копировать','⧉',()=>window.FPMessageContext216.copyImage(mediaPayload(s,row,meta,attachment).then(data=>new Blob([data],{type:meta.type}))));act('Сохранить фото','⇩',async()=>{const url=URL.createObjectURL(new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type}));const a=el('a');a.href=url;a.download=safeFileName(meta.name);a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);});}
+    if(meta&&isImage(meta.type)){if(!node.dataset.expression221)act('Копировать','⧉',()=>window.FPMessageContext216.copyImage(mediaPayload(s,row,meta,attachment).then(data=>new Blob([data],{type:meta.type}))));act('Сохранить фото','⇩',async()=>{const blob=new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type});if(valid(s))await window.FPFiles211.saveMedia(blob,meta.name);});}
+    if(meta&&isVideo(meta.type)&&attachment?.kind==='photo_video')act('Сохранить видео','⇩',async()=>{const blob=new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type});if(valid(s))await window.FPFiles211.saveMedia(blob,meta.name);});
     if(isAdmin(s,'forward'))act('Переслать',window.FPForward214?.svg('forward')||'→',()=>forward(s,row),'',()=>forwardEligible(s,row));
     if(canDelete(s,row)||isAdmin(s,'forward'))act('Выбрать',window.FPForward214?.svg('select')||'✓',()=>window.FPMessageSelection230?.start(row.id,row.mine));
     if(row.mine&&row.kind==='text'&&row.epoch===s.epoch)act('Редактировать','✎',()=>composeReply(s,row,true));
@@ -1303,7 +1342,7 @@
       const info=(await K().call('info',{id},c,signal)).group;guard();
       const permissions=info.me?.permissions||[],required=content.kind==='mixed'?[...new Set(content.items.map(x=>x.kind))]:[content.kind];
       if(required.some(k=>!permissions.includes(k))||content.forward&&!permissions.includes('forward'))throw Error('GROUP_FORBIDDEN');
-      if(content.items.some(i=>i.file.size>target.limit))throw Error('GROUP_ATTACHMENT_LIMIT');
+      if(content.items.some(i=>i.file.size>target.limit(i.kind,i.file.type)))throw Error('GROUP_ATTACHMENT_LIMIT');
       epoch=info.membershipRevision;
       if(!K().hasEpoch(id,epoch,c)&&!await K().prepareEpoch(id,epoch,c))throw Error('GROUP_KEY_WAIT');
     }
@@ -1341,9 +1380,19 @@
     const quick=el('div','fp-g230-profile-quick');
     append(quick,button('Уведомления',()=>mute(s),'fp-g230-btn'),button('Поиск',()=>searchMessages(s),'fp-g230-btn'),button('Меню',()=>settings(s),'fp-g230-btn'));
     const tabs=el('div','fp-g230-profile-tabs'),content=el('div','fp-g230-profile-content');append(body,hero,quick,tabs,content);
-    const opts=[['members','Участники'],['media','Медиа'],['voice','Голосовые'],['files','Файлы'],['links','Ссылки']];
-    async function change(key){if(!body.isConnected)return;content.firstElementChild?._dispose230?.();content.replaceChildren();const target=el('div','fp-g230-profile-content-inner');content.append(target);for(const b of tabs.children)b.setAttribute('aria-selected',String(b.dataset.tab===key));if(key==='members')await renderMembers(s,target,true);else await historyView(s,opts.find(x=>x[0]===key)[1],r=>key==='links'?extractLinks(r.plain.text).length>0:r.attachments?.some(f=>f.kind===({media:'photo_video',voice:'voice',files:'files'}[key])),target,key);}
-    for(const [key,label] of opts){const b=button(label,()=>void change(key),'fp-g230-tab');b.dataset.tab=key;b.setAttribute('role','tab');tabs.append(b);}tabs.setAttribute('role','tablist');modal._dispose230=()=>content.firstElementChild?._dispose230?.();await change(initial);
+    const opts=[['members','Участники'],...window.FPRoomMedia191.tabs];
+    async function change(key){
+      if(!body.isConnected)return;
+      content.firstElementChild?._dispose230?.();content.replaceChildren();
+      const target=el('div','fp-g230-profile-content-inner');content.append(target);
+      for(const b of tabs.children)b.setAttribute('aria-selected',String(b.dataset.tab===key));
+      if(key==='members')await renderMembers(s,target,true);
+      else{
+        const catalog=window.FPRoomMedia191.mountCatalog(target,{room:groupStore(s),observerRoot:null,current:()=>target.isConnected&&valid(s),jump:id=>{clearModals();void jump(s,id);},openVisual:item=>viewMedia(s,item.public_id,()=>target.isConnected)},key,{showTabs:false});
+        target._dispose230=()=>catalog.dispose();
+      }
+    }
+    for(const [key,label] of opts){const b=button(label,()=>void change(key),'fp-g230-tab');b.dataset.tab=key;b.setAttribute('role','tab');tabs.append(b);}tabs.setAttribute('role','tablist');modal._dispose230=()=>content.firstElementChild?._dispose230?.();await change(({voice:'audio',files:'file'})[initial]||(opts.some(x=>x[0]===initial)?initial:'members'));
   }
   async function settings(s){
     if(!valid(s))return;const body=sheet('Меню группы');if(!body)return;
@@ -1544,51 +1593,6 @@
     const body=sheet('Уведомления');if(!body)return;const g=groups.find(x=>x.id===s.id),err=el('p','fp-g230-error'),mark=check(body,'Отключить уведомления группы',!!g?.muted);body.append(err);
     mark.onchange=async()=>{try{await call('thread/mute',{id:s.id,muted:mark.checked});await list(true);}catch(e){mark.checked=!mark.checked;status(err,e);}};
   }
-  // Media library deliberately ignores GIF/stickers. Search and library load
-  // only the requested history pages; they never access hidden epochs.
-  function extractLinks(text){return [...new Set(String(text||'').match(/https?:\/\/[^\s<>]+/gi)||[])].map(x=>x.replace(/[.,;!?)]*$/,'')).filter(x=>{try{return ['https:','http:'].includes(new URL(x).protocol);}catch{return false;}});}
-  async function historyView(s,title,filter,host=null,kind=null){
-    const body=host||sheet(title);if(!body)return;const err=el('p','fp-g230-error'),result=el('div',kind==='media'?'fp-g230-media-grid':'fp-g230-history-results');let loading=false,cursor=null,more=true;
-    const sourceIds=new Set();append(body,result,err);
-    const alive=()=>body.isConnected&&valid(s)&&!body.closest('[inert]');
-    const sourceRows=()=>[...sourceIds].map(id=>cachedRow(s,id)).filter(Boolean);
-    const load=action('Загрузить ещё',nextPage,err);
-    async function nextPage(){
-      if(loading||!more||!alive())return;loading=true;
-      try{const data=await historyOwner().scanPage(s.historyAdapter,cursor,s.controller.signal);if(!alive())return;
-        cursor=data.next;more=!!data.more&&!!cursor;const rows=await decodePage(s,data.messages,alive);
-        if(!alive())return;for(const row of rows)sourceIds.add(row.id);paint();
-      }finally{loading=false;load.hidden=!more;}
-    }
-    let observer=null,queue=[],thumbRunning=false,thumbUrls=new Set(),paintRevision=0;
-    function cleanup(){paintRevision++;observer?.disconnect();queue=[];for(const url of thumbUrls)URL.revokeObjectURL(url);thumbUrls.clear();}
-    body._dispose230=()=>{cleanup();sourceIds.clear();};
-    async function pump(){
-      if(thumbRunning)return;thumbRunning=true;
-      try{while(queue.length&&body.isConnected&&valid(s)){const {tile,item,rev}=queue.shift();if(!tile.isConnected||rev!==paintRevision)continue;
-        try{const blob=await item.resolve(new AbortController().signal);if(!tile.isConnected||rev!==paintRevision||!valid(s))continue;
-          const bitmap=await createImageBitmap(blob),canvas=el('canvas'),size=Math.min(bitmap.width,bitmap.height);canvas.width=canvas.height=160;canvas.getContext('2d').drawImage(bitmap,(bitmap.width-size)/2,(bitmap.height-size)/2,size,size,0,0,160,160);bitmap.close();
-          const thumb=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.8));if(!thumb||!tile.isConnected||rev!==paintRevision||!valid(s))continue;
-          const url=URL.createObjectURL(thumb);thumbUrls.add(url);const image=el('img');image.src=url;image.alt='';tile.replaceChildren(image);
-        }catch{}
-      }}finally{thumbRunning=false;}
-    }
-    function paint(){if(!body.isConnected)return;cleanup();result.replaceChildren();if(kind==='media'&&'IntersectionObserver'in window)observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);queue.push({tile:entry.target,item:entry.target._item230,rev:paintRevision});}void pump();},{root:null,rootMargin:'60px'});const rows=sourceRows().sort((a,b)=>b.id-a.id).filter(r=>!r.deleted&&r.plain&&filter(r));
-      const allMedia=kind==='media'?mediaItems(s,sourceRows()):[];
-      for(const r of rows){
-        if(kind==='media'){
-          for(const item of allMedia.filter(i=>i.message_id===r.id)){
-            const tile=button(item.media_kind==='video'?'▶ Видео':'Фото',()=>viewMedia(s,item.public_id,sourceRows()),'fp-g230-library-tile');tile.setAttribute('aria-label',item.name);
-            const source=s.nodes.get(r.id)?.node.querySelector('[data-attachment230="'+item.public_id+'"] img');
-            if(source?.src){const image=el('img');image.src=source.src;image.alt='';tile.replaceChildren(image);}result.append(tile);if(!source?.src&&item.media_kind==='image'){tile._item230=item;observer?.observe(tile);}
-          }
-        }else if(kind==='links'){for(const url of extractLinks(r.plain.text)){const a=el('a','fp-g230-file',url);a.href=url;a.target='_blank';a.rel='noopener noreferrer';result.append(a);}}
-        else result.append(row(r.plain.text||labels[r.kind]||'Сообщение',new Date(r.created).toLocaleString('ru'),()=>{clearModals();jump(s,r.id);}));
-      }
-      if(!result.children.length)result.append(el('p','fp-g230-muted','Пока ничего нет'));
-    }
-    body.append(load);try{await nextPage();}catch(e){if(alive())status(err,e);}
-  }
   function library(s){return groupProfile(s,'media');}
   function searchMessages(s){
     if(!valid(s))return false;clearModals();const adapter=s.historyAdapter;
@@ -1600,7 +1604,7 @@
     if(data?.type!=='group230:changed')return false;
     if(!enabled)return true;
     // Coalesce WebSocket invalidations and fetch authorised data only.
-    if(active?.id===data.groupId){active.needsShare=active.needsShare||data.keys===true;scheduleSync(active,220);}
+    if(active?.id===data.groupId){window.FPRoomMedia191?.invalidate(groupStore(active));active.needsShare=active.needsShare||data.keys===true;scheduleSync(active,220);}
     refreshListSoon();return true;
   }
   async function handlePush(value){
@@ -1653,7 +1657,7 @@
   // Existing sockets deliver immediate invalidations; only a slow visible
   // catalog refresh is used as recovery after missing an event/reconnect.
   setInterval(()=>{if(enabled&&!document.hidden)refreshListSoon();},45000);
-  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,openForwardAuthor:(id,member)=>active&&valid(active)&&active.id===id?openMemberProfile(active,member):false,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,scheduledContext:()=>active&&valid(active)?active.scheduledContext:null,
+  window.FPGroups230=Object.freeze({catalogPage,forwardTargets,forwardTo,forwardDraft,openForwardAuthor:(id,member)=>active&&valid(active)&&active.id===id?openMemberProfile(active,member):false,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,scheduledContext:()=>active&&valid(active)?active.scheduledContext:null,
     activityContext:()=>{const s=active;if(!s||!valid(s))return null;return {roomId:'group230:'+s.id,memberId:s.group?.me?.id,
       canType:()=>valid(s)&&canCompose(s)&&!s.group?.me?.anonymous,
       render:label=>{if(!valid(s)||!s.subtitle)return;s.subtitle.textContent=label||s.baseSubtitle||'Загрузка…';s.subtitle.classList.toggle('fp-typing-label',!!label);}

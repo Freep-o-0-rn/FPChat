@@ -26,14 +26,17 @@ const read=f=>fs.readFileSync(require('node:path').join(__dirname,'..','public',
  const app=read('app.js'),a=app.indexOf('const reloadChatKey230='),b=app.indexOf('function setView(v)',a);
  const disk=new Map(),storage=new Map([['fpchat:account200','a'],['fpchat:device-id','d']]);
  let section='appearance',type='reload',activeGroup=null,groupTab='links',roomTab='video';
- const nav={window:{FPGroups230:{activeId:()=>activeGroup,isOpen:()=>!!activeGroup,reloadPanel:()=>groupTab},FPRoomMedia191:{reloadPanel:()=>roomTab},FPRoomContext170:{pending:()=>null}},
+ const catalogContext={window:{addEventListener(){}}};vm.runInNewContext(read('room-media191.js'),catalogContext);
+ const nav={window:{FPGroups230:{activeId:()=>activeGroup,isOpen:()=>!!activeGroup,reloadPanel:()=>groupTab},FPRoomMedia191:{...catalogContext.window.FPRoomMedia191,reloadPanel:()=>roomTab},FPRoomContext170:{pending:()=>null}},
  state:{view:'chats',roomId:'r'},els:{appRoot:{dataset:{pane:'list'}}},STORAGE:{deviceId:'fpchat:device-id'},
  document:{querySelector:()=>({dataset:{page:section}})},localStorage:{getItem:k=>storage.get(k)},sessionStorage:{getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v),removeItem:k=>disk.delete(k)},performance:{getEntriesByType:()=>[{type}]},parseChat:()=>null};
  const c=vm.createContext(nav);vm.runInContext('let navigationEpoch207=0;'+app.slice(a,b),c);
  const run=s=>vm.runInContext(s,c);
  run("rememberReloadChat230('room','r');checkpointReload230()");assert.equal(run('readReloadChat230().panel'),'video');
+ roomTab='links';run('checkpointReload230()');assert.equal(run('readReloadChat230().panel'),'links');
  roomTab='unsafe';run('checkpointReload230()');assert.equal(run('readReloadChat230().panel'),undefined);
  nav.state.roomId=null;activeGroup='g';run("rememberReloadChat230('group','g');checkpointReload230()");assert.equal(run('readReloadChat230().panel'),'links');
+ for(const kind of ['image','video','file','audio','checklist']){groupTab=kind;run('checkpointReload230()');assert.equal(run('readReloadChat230().panel'),kind);}
  activeGroup=null;nav.state.view='settings';run('checkpointReload230()');assert.equal(run('readReloadChat230().page'),'appearance');
  section='devices218-detail';run('checkpointReload230()');assert.equal(run('readReloadChat230().page'),'main','unsafe detail falls back to main');
  type='navigate';assert.equal(run('readReloadChat230()'),null);type='reload';storage.set('fpchat:account200','b');assert.equal(run('readReloadChat230()'),null);

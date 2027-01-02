@@ -466,18 +466,6 @@
     return map[String(mime || '').toLowerCase()] || 'jpg';
   }
 
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  }
-
   function createSaveProgress(stateForSave) {
     const tile = stateForSave?.mediaIndex == null
       ? null
@@ -578,23 +566,7 @@
       );
       const extension = extensionForMime(item?.mime_type || blob.type);
       const filename = `FPChat-${stateForSave.messageId}-${stateForSave.mediaIndex + 1}.${extension}`;
-      const file = new File([blob], filename, { type: item?.mime_type || blob.type || 'image/jpeg' });
-      const isMobile = window.matchMedia(MOBILE_QUERY).matches;
-
-      if (isMobile && navigator.share && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file] });
-          progress?.success();
-          return true;
-        } catch (error) {
-          if (error?.name === 'AbortError') {
-            progress?.cancel();
-            return false;
-          }
-        }
-      }
-
-      downloadBlob(blob, filename);
+      if(!await window.FPFiles211.saveMedia(blob,filename)){progress?.cancel();return false;}
       progress?.success();
       return true;
     } catch {

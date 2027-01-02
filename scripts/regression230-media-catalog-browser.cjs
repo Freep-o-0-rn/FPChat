@@ -1,0 +1,64 @@
+'use strict';
+// Real browser, real group encryption, shared catalog and large attachment.
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {run}=require('./browser-harness174.cjs'),wizard=require('./account-registration-steps.cjs');
+process.env.FPCHAT_GROUPS230_DEV='1';
+run(async({newClient,origin,errors})=>{
+  const p=await newClient(async page=>{await page.setViewportSize({width:390,height:844});});
+  await p.goto(origin+'/account?mode=register');
+  await wizard.fill(p,'CatalogUser','cataloguser230','demo456','Какая была первая игра?','тестовая фраза');
+  await p.click('button[type=submit]');await p.waitForURL(origin+'/',{timeout:30000});
+  await p.waitForFunction(()=>window.FPGroups230?.enabled()&&!document.getElementById('bootHold152'));
+  const id=await p.evaluate(async()=>{
+    await FPGroupCrypto230.identity();
+    const {group}=await FPGroupCrypto230.call('create',{title:'Каталог 230',type:'open',history:'hidden'});
+    await FPGroups230.open(group.id);return group.id;
+  });
+  await p.waitForFunction(()=>document.querySelector('.fp-g230-composer')?.dataset.groupReady230==='1');
+  const root=p.locator('#mediaPreviewRoot'),png=await p.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=24;canvas.getContext('2d').fillRect(0,0,32,24);return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await p.evaluate(()=>FPStorage167.setAutoload('image',false));
+  const uploads=[];p.on('request',r=>{if(r.url().includes('/groups230/attachment/')){const b=r.postDataJSON();uploads.push({route:r.url().split('/').at(-1),body:{thumbnail:b.thumbnail===true?true:typeof b.thumbnail==='string'?'sealed':undefined,authorizeOnly:b.authorizeOnly,offset:b.offset}});}});
+  await p.locator('#groupMediaInput230').setInputFiles({name:'catalog.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await root.locator('.media-caption-input').fill('Фото https://example.test/catalog');
+  await root.locator('.media-send-btn').click();
+  await p.getByText('Фото https://example.test/catalog',{exact:true}).waitFor();
+  await p.locator('.fp-g230-identity').click();
+  const tabs=p.locator('.fp-g230-profile-modal');
+  for(const name of ['Участники','Медиа','Фото','Видео','Файлы','Голосовые','Списки','Ссылки'])assert.equal(await tabs.getByRole('tab',{name,exact:true}).count(),1);
+  await tabs.getByRole('tab',{name:'Фото',exact:true}).click();
+  await tabs.locator('.fp-media191-tile img').waitFor();
+  await p.waitForFunction(()=>document.querySelector('.fp-media191-tile img')?.naturalWidth===32);
+  assert(uploads.some(x=>x.route==='upload'&&typeof x.body.thumbnail==='string'));
+  assert(uploads.some(x=>x.route==='get'&&x.body.thumbnail===true));
+  assert(!uploads.some(x=>x.route==='get'&&!x.body.thumbnail&&!x.body.authorizeOnly));
+  await tabs.getByRole('tab',{name:'Видео',exact:true}).click();await tabs.getByText('Здесь пока ничего нет').waitFor();
+  await tabs.getByRole('tab',{name:'Ссылки',exact:true}).click();await tabs.getByRole('link',{name:'Открыть ссылку'}).waitFor();
+  assert.equal(await tabs.getByRole('link',{name:'Открыть ссылку'}).getAttribute('href'),'https://example.test/catalog');
+  await tabs.getByRole('tab',{name:'Фото',exact:true}).click();
+  await p.reload();await tabs.getByRole('tab',{name:'Фото',exact:true}).waitFor();
+  assert.equal(await tabs.getByRole('tab',{name:'Фото',exact:true}).getAttribute('aria-selected'),'true');
+  await tabs.getByRole('button',{name:'catalog.png'}).click();
+  const viewer=p.locator('#mediaViewerRoot .fp-gallery134');
+  await viewer.locator('[data-slot=current] img').waitFor();
+  const [photoDownload]=await Promise.all([p.waitForEvent('download'),viewer.locator('[data-action=download]').click()]);
+  assert.equal(fs.readFileSync(await photoDownload.path()).compare(Buffer.from(png,'base64')),0);
+  await viewer.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await tabs.getByRole('button',{name:'Назад'}).click();
+  console.log('PASS 230.0.18 actual encrypted thumbnail without original download, shared filters, links, F5, original photo saving and viewer return');
+  // Send through the real preview and download through the ordinary group file card.
+  const large=Buffer.alloc(9*1024*1024,73);
+  await p.locator('#groupDocumentInput230').setInputFiles({name:'large-catalog.bin',mimeType:'application/octet-stream',buffer:large});
+  await root.locator('.media-caption-input').fill('Большой документ');
+  await root.locator('.media-send-btn').click();
+  const card=p.getByRole('button',{name:'Скачать large-catalog.bin'});await card.waitFor({timeout:90000});
+  const [download]=await Promise.all([p.waitForEvent('download',{timeout:90000}),card.click()]);
+  assert.equal(fs.readFileSync(await download.path()).compare(large),0);
+  assert(uploads.some(x=>x.route==='start'));assert(uploads.filter(x=>x.route==='chunk').length>=2);
+  assert(uploads.filter(x=>x.route==='get'&&x.body.offset!==undefined).length>=2);
+  await p.locator('.fp-g230-identity').click();await tabs.getByRole('tab',{name:'Файлы',exact:true}).click();
+  await tabs.getByRole('button',{name:/large-catalog.bin/}).waitFor();
+  console.log('PASS 230.0.18 browser large encrypted document upload, download bytes, group catalog');
+  assert.deepEqual(errors,[]);
+}).catch(e=>{console.error(e);process.exitCode=1;});

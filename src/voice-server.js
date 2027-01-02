@@ -6,7 +6,7 @@ function installVoiceServer({accountGuard=(req,res,next)=>next(), app, db, q, up
   if (app.__fpVoiceInstalled) return;
   app.__fpVoiceInstalled = true;
 
-  const MAX_VOICE_BYTES = 25 * 1024 * 1024;
+  const MAX_VOICE_BYTES = require('../public/media-policy230').limits.audio + 28;
   const MIN_DURATION_SECONDS = 0.65;
   const MAX_DURATION_SECONDS = 600.5;
   const MAX_META_TEXT = 32 * 1024;

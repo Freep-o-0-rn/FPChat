@@ -24,12 +24,13 @@ const K={
     if(route==='attachment/get')return {sealed:'fixture'};
     throw Error(route);
   },
+  downloadAttachment:async()=>'fixture',
   openMessage:async(_id,m)=>m.plain,
   openField:async(_id,kind,f)=>kind==='location'?JSON.parse(f.ciphertext):f.ciphertext,
   openFile:async()=>new Uint8Array([1,2,3]),
 };
 const FPGroups230={forwardTo:async(id,job,content)=>sent.push({id,job,content})};
-const window={FPGroupCrypto230:K,FPGroups230,FPSendManager177:{dispatch:fn=>fn()},FPMessagePreview225:preview,addEventListener(){}};
+const window={FPMediaPolicy230:require('../public/media-policy230'),FPGroupCrypto230:K,FPGroups230,FPSendManager177:{dispatch:fn=>fn()},FPMessagePreview225:preview,addEventListener(){}};
 const sandbox={window,FPGroups230,FPMessagePreview225:preview,localStorage:local,document:{readyState:'loading',addEventListener(){}},
   MutationObserver:class{},crypto:{randomUUID:uuid},DOMException,Blob,File,AbortController,setTimeout,
   STORAGE:{get:()=>({deviceId:'actor'}),roomState:id=>id},getRoomKey:async()=>roomKey,encryptText:encrypt,decryptText:async(_iv,text)=>text,
@@ -88,7 +89,7 @@ function groupMessage(type,plain,extra={}){return {id:1,kind:type==='live_locati
   const origin={v:1,author:'Original',username:'publicuser',source:{groupId:'original',messageId:100}};
   assert.deepEqual(json(await originDescriptor('direct',{message:{...roomMessage('text'),forward_iv214:'fixture-iv',forward_ciphertext214:JSON.stringify(origin)}},roomKey,false)),origin);
   assert.deepEqual(json(await originDescriptor('direct',{message:roomMessage('text')},roomKey,true)),prior);
-  fixtures.get('group230:g').message.plain.files[0].size=9*1024*1024;
+  fixtures.get('group230:g').message.plain.files[0].size=11*1024*1024;
   const before=sent.length;await assert.rejects(toGroup(d,j,signal),/GROUP_ATTACHMENT_LIMIT/);assert.equal(sent.length,before);
   console.log('PASS 230.0.17 shared checklist/location snapshots, preserved author and original, mixed media metadata, size preflight');
   // The actual job runner continues other recipients after one target fails,

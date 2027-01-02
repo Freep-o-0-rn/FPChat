@@ -90,7 +90,7 @@
         return {group_kind:f.kind,media_kind:kind,mime_type:meta.type,name:meta.name,
           duration_seconds:meta.duration,waveform:meta.waveform,width:meta.width,height:meta.height,size_bytes:meta.size,
           async resolve(){
-            const {sealed}=await K().call('attachment/get',{id:group,attachmentId:f.id},c,signal);
+            const sealed=await K().downloadAttachment(group,f,c,signal);
             await K().fetchKeys(group,[m.epoch],c);
             return new Blob([await K().openFile(group,m,meta.token,sealed,c)],{type:meta.type});
           }};
@@ -301,7 +301,7 @@
   function humanError(s){
     if(/FORWARD_FORBIDDEN/.test(s))return 'Автор запретил пересылку';
     if(/ACTOR_MISMATCH/.test(s))return 'Чаты привязаны к разным профилям';
-    if(/GROUP_ATTACHMENT_LIMIT/.test(s))return 'В группе размер файла ограничен 8 МБ';
+    if(/GROUP_ATTACHMENT_LIMIT/.test(s))return 'Превышен допустимый размер или количество вложений';
     if(/FORWARD_TYPE/.test(s))return 'Тип или состав пересылаемого сообщения изменился';
     if(/GROUP_SLOW_MODE/.test(s))return 'Подождите, в группе включён медленный режим';
     if(/GROUP_KEY|GROUP_EPOCH/.test(s))return 'Ключ группы обновляется. Повторите позже';
@@ -466,13 +466,13 @@
         expression?.kind==='sticker'||FPMessagePreview225.isGIFMedia(item,text)?'gif_sticker':'photo_video');
     const kinds=new Set((m.media||[]).map(classify));
     const kind=structured?.kind||(kinds.size>1?'mixed':kinds.size===1?[...kinds][0]:m.kind||(expression?.kind==='klipy'?'gif_sticker':'text'));
-    if((m.media||[]).some(item=>item.size_bytes>8*1024*1024))throw Error('GROUP_ATTACHMENT_LIMIT');
+    if((m.media||[]).some(item=>item.size_bytes>window.FPMediaPolicy230.maxBytes(item.media_kind,item.mime_type)))throw Error('GROUP_ATTACHMENT_LIMIT');
     for(const item of m.media||[]){
       guard();const itemKind=classify(item);
-      if(item.size_bytes>8*1024*1024)throw Error('GROUP_ATTACHMENT_LIMIT');
+      if(item.size_bytes>window.FPMediaPolicy230.maxBytes(item.media_kind,item.mime_type))throw Error('GROUP_ATTACHMENT_LIMIT');
       const base='/api/media/'+encodeURIComponent(item.public_id),query=item.resolve?'':'?deviceId='+encodeURIComponent(device(d.source));
       const blob=item.resolve?await item.resolve():await readEncryptedMedia174(base+'/blob'+query,item.mime_type,k,{signal});
-      if(blob.size>8*1024*1024)throw Error('GROUP_ATTACHMENT_LIMIT');
+      if(blob.size>window.FPMediaPolicy230.maxBytes(item.media_kind,item.mime_type))throw Error('GROUP_ATTACHMENT_LIMIT');
       const name=item.name||(item.original_name_iv?await decryptText(item.original_name_iv,item.original_name_ciphertext,k):'Медиа');
       let waveform=item.waveform;
       if(itemKind==='voice'&&!item.resolve){

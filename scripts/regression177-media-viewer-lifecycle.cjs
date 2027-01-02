@@ -67,7 +67,7 @@ assert(manager.includes('closeViewer(viewer, closeWorker)'), 'viewer close deleg
 assert(manager.includes('currentViewer()'), 'viewer current identity query missing');
 assert(manager.includes('isViewerActive(viewer)'), 'viewer active identity query missing');
 const viewerStart = manager.indexOf('  openViewer(viewer, openWorker) {');
-const viewerEnd = manager.indexOf('\n  async libraryPage(', viewerStart);
+const viewerEnd = manager.indexOf('\n  extractLinks(', viewerStart);
 assert(viewerStart >= 0 && viewerEnd > viewerStart, 'viewer delegation boundary missing');
 const viewerBoundary = manager.slice(viewerStart, viewerEnd);
 for (const forbidden of [
@@ -95,6 +95,14 @@ assert(viewerBoundary.includes('this.#releaseViewerCleanup(target)'));
 assert(functionSource(gallery,'mountSlot').includes('container.dataset.publicId===publicId&&container.firstChild'));
 assert(functionSource(gallery,'navigateGallery').includes('await extend191(v,direction);if(!live191(v)'));
 assert(functionSource(gallery,'navigateGallery').includes('currentOverlay() !== overlay'));
+// Step 6 intentionally delegates saving to the common file owner. Keep
+// unrelated frozen viewer/gesture checks, and assert the new ownership.
+const files=read('public/files211.js'),groups=read('public/groups230.js');
+assert(functionSource(context,'saveSelectedPhoto').includes('window.FPFiles211.saveMedia'));
+assert(contextFix.includes('window.FPFiles211.saveMedia'));
+assert(functionSource(gallery,'download191').includes('window.FPFiles211.saveMedia'));
+assert(groups.includes('window.FPFiles211.saveMedia'));
+assert(files.includes('function downloadBlob(blob,name)')&&files.includes('async function saveMedia(blob,name)'));
 const FROZEN = Object.freeze({
   gallery: {
     mountSlot: '88ef54a53a706b79',
@@ -104,13 +112,9 @@ const FROZEN = Object.freeze({
     navigateGallery: '3b9d41d94d5547ec'
   },
   context: {
-    downloadBlob: '1cb886538cd0d077',
-    createSaveProgress: '5a64c79657dc190d',
-    saveSelectedPhoto: '5d534e1a698b9047'
+    createSaveProgress: '5a64c79657dc190d'
   },
-  contextFix: {
-    download: 'fcaf9e718a118f05'
-  },
+  contextFix: {},
   legacyApp: {
     openMediaViewer: 'c1232c8f66836201',
     renderMediaViewer: 'e89130e650994f54',
@@ -134,4 +138,4 @@ for (const [name, expected] of Object.entries(FROZEN.legacyApp)) {
 console.log('PASS MediaManager177 owns only media-viewer open/close identity delegation');
 console.log('PASS viewer I/O/save guards preserved; photo binding/navigation and passive 186 observations pinned');
 console.log('PASS message-context independent close entry delegates to the viewer owner');
-console.log('PASS existing photo/video save and download mechanisms are unchanged');
+console.log('PASS photo/video saving delegates to the common file owner');

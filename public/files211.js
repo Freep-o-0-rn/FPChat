@@ -44,6 +44,20 @@ function previewMarkup(file){
 function cardMarkup(item,index){
  return '<button type="button" class="fp-file211-card" data-file-index="'+Number(index)+'" aria-label="Скачать файл"><span class="fp-file211-icon">'+markup('file')+'</span><span class="fp-file211-copy"><strong>Файл</strong><small>'+safeText(size(item.size_bytes))+'</small></span><span class="fp-file211-download">'+markup('download')+'</span></button>';
 }
+// Common original-byte download and mobile share path. The file card
+// deliberately uses download only, whereas a photo/video may use native Share.
+function downloadBlob(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=cleanName(name);
+ a.style.display='none';document.body.append(a);
+ try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+}
+async function saveMedia(blob,name){
+ const file=new File([blob],cleanName(name),{type:blob.type||'application/octet-stream'});
+ if(window.matchMedia('(max-width:900px)').matches&&navigator.share&&navigator.canShare?.({files:[file]})){
+   try{await navigator.share({files:[file]});return true;}catch(error){if(error?.name==='AbortError')return false;}
+ }
+ downloadBlob(blob,name);return true;
+}
 let activeDownload=null;
 function mount(row,media,view,message){
  const active=()=>row.isConnected&&(view.group230?view.group230.current():isRoomViewCurrent170(view))&&!view.context?.signal?.aborted&&!row.dataset.fpEvicted174;
@@ -69,9 +83,7 @@ function mount(row,media,view,message){
        }
        if(!active())return;
        if((!view.group230||item.size_bytes!=null)&&blob.size!==Number(item.size_bytes))throw Error('file size mismatch');
-       const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;
-       a.style.display='none';document.body.append(a);
-       try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+       downloadBlob(blob,name);
        detail.textContent=label(name,blob.size);
        if(!view.group230&&row.dataset.incoming==='1'&&row.dataset.read!=='1')markMessageRead(message.id);
      }catch{if(active())detail.textContent='Не удалось скачать. Повторить';}
@@ -79,5 +91,5 @@ function mount(row,media,view,message){
    });
  }
 }
-window.FPFiles211=Object.freeze({icon,filename,size,previewMarkup,cardMarkup,mount});
+window.FPFiles211=Object.freeze({icon,filename,size,previewMarkup,cardMarkup,mount,downloadBlob,saveMedia});
 })();

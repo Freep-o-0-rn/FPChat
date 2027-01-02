@@ -25,6 +25,8 @@ function installMediaLibrary191({app,db,q}){
  }
  const source=db.prepare(select+" AND "+filters.media+" AND a.public_id=?");
  const checklist=db.prepare("SELECT m.id AS message_id,m.created_at,m.ciphertext,m.iv,p.display_name AS sender_name,c.mode,c.revision,json_array_length(c.items_json) AS total,(SELECT COUNT(*) FROM json_each(c.items_json) i WHERE json_extract(i.value,'$.checked')=1) AS checked FROM message_checklists c JOIN messages m ON m.id=c.message_id AND m.room_id=c.room_id JOIN participants p ON p.id=m.sender_id WHERE c.room_id=? AND "+visible+" AND m.id<? ORDER BY m.id DESC LIMIT ?");
+ // URLs stay encrypted; the client scans bounded pages of accessible bodies.
+ const links=db.prepare("SELECT m.id AS message_id,m.created_at,m.ciphertext,m.iv,p.display_name AS sender_name FROM messages m JOIN participants p ON p.id=m.sender_id WHERE "+visible+" AND m.id<? ORDER BY m.id DESC LIMIT ?");
  const mediaDto=({sender_device_id,...r},device)=>({...r,canDeleteForAll:sender_device_id===device,__fpMessageId:r.message_id,__fpMediaOrder:r.file_order,thumbnail_url:['audio','file'].includes(r.media_kind)?null:'/api/media/'+encodeURIComponent(r.public_id)+'/thumb'});
  function read(room,device,kind,dir,anchor,limit){
    const result=query(kind,dir,!!anchor).all(room,room,device,...(anchor||[]),limit+1);
@@ -38,10 +40,10 @@ function installMediaLibrary191({app,db,q}){
    const kind=String(req.query.kind||'media'),dir=String(req.query.direction||'older');
    const limit=Math.min(60,Math.max(1,Number.parseInt(req.query.limit,10)||60));
    res.setHeader('Cache-Control','no-store');
-   if(kind==='checklist'){
+   if(kind==='checklist'||kind==='links'){
      const before=req.query.cursor==null?Number.MAX_SAFE_INTEGER:Number(req.query.cursor);
      if(!Number.isSafeInteger(before)||before<=0||req.query.around||dir!=='older')return res.status(400).json({ok:false,error:'invalid checklist cursor'});
-     const rows=checklist.all(room.id,room.id,device,before,limit+1),items=rows.slice(0,limit);
+     const rows=kind==='links'?links.all(room.id,device,before,limit+1):checklist.all(room.id,room.id,device,before,limit+1),items=rows.slice(0,limit);
      return res.json({ok:true,items,hasMore:rows.length>limit,nextCursor:items.length?String(items.at(-1).message_id):null});
    }
    if(!Object.hasOwn(filters,kind)||!['older','newer'].includes(dir))return res.status(400).json({ok:false,error:'invalid kind or direction'});

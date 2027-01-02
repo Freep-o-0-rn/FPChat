@@ -171,16 +171,15 @@
   }
 
   function ext(mime) { return ({'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','video/x-m4v':'m4v'})[String(mime || '').toLowerCase()] || 'mp4'; }
-  function download(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href=u; a.download=name; a.style.display='none'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u),1500); }
+
 
   async function saveVideo(s) {
     const key = `${s.messageId}:${s.index}`; if (videoSaves.has(key)) return; videoSaves.add(key);
     const progress = videoCache.get(key)?.done ? null : videoProgress(s.original, s.index);
     try {
       const { blob, item } = await videoBlob(s.messageId, s.index, (v) => progress?.set(v)); progress?.done();
-      const mime = item?.mime_type || blob.type || 'video/mp4'; const name = `FPChat-${s.messageId}-${s.index + 1}.${ext(mime)}`; const file = new File([blob], name, { type:mime });
-      if (window.matchMedia(MOBILE).matches && navigator.share && navigator.canShare?.({ files:[file] })) { try { await navigator.share({ files:[file] }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-      download(blob, name); toast('video', true);
+      const mime = item?.mime_type || blob.type || 'video/mp4'; const name = `FPChat-${s.messageId}-${s.index + 1}.${ext(mime)}`;
+      if(await window.FPFiles211.saveMedia(blob,name))toast('video', true);
     } catch { progress?.fail(); toast('video', false); } finally { videoSaves.delete(key); }
   }
 

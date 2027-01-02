@@ -182,13 +182,13 @@
   // Synthetic cache keys are never fetched or exposed through the fetch
   // wrapper. Only authenticated group attachment reads can use this API.
   function groupInfo230(value){
-    try{const url=new URL(typeof value==='string'?value:value.url,location.href);const match=url.pathname.match(/^\/__fpchat_cache230\/([a-f0-9-]{36})\/(image|video|audio|file|gif|sticker)$/i);
+    try{const url=new URL(typeof value==='string'?value:value.url,location.href);const match=url.pathname.match(/^\/__fpchat_cache230\/([a-f0-9-]{36})\/(image-thumb|video-thumb|image|video|audio|file|gif|sticker)$/i);
       if(url.origin!==location.origin||!match||url.search||url.hash)return null;
-      return {url:url.href,publicId:match[1],kind:match[2].toLowerCase(),endpoint:'blob',request:new Request(url.href)};
+      return {url:url.href,publicId:match[1],kind:match[2].toLowerCase().replace(/-thumb$/,''),endpoint:match[2].endsWith('-thumb')?'thumb':'blob',request:new Request(url.href)};
     }catch{return null;}
   }
-  async function groupCipher230({attachmentId,kind,authorize,download,current}){
-    const info=groupInfo230('/__fpchat_cache230/'+attachmentId+'/'+normalizeKind(kind));
+  async function groupCipher230({attachmentId,kind,thumbnail=false,authorize,download,current}){
+    const info=groupInfo230('/__fpchat_cache230/'+attachmentId+'/'+(normalizeKind(kind)+(thumbnail?'-thumb':'')));
     const live=()=>Boolean(current?.())&&!cacheClearing();
     if(!live())throw Error('GROUP_MEDIA_CANCELLED');
     let cache=null,cached=null;

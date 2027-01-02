@@ -23,6 +23,33 @@
     const res=await C().api('groups230/'+route,{...body,principal:c.a.principal},signal,onProgress);
     guard(c);return res;
   }
+  async function uploadAttachment(body,c=context(),signal=null,onProgress=null){
+    const P=window.FPMediaPolicy230,{sealed,...metadata}=body;
+    if(sealed.length<=P.packedBytes(P.legacyBytes))return call('attachment/upload',body,c,signal,onProgress);
+    const {attachmentId}=await call('attachment/start',{...metadata,size:sealed.length},c,signal);
+    try{
+      for(let offset=0;offset<sealed.length;){
+        guard(c);if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+        const data=sealed.slice(offset,offset+P.chunkBytes);
+        const result=await call('attachment/chunk',{id:body.id,attachmentId,offset,data},c,signal,(loaded,wire)=>{if(wire)onProgress?.(offset+Math.min(1,loaded/wire)*data.length,sealed.length);});
+        if(result.offset!==offset+data.length||result.complete!==(result.offset===sealed.length))throw Error('GROUP_ATTACHMENT');
+        offset=result.offset;onProgress?.(offset,sealed.length);
+      }
+      return {attachmentId};
+    }catch(error){try{await call('attachment/cancel',{id:body.id,attachmentId},c);}catch{}throw error;}
+  }
+  async function downloadAttachment(id,attachment,c=context(),signal=null,thumbnail=false){
+    const P=window.FPMediaPolicy230,{id:attachmentId,size}=attachment;
+    if(thumbnail||!size||size<=P.packedBytes(P.legacyBytes))return (await call('attachment/get',{id,attachmentId,...(thumbnail?{thumbnail:true}:{})},c,signal)).sealed;
+    const parts=[];
+    for(let offset=0;offset<size;){
+      guard(c);if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+      const result=await call('attachment/get',{id,attachmentId,offset},c,signal);
+      if(result.size!==size||typeof result.data!=='string'||result.data.length!==Math.min(P.chunkBytes,size-offset)||result.offset!==offset+result.data.length)throw Error('GROUP_ATTACHMENT');
+      parts.push(result.data);offset=result.offset;
+    }
+    return parts.join('');
+  }
   async function localGuestKey(c){
     const db=await new Promise((yes,no)=>{const r=indexedDB.open('fpchat-groups230-device',1);r.onupgradeneeded=()=>r.result.createObjectStore('keys');r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
     try{
@@ -149,5 +176,5 @@
   window.addEventListener('fpchat:account-change',()=>{if(scope!==owner(actor()))purge();});
   window.addEventListener('pagehide',purge);
   window.addEventListener('storage',e=>{if(['fpchat:account200','fpchat:device-id'].includes(e.key))purge();});
-  window.FPGroupCrypto230=Object.freeze({call,identity,context,prepareEpoch,fetchKeys,hasEpoch:(g,e,c=context())=>{guard(c);return epochCache.has(keyId(g,e));},sealMessage,openMessage,sealFile,openFile,sealField,openField,sealDraft,openDraft,forget,purge});
+  window.FPGroupCrypto230=Object.freeze({call,uploadAttachment,downloadAttachment,identity,context,prepareEpoch,fetchKeys,hasEpoch:(g,e,c=context())=>{guard(c);return epochCache.has(keyId(g,e));},sealMessage,openMessage,sealFile,openFile,sealField,openField,sealDraft,openDraft,forget,purge});
 })();

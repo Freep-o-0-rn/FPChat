@@ -4,8 +4,9 @@
 const crypto=require('node:crypto');
 const fs=require('node:fs');
 const path=require('node:path');
+const policy=require('../public/media-policy230');
 const KIND=['photo_video','files','voice','gif_sticker'];
-const MAX_FILE=8*1024*1024,MAX_BODY=48*1024,MAX_PAGE=50,DAY=86400000;
+const MAX_FILE=policy.legacyBytes,MAX_THUMB=policy.thumbnailBytes,MAX_BODY=48*1024,MAX_PAGE=50,DAY=86400000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const EMOJI=['😂','❤️','👍','👎','🔥','🥰','👏','😮','😢','🎉','🤔','😍','😡','😁','🙏','💯'];
 const random=()=>crypto.randomUUID();
@@ -92,6 +93,8 @@ function ensureMessaging(db){
       muted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(group_id,member_id)
     );
   `);
+  if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="complete"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN complete INTEGER NOT NULL DEFAULT 1");
+  if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="thumb_size"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN thumb_size INTEGER NOT NULL DEFAULT 0");
   if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="scheduled"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 0");
   if(!db.prepare("PRAGMA table_info(group_scheduled230)").all().some(c=>c.name==="mentions"))db.exec("ALTER TABLE group_scheduled230 ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]'");
   // Consume legacy single shared pin atomically; restarts must not recreate a removed pin.
@@ -107,6 +110,8 @@ function installMessaging(ctx){
   const dir=path.resolve(process.env.FPCHAT_UPLOAD_DIR||path.join(__dirname,'../data/uploads'),'groups230');
   fs.mkdirSync(dir,{recursive:true});
   const fileName=id=>path.join(dir,id+'.bin');
+  const thumbName=id=>path.join(dir,id+'.thumb');
+  const unlinkAttachment=id=>{for(const name of [fileName(id),thumbName(id)])try{fs.unlinkSync(name);}catch{}};
   function int(v,min=1,max=Number.MAX_SAFE_INTEGER){check(Number.isSafeInteger(v)&&v>=min&&v<=max,'GROUP_VALUE');return v;}
   function uuid(v){check(typeof v==='string'&&UUID.test(v),'GROUP_VALUE');return v;}
   function packed(v,max,min=16){
@@ -168,7 +173,7 @@ function installMessaging(ctx){
       JOIN group_members230 x ON x.id=r.member_id AND x.group_id=?
       WHERE r.message_id=? AND x.active=1 AND x.anonymous=0 ORDER BY r.member_id`).all(g.id,row.id):[];
     for(const reaction of reactions)reaction.memberIds=samples.filter(x=>x.emoji===reaction.emoji).slice(0,3).map(x=>x.member_id);
-    const attachments=row.deleted?[]:sql('SELECT id,kind,size FROM group_attachments230 WHERE message_id=? ORDER BY rowid').all(row.id);
+    const attachments=row.deleted?[]:sql('SELECT id,kind,size,thumb_size FROM group_attachments230 WHERE message_id=? ORDER BY rowid').all(row.id);
     const read=mine?sql('SELECT count(*) n FROM group_reads230 WHERE message_id=?').get(row.id).n:0;
     const unread=!mine&&!row.deleted&&!sql('SELECT 1 FROM group_reads230 WHERE message_id=? AND member_id=?').get(row.id,m.id);
     const reader=mine&&read===1?sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=?').get(row.id):null;
@@ -285,6 +290,44 @@ function installMessaging(ctx){
     const first=rows[0]?.id??(before??after??0),last=rows.at(-1)?.id??first;
     return {messages:rows.map(r=>dto(g,m,r)),hasOlder:!!sql('SELECT 1 FROM group_messages230 WHERE group_id=? AND epoch>=? AND id<? LIMIT 1').get(g.id,m.history_floor,first),
       hasNewer:!!sql('SELECT 1 FROM group_messages230 WHERE group_id=? AND epoch>=? AND id>? LIMIT 1').get(g.id,m.history_floor,last)};
+  }));
+  // The catalog uses the same visibility boundary as history, but searches
+  // indexed attachment metadata rather than decrypting every message.
+  // Photo/video subtype and links remain encrypted and are filtered locally.
+  route('thread/library',(a,b)=>tx(()=>{
+    const {g,m}=getMember(a,b),limit=b.limit===undefined?MAX_PAGE:int(b.limit,1,60);
+    const kind=b.kind||'media',direction=b.direction||'older';
+    check(['media','image','video','audio','file','checklist','links'].includes(kind)&&['older','newer'].includes(direction),'GROUP_VALUE');
+    const attachmentKind={media:'photo_video',image:'photo_video',video:'photo_video',audio:'voice',file:'files'}[kind];
+    const filter=attachmentKind?" AND EXISTS (SELECT 1 FROM group_attachments230 f WHERE f.message_id=x.id AND f.kind='"+attachmentKind+"')":kind==='checklist'?" AND x.kind='checklist'":"";
+    const base="SELECT x.* FROM group_messages230 x WHERE x.group_id=? AND x.epoch>=? AND x.deleted=0"+filter;
+    const item=r=>{
+      const result=dto(g,m,r);
+      if(kind==='checklist'){const list=structured.result(g,m,r).checklist;if(list)result.catalogChecklist={total:list.items.length,checked:list.items.filter(i=>i.checked===true).length};}
+      return result;
+    };
+    const read=(dir,anchor,count)=>sql(base+(anchor===null?'':' AND x.id'+(dir==='newer'?'>':'<')+'?')+' ORDER BY x.id '+(dir==='newer'?'ASC':'DESC')+' LIMIT ?').all(g.id,m.history_floor,...(anchor===null?[]:[anchor]),count+1);
+    if(b.around!==undefined){
+      check(kind==='media'&&b.cursor===undefined,'GROUP_VALUE');
+      const f=sql("SELECT message_id FROM group_attachments230 WHERE id=? AND group_id=? AND kind='photo_video'").get(uuid(b.around),g.id);
+      check(f?.message_id,'GROUP_ATTACHMENT_NOT_FOUND',404);
+      const center=visible(g,m,f.message_id),half=Math.floor((limit-1)/2);
+      const left=read('older',center.id,half),right=read('newer',center.id,limit-1-half);
+      const rows=[...left.slice(0,half).reverse(),center,...right.slice(0,limit-1-half)];
+      return {messages:rows.map(item),hasOlder:left.length>half,hasNewer:right.length>limit-1-half,olderCursor:String(rows[0].id),newerCursor:String(rows.at(-1).id)};
+    }
+    const anchor=b.cursor===undefined?null:int(Number(b.cursor));
+    const result=read(direction,anchor,limit),rows=[];
+    let slots=0;
+    for(const row of result){
+      const count=attachmentKind?sql('SELECT count(*) n FROM group_attachments230 WHERE message_id=? AND kind=?').get(row.id,attachmentKind).n:1;
+      // Preserve whole albums at a page edge; a large album is never split
+      // or silently lost by the message-level cursor.
+      if(rows.length&&slots+count>limit)break;
+      rows.push(row);slots+=count;
+      if(slots>=limit)break;
+    }
+    return {messages:rows.map(item),hasMore:result.length>rows.length,nextCursor:rows.length?String(rows.at(-1).id):null};
   }));
   function mentionIds(g,m,ids){
     if(ids===undefined)return [];
@@ -408,13 +451,13 @@ function installMessaging(ctx){
     packed(b.sealed,MAX_BODY);
     const initial=structured.initial(g,m,kind,e,b.structured,!!b.forward);
     const files=b.attachments??[];
-    check(Array.isArray(files)&&files.length<=10&&new Set(files).size===files.length,'GROUP_VALUE');
+    check(Array.isArray(files)&&files.length<=policy.maxFiles&&new Set(files).size===files.length,'GROUP_VALUE');
     const reference=b.expressionRef===true;
     check(reference?kind==='gif_sticker'&&files.length===0:(KIND.includes(kind)||kind==='mixed')?files.length>0:files.length===0,'GROUP_ATTACHMENT');
     const attachmentKinds=[];
     for(const file of files){
       const f=sql('SELECT * FROM group_attachments230 WHERE id=?').get(uuid(file));
-      check(f&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&!!f.scheduled===fromQueue&&(kind==='mixed'?KIND.includes(f.kind):f.kind===kind),'GROUP_ATTACHMENT',409);
+      check(f&&f.complete&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&!!f.scheduled===fromQueue&&(kind==='mixed'?KIND.includes(f.kind):f.kind===kind),'GROUP_ATTACHMENT',409);
       attachmentKinds.push(f.kind);
     }
     if(kind==='mixed'){const categories=new Set(attachmentKinds);check(categories.size>1,'GROUP_FORWARD_TYPE');for(const category of categories)allowCurrent(g,m,e,category);}
@@ -466,7 +509,7 @@ function installMessaging(ctx){
   function discardScheduled(r){
     const removed=[];for(const id of JSON.parse(r.attachments))if(sql('DELETE FROM group_attachments230 WHERE id=? AND group_id=? AND owner=? AND message_id IS NULL AND scheduled=1').run(id,r.group_id,r.sender).changes)removed.push(id);
     queueDelete(r);
-    queueMicrotask(()=>{for(const id of removed)try{fs.unlinkSync(fileName(id));}catch{}});
+    queueMicrotask(()=>{for(const id of removed)unlinkAttachment(id);});
   }
   route('scheduled/list',(a,b)=>{
     const {g,m}=getMember(a,b);
@@ -547,7 +590,7 @@ function installMessaging(ctx){
     sql('DELETE FROM group_attachments230 WHERE message_id=?').run(row.id);
     sql('DELETE FROM group_pins230 WHERE group_id=? AND message_id=?').run(g.id,row.id);setMentions(row.id,[]);
     if(row.sender!==m.id)audit(g,m,'delete_message',String(row.id));
-    queueMicrotask(()=>{for(const f of attachments)try{fs.unlinkSync(fileName(f.id));}catch{}});
+    queueMicrotask(()=>{for(const f of attachments)unlinkAttachment(f.id);});
     notify(g.id);return {message:dto(g,m,msg(g,row.id))};
   }));
   route('thread/pins',(a,b)=>{const {g,m}=getMember(a,b);return {pins:pins(g,m)};});
@@ -599,30 +642,76 @@ function installMessaging(ctx){
   route('attachment/upload',(a,b)=>{
     const {g,m}=getMember(a,b),e=int(b.epoch),client=uuid(b.clientId),kind=b.kind;check(KIND.includes(kind),'GROUP_VALUE');allowCurrent(g,m,e,kind);
     const ciphertext=packed(b.sealed,MAX_FILE+16,17),id=random();
+    check(b.thumbnail===undefined||kind==='photo_video','GROUP_VALUE');
+    const thumbnail=b.thumbnail===undefined?null:packed(b.thumbnail,MAX_THUMB+16,17),thumbSize=thumbnail?Buffer.byteLength(thumbnail):0;
     check(sql('SELECT count(*) n FROM group_attachments230 WHERE group_id=? AND owner=? AND message_id IS NULL AND scheduled=0').get(g.id,m.id).n<12,'GROUP_ATTACHMENT_LIMIT',409);
-    check(sql('SELECT COALESCE(sum(size),0) n FROM group_attachments230 WHERE group_id=?').get(g.id).n+Buffer.byteLength(ciphertext)<=512*1024*1024,'GROUP_STORAGE_LIMIT',409);
+    check(sql('SELECT COALESCE(sum(size+thumb_size),0) n FROM group_attachments230 WHERE group_id=?').get(g.id).n+Buffer.byteLength(ciphertext)+thumbSize<=policy.groupStorageBytes,'GROUP_STORAGE_LIMIT',409);
     try{
       // UUID path, encrypted bytes only. Create exclusively; no overwrite.
       fs.writeFileSync(fileName(id),ciphertext,{flag:'wx',mode:0o600});
-      sql('INSERT INTO group_attachments230(id,group_id,owner,epoch,client_id,kind,size,created) VALUES(?,?,?,?,?,?,?,?)')
-        .run(id,g.id,m.id,e,client,kind,Buffer.byteLength(ciphertext),now());
-    }catch(err){try{fs.unlinkSync(fileName(id));}catch{}throw err;}
+      if(thumbnail)fs.writeFileSync(thumbName(id),thumbnail,{flag:'wx',mode:0o600});
+      sql('INSERT INTO group_attachments230(id,group_id,owner,epoch,client_id,kind,size,created,thumb_size) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(id,g.id,m.id,e,client,kind,Buffer.byteLength(ciphertext),now(),thumbSize);
+    }catch(err){unlinkAttachment(id);throw err;}
     return {attachmentId:id};
+  });
+  // Large files retain the exact existing AES-GCM packed format. Transfer it
+  // in bounded wire segments instead of increasing the JSON parser ceiling.
+  // Reserve quota up front and never publish an incomplete attachment.
+  route('attachment/start',(a,b)=>{
+    const {g,m}=getMember(a,b),e=int(b.epoch),client=uuid(b.clientId),kind=b.kind;
+    check(KIND.includes(kind),'GROUP_VALUE');allowCurrent(g,m,e,kind);
+    const size=int(b.size,40,policy.packedBytes(policy.groupMaxBytes(kind))),bodyLength=size-17;
+    check(bodyLength%4!==1,'GROUP_CIPHER');
+    const id=random();
+    check(b.thumbnail===undefined||kind==='photo_video','GROUP_VALUE');
+    const thumbnail=b.thumbnail===undefined?null:packed(b.thumbnail,MAX_THUMB+16,17),thumbSize=thumbnail?Buffer.byteLength(thumbnail):0;
+    check(sql('SELECT count(*) n FROM group_attachments230 WHERE group_id=? AND owner=? AND message_id IS NULL AND scheduled=0').get(g.id,m.id).n<12,'GROUP_ATTACHMENT_LIMIT',409);
+    check(sql('SELECT COALESCE(sum(size+thumb_size),0) n FROM group_attachments230 WHERE group_id=?').get(g.id).n+size+thumbSize<=policy.groupStorageBytes,'GROUP_STORAGE_LIMIT',409);
+    try{
+      fs.writeFileSync(fileName(id),'',{flag:'wx',mode:0o600});
+      if(thumbnail)fs.writeFileSync(thumbName(id),thumbnail,{flag:'wx',mode:0o600});
+      sql('INSERT INTO group_attachments230(id,group_id,owner,epoch,client_id,kind,size,created,thumb_size,complete) VALUES(?,?,?,?,?,?,?,?,?,0)').run(id,g.id,m.id,e,client,kind,size,now(),thumbSize);
+    }catch(err){unlinkAttachment(id);throw err;}
+    return {attachmentId:id};
+  });
+  const readPart=(name,offset,length)=>{
+    const fd=fs.openSync(name,'r');try{const buf=Buffer.alloc(length);check(fs.readSync(fd,buf,0,length,offset)===length,'GROUP_ATTACHMENT_NOT_FOUND',404);return buf.toString('ascii');}finally{fs.closeSync(fd);}
+  };
+  route('attachment/chunk',(a,b)=>{
+    const {g,m}=getMember(a,b),id=uuid(b.attachmentId);
+    const f=sql('SELECT * FROM group_attachments230 WHERE id=? AND group_id=? AND owner=? AND message_id IS NULL AND scheduled=0').get(id,g.id,m.id);
+    check(f,'GROUP_ATTACHMENT_NOT_FOUND',404);allowCurrent(g,m,f.epoch,f.kind);
+    const offset=int(b.offset,0,f.size-1),data=b.data;
+    check(offset%policy.chunkBytes===0&&typeof data==='string'&&data.length===Math.min(policy.chunkBytes,f.size-offset),'GROUP_VALUE');
+    check(offset===0?/^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$/.test(data):/^[A-Za-z0-9_-]+$/.test(data),'GROUP_CIPHER');
+    if(offset+data.length===f.size){const rem=(f.size-17)%4,last=data.at(-1),alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';check(rem===0||alphabet.indexOf(last)%(rem===2?16:4)===0,'GROUP_CIPHER');}
+    const name=fileName(id),written=fs.statSync(name).size;
+    // An uncertain ACK can repeat the identical range, but never overwrite.
+    if(offset<written){check(offset+data.length<=written&&readPart(name,offset,data.length)===data,'GROUP_ATTACHMENT',409);}
+    else{check(!f.complete&&offset===written,'GROUP_ATTACHMENT',409);fs.appendFileSync(name,data,'ascii');}
+    const next=offset+data.length;
+    if(next===f.size)sql('UPDATE group_attachments230 SET complete=1 WHERE id=?').run(id);
+    return {offset:next,complete:next===f.size};
   });
   route('attachment/get',(a,b)=>{
     const {g,m}=getMember(a,b),id=uuid(b.attachmentId);
     const f=sql('SELECT * FROM group_attachments230 WHERE id=? AND group_id=?').get(id,g.id);
-    check(f&&f.message_id&&f.epoch>=m.history_floor,'GROUP_ATTACHMENT_NOT_FOUND',404);
+    check(f&&f.complete&&f.message_id&&f.epoch>=m.history_floor,'GROUP_ATTACHMENT_NOT_FOUND',404);
     visible(g,m,f.message_id);
     // A cached encrypted copy is usable only after this same access check.
-    if(b.authorizeOnly===true){check(fs.existsSync(fileName(id)),'GROUP_ATTACHMENT_NOT_FOUND',404);return {authorized:true};}
-    let sealed;try{sealed=fs.readFileSync(fileName(id),'utf8');}catch{check(false,'GROUP_ATTACHMENT_NOT_FOUND',404);}
+    const name=b.thumbnail===true?thumbName(id):fileName(id);
+    if(b.thumbnail===true)check(f.thumb_size>0,'GROUP_ATTACHMENT_NOT_FOUND',404);
+    if(b.authorizeOnly===true){check(fs.existsSync(name),'GROUP_ATTACHMENT_NOT_FOUND',404);return {authorized:true};}
+    if(b.offset!==undefined){check(b.thumbnail!==true,'GROUP_VALUE');check(fs.existsSync(name),'GROUP_ATTACHMENT_NOT_FOUND',404);const offset=int(b.offset,0,f.size-1);check(offset%policy.chunkBytes===0,'GROUP_VALUE');const data=readPart(name,offset,Math.min(policy.chunkBytes,f.size-offset));return {data,offset:offset+data.length,size:f.size};}
+    check(b.thumbnail===true||f.size<=policy.packedBytes(MAX_FILE),'GROUP_ATTACHMENT_LIMIT',413);
+    let sealed;try{sealed=fs.readFileSync(name,'utf8');}catch{check(false,'GROUP_ATTACHMENT_NOT_FOUND',404);}
     return {sealed};
   });
   route('attachment/cancel',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),id=uuid(b.attachmentId);
     const removed=sql('DELETE FROM group_attachments230 WHERE id=? AND group_id=? AND owner=? AND message_id IS NULL AND scheduled=0').run(id,g.id,m.id);
-    if(removed.changes)queueMicrotask(()=>{try{fs.unlinkSync(fileName(id));}catch{}});
+    if(removed.changes)queueMicrotask(()=>unlinkAttachment(id));
     return {};
   }));
   const purge=()=>{
@@ -632,7 +721,7 @@ function installMessaging(ctx){
     for(const table of ['group_view_state230','group_drafts230'])sql(`DELETE FROM ${table} WHERE member_id IN(SELECT id FROM group_members230 WHERE active=0) OR floor!=(SELECT history_floor FROM group_members230 WHERE id=member_id)`).run();
     const rows=sql(`SELECT f.id FROM group_attachments230 f JOIN groups230 g ON g.id=f.group_id
       WHERE (f.message_id IS NULL AND f.scheduled=0 AND f.created<?) OR g.state='deleted' LIMIT 100`).all(now()-DAY);
-    for(const f of rows){sql('DELETE FROM group_attachments230 WHERE id=?').run(f.id);try{fs.unlinkSync(fileName(f.id));}catch{}}
+    for(const f of rows){sql('DELETE FROM group_attachments230 WHERE id=?').run(f.id);unlinkAttachment(f.id);}
     sql("DELETE FROM group_key_requests230 WHERE recipient IN(SELECT id FROM group_members230 WHERE active=0)").run();
   };
   const timer=setInterval(purge,60000);timer.unref();

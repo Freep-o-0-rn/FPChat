@@ -50,12 +50,13 @@ const UPLOAD_DIR = process.env.FPCHAT_UPLOAD_DIR || path.join(__dirname, 'data',
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 110 * 1024 * 1024 } });
 const app = express();
+const mediaPolicy230=require('./public/media-policy230');
 const { configuration: domainMigrationConfig195, installDomainMigration195, installGuestCheck } = require('./src/domain-migration195');
 const domainMigration195 = installDomainMigration195(app, domainMigrationConfig195());
 const pushOrigin195 = require('./src/push-origin195').createPushOriginGuard195(db,domainMigration195?.config);
 const socketsByDevice = new Map();
 app.use(['/api/accounts200/register','/api/accounts200/avatar-photo201','/api/accounts200/room-avatar201'],express.json({limit:'24mb'}));
-app.use(['/api/accounts200/stickers221/upload','/api/accounts200/groups230/attachment/upload'],express.json({limit:'12mb'}));
+app.use(['/api/accounts200/stickers221/upload','/api/accounts200/groups230/attachment/upload','/api/accounts200/groups230/attachment/chunk'],express.json({limit:'12mb'}));
 app.use('/api/accounts200',express.json({limit:'1mb'}));
 app.use(express.json({ limit: '128kb' }));
 const accounts200 = require('./src/accounts200').installAccounts({
@@ -1077,8 +1078,8 @@ app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedF
   if (mediaKind==='file'?mimeType!=='application/octet-stream':!allowed.has(mimeType)) return res.status(400).json({ ok: false, error: 'mime not allowed' });
   if (!['image', 'video','file'].includes(mediaKind)) return res.status(400).json({ ok: false, error: 'mediaKind invalid' });
   const sizeBytes = Number(req.body?.sizeBytes || 0);
-  if (mediaKind === 'image' && sizeBytes > 10 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'image too large' });
-  if (mediaKind === 'video' && sizeBytes > 100 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'video too large' });
+  if (mediaKind === 'image' && sizeBytes > mediaPolicy230.limits.image) return res.status(400).json({ ok: false, error: 'image too large' });
+  if (mediaKind === 'video' && sizeBytes > mediaPolicy230.limits.video) return res.status(400).json({ ok: false, error: 'video too large' });
   const encryptedFile = req.files?.encryptedFile?.[0];
   if (!encryptedFile) return res.status(400).json({ ok: false, error: 'encryptedFile required' });
   const encryptedThumb = req.files?.encryptedThumbnail?.[0] || null;
@@ -1089,7 +1090,7 @@ app.post('/api/rooms/:publicId/media/upload', upload.fields([{ name: 'encryptedF
     const name=String(req.body?.originalNameCiphertext||''),iv=String(req.body?.originalNameIv||'');
     const order=Number(req.body?.fileOrder||0);
     const validB64=x=>/^[A-Za-z0-9+/]+={0,2}$/.test(x)&&x.length%4===0;
-    if(!Number.isSafeInteger(sizeBytes)||sizeBytes<0||sizeBytes>100*1024*1024||
+    if(!Number.isSafeInteger(sizeBytes)||sizeBytes<0||sizeBytes>mediaPolicy230.limits.file||
       encryptedFile.size!==sizeBytes+28||Number(req.body?.encryptedSizeBytes)!==encryptedFile.size||
       encryptedThumb||!Number.isSafeInteger(order)||order<0||order>=10||
       !validB64(name)||name.length>4096||Buffer.from(name,'base64').length<17||

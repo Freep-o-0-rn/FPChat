@@ -77,7 +77,7 @@ run(async({browser,newClient,origin,errors,temp})=>{
   await a.getByRole('tab',{name:'Участники'}).waitFor();
   assert.equal(await a.getByRole('button',{name:'Роли и разрешения'}).count(),0);
   await a.getByRole('tab',{name:'Медиа'}).click();
-  await a.getByText('Пока ничего нет',{exact:true}).waitFor();
+  await a.getByText('Здесь пока ничего нет',{exact:true}).waitFor();
   await a.locator('.fp-g230-profile-modal').getByRole('button',{name:'Назад'}).click();
   const send=async(p,value)=>{await p.locator('.fp-g230-composer textarea').fill(value);await p.getByRole('button',{name:'Отправить',exact:true}).click();await p.locator('.fp-g230-feed').getByText(value,{exact:true}).waitFor({timeout:20000});};
   const open=async(p)=>{await p.evaluate(id=>FPGroups230.open(id),id);await p.locator('.fp-g230-identity').getByText('Группа 230',{exact:true}).waitFor();};

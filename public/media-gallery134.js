@@ -174,18 +174,13 @@
     const fileName=blob=>item.name||'FPChat-'+item.public_id+'.'+(String(item.mime_type||blob?.type||'').split('/')[1]?.split(';')[0]?.replace(/[^a-z0-9]/gi,'')||'bin');
     const download=asset=>{
       if(!live191(v))return;
-      const a=document.createElement('a');a.href=asset.url;a.download=fileName(asset.blob);a.click();
+      return window.FPFiles211.saveMedia(asset.blob,fileName(asset.blob));
     };
     const ready=assetCache.get(mediaKey(v.fpRoomId,item));
-    // The current image is already loaded. Start a native share directly
-    // from the user's gesture where supported; otherwise use the download.
-    if(ready?.blob&&window.matchMedia('(max-width:900px)').matches&&navigator.share&&navigator.canShare){
-      const file=new File([ready.blob],fileName(ready.blob),{type:ready.blob.type||item.mime_type});
-      if(navigator.canShare({files:[file]})){
-        void navigator.share({files:[file]}).catch(e=>{if(e?.name!=='AbortError')download(ready);});return;
-      }
-    }
+    // Use the already loaded original directly from the user gesture.
+    if(ready?.blob){void download(ready).catch(()=>{if(live191(v))alert('Не удалось скачать медиа');});return;}
     void loadAsset(v.fpRoomId,item).then(download).catch(()=>{if(live191(v))alert('Не удалось скачать медиа');});
+
   }
   function cancelMouseHold217(){if(mouseHold217){clearTimeout(mouseHold217.timer);mouseHold217=null;}}
   const photoItem217=v=>v?.messageMedia[v.index];
@@ -300,19 +295,8 @@
       const controller=new AbortController();entry.controller=controller;film.running++;
       void (async()=>{
         try{
-          if(v.fpGroup230){
-            const ready=assetCache.get(mediaKey(v.fpRoomId,entry.item));
-            if(!ready||entry.item.media_kind!=='image')throw Error('Group thumbnail unavailable');
-            const asset=await ready.promise;if(controller.signal.aborted||!asset.blob)return;
-            const image=await createImageBitmap(asset.blob),canvas=document.createElement('canvas');canvas.width=72;canvas.height=72;const size=Math.min(image.width,image.height);
-            canvas.getContext('2d').drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,72,72);image.close();
-            const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.75));
-            if(!blob||controller.signal.aborted||v.fpFilm216!==film||!live191(v)||!entry.visible||!entry.button.isConnected)return;
-            entry.url=URL.createObjectURL(blob);entry.image.src=entry.url;entry.button.classList.add('has-thumb216');return;
-          }
-          const info=STORAGE.get(STORAGE.roomState(v.fpRoomId));if(!info?.deviceId)throw Error('gallery device unavailable');
-          const key=await getRoomKey(v.fpRoomId);if(controller.signal.aborted)return;
-          const blob=await readEncryptedMedia174('/api/media/'+encodeURIComponent(entry.item.public_id)+'/thumb?deviceId='+encodeURIComponent(info.deviceId),'image/webp',key,{signal:controller.signal,fpConsumer186:'gallery-thumb216',fpParent186:v.fpCurrentTrace229?.id});
+          const ready=v.fpGroup230?assetCache.get(mediaKey(v.fpRoomId,entry.item)):null;
+          const blob=await FPMediaManager177.thumbnail(v.fpRoomId,entry.item,controller.signal,{consumer:'gallery-thumb216',parent:v.fpCurrentTrace229?.id,ready:!entry.item.resolveThumbnail&&ready?()=>ready.promise.then(asset=>asset.blob):null});
           if(controller.signal.aborted||v.fpFilm216!==film||!live191(v)||!entry.visible||!entry.button.isConnected)return;
           entry.url=URL.createObjectURL(blob);entry.image.src=entry.url;entry.button.classList.add('has-thumb216');
         }catch{if(!controller.signal.aborted)entry.failed=true;}
