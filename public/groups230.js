@@ -136,7 +136,7 @@
       ['Открыть профиль группы',()=>open(groupProfile)],
       ['Поиск по сообщениям',()=>open(searchMessages)],
       ['Переименовать у себя',()=>current()&&renameGroup(id)],
-      [g.muted?'Включить уведомления в этом чате':'Выключить уведомления в этом чате',async()=>{if(!current())return;try{await call('thread/mute',{id,muted:!g.muted});await list(true);}catch(e){if(current())alert(errorLabels[e.message]||'Не удалось изменить уведомления');}}],
+      [g.muted?'Включить уведомления в этом чате':'Выключить уведомления в этом чате',async()=>{if(!current())return;try{if(!await window.FPNotification181.setChatMuted({groupId:id,muted:!g.muted}))throw Error('GROUP_CONNECTION');await list(true);}catch(e){if(current())alert(errorLabels[e.message]||'Не удалось изменить уведомления');}}],
       ['Меню группы',()=>open(settings)]
     ],x,y,window.hideMenu);
   }
@@ -292,7 +292,10 @@
     if(view?.draftTouched){if(local?.revision>0&&draftOrder(local,remote)>0)void pushDraft(id,key,local,K().context());return;}
     try{
       if(remote&&(!local||draftOrder(remote,local)>0))await applyDraftRecord(id,remote,{view,remote:true});
-      else if(local){if(!drafts.has(key))await applyDraftRecord(id,local,{view});
+      else if(local){
+        // List hydration may finish between opening the composer and its first
+        // history sync. A cached draft must also hydrate the untouched composer.
+        if(!drafts.has(key)||view&&valid(view)&&!view.draftTouched&&view.input.value!==(drafts.get(key)||''))await applyDraftRecord(id,local,{view});
         if(local.revision>0&&draftOrder(local,remote)>0)void pushDraft(id,key,local,K().context());
         else if(!remote&&local.revision===0)writeGroupDraft(id,drafts.get(key)||'',draftReplyIds.get(key)||null);
       }
@@ -1002,7 +1005,7 @@
       // Reauthorize when opening; an old author ID does not grant current access.
       const data=await call('people',{id:s.id,memberIds:[id]});if(!valid(s))return;
       const p=data.people[0];if(!p||reactionProfile&&p.anonymous){status(s.error,Error('GROUP_MEMBER_REQUIRED'));return false;}
-      if(p.username&&window.FPProfiles206?.openUsername){const opened=await FPProfiles206.openUsername(p.username,()=>valid(s));if(opened||!valid(s))return opened;}
+      if(p.username&&window.FPProfiles206?.openUsername){const opened=await FPProfiles206.openUsername(p.username,()=>valid(s),{person:p,groupId:s.id,signal:s.controller.signal});if(opened||!valid(s))return opened;}
       (s.profileMemberIds??=new Set()).add(id);
       s.people.set(id,p);return window.FPUsernameSearch143.openGroupMember(p,s.controller.signal,id===s.group.me.id,s.id);
     }catch(e){if(valid(s))status(s.error,e);}
@@ -1641,7 +1644,7 @@
   }
   function mute(s){
     const body=sheet('Уведомления');if(!body)return;const g=groups.find(x=>x.id===s.id),err=el('p','fp-g230-error'),mark=check(body,'Отключить уведомления группы',!!g?.muted);body.append(err);
-    mark.onchange=async()=>{try{await call('thread/mute',{id:s.id,muted:mark.checked});await list(true);}catch(e){mark.checked=!mark.checked;status(err,e);}};
+    mark.onchange=async()=>{mark.disabled=true;try{if(!await window.FPNotification181.setChatMuted({groupId:s.id,muted:mark.checked}))throw Error('GROUP_CONNECTION');await list(true);}catch(e){mark.checked=!mark.checked;status(err,e);}finally{mark.disabled=false;}};
   }
   function library(s){return groupProfile(s,'media');}
   function searchMessages(s){

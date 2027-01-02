@@ -8,7 +8,8 @@
   const META_KEY = 'fpchat:storage:cache-meta167';
   const LIMIT_KEY = 'fpchat:storage:limit-mib224';
   const LIMIT_VALUES = new Set([0, 500, 1024, 2048, 5120]);
-  let maintenanceTimer = 0, maintenanceTask = null, manualMutations = 0;
+  let maintenanceTimer = 0, maintenanceTask = null, manualMutations = 0, groupCacheGeneration230=0;
+  const groupWrites230=new Set();
   const RETENTION_KEY = 'fpchat:storage:retention-days167';
   const AUTOLOAD_KEY = 'fpchat:storage:autoload167';
   const RETENTION_VALUES = new Set([0, 3, 7, 30]);
@@ -189,7 +190,8 @@
   }
   async function groupCipher230({attachmentId,kind,thumbnail=false,authorize,download,current}){
     const info=groupInfo230('/__fpchat_cache230/'+attachmentId+'/'+(normalizeKind(kind)+(thumbnail?'-thumb':'')));
-    const live=()=>Boolean(current?.())&&!cacheClearing();
+    const generation=groupCacheGeneration230;
+    const live=()=>generation===groupCacheGeneration230&&Boolean(current?.())&&!cacheClearing();
     if(!live())throw Error('GROUP_MEDIA_CANCELLED');
     let cache=null,cached=null;
     if(info&&cacheSupported())try{
@@ -212,7 +214,10 @@
     if(!live())throw Error('GROUP_MEDIA_CANCELLED');
     if(cache&&typeof sealed==='string')try{
       const bytes=new TextEncoder().encode(sealed).byteLength;
-      if(live())await cache.put(info.request,new Response(sealed,{headers:{'content-type':'application/octet-stream','content-length':String(bytes)}}));
+      if(live()){
+        const write=cache.put(info.request,new Response(sealed,{headers:{'content-type':'application/octet-stream','content-length':String(bytes)}}));
+        groupWrites230.add(write);try{await write;}finally{groupWrites230.delete(write);}
+      }
       if(live())recordCacheEntry(info,bytes,{kind:info.kind});
     }catch{}
     if(!live())throw Error('GROUP_MEDIA_CANCELLED');
@@ -397,8 +402,9 @@
   }
 
   async function clearCache(kinds, onProgress) {
-    manualMutations++;
+    manualMutations++;groupCacheGeneration230++;
     try {
+    await Promise.allSettled([...groupWrites230]);
     if (maintenanceTask) await maintenanceTask;
     const selected = new Set((Array.isArray(kinds) ? kinds : []).map(normalizeKind));
     const entries = (await listEntries()).filter((entry) => selected.has(entry.kind));

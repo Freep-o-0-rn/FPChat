@@ -105,11 +105,12 @@
     }
   }
 
-  function settingsPayload() {
+  function settingsPayload(roomId=null) {
     return {
       showText: state.notif.showText,
       hideSender: state.notif.hideSender,
-      notifySystemEvents: state.notif.notifySystemEvents !== false
+      notifySystemEvents: state.notif.notifySystemEvents !== false,
+      ...(roomId?{muted:!!state.roomMute[roomId]}:{})
     };
   }
 
@@ -121,12 +122,65 @@
     };
   }
 
+  const owner230=()=>localStorage.getItem('fpchat:account200')+'|'+(localStorage.getItem('fpchat:device-id')||'');
+  const pendingMuteKey=owner=>'fpchat:mute-pending230:'+owner, muteFlights=new Map();
+  function readMutes(owner){try{return JSON.parse(localStorage.getItem(pendingMuteKey(owner))||'{}')||{};}catch{return {};}}
+  function storeMute(owner,room,record){
+    const map=readMutes(owner);if(record)map[room]=record;else delete map[room];
+    if(Object.keys(map).length)localStorage.setItem(pendingMuteKey(owner),JSON.stringify(map));else localStorage.removeItem(pendingMuteKey(owner));
+  }
+  function applyRoomMute(roomId,muted){
+    if(!!state.roomMute[roomId]!==muted){state.roomMute[roomId]=muted;saveRoomMute();renderChats();}
+  }
+  function reconcileRoomMute(roomId,owner=owner230()){
+    const key=owner+':'+roomId,existing=muteFlights.get(key);if(existing)return existing;
+    const task=(async()=>{
+      while(owner230()===owner){
+        const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return false;
+        const pending=readMutes(owner)[roomId];
+        try{
+          const r=await fetch('/api/push/mute-room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({roomId,deviceId:persisted.deviceId,...(pending?{muted:pending.muted}:{})})});
+          if(!r.ok||owner230()!==owner)return false;
+          const data=await r.json();if(owner230()!==owner)return false;
+          const next=readMutes(owner)[roomId];
+          if(next?.token!==pending?.token)continue; // a newer local edit wins
+          if(pending&&data.muted===pending.muted)storeMute(owner,roomId,null);
+          if(typeof data.muted==='boolean')applyRoomMute(roomId,data.muted);
+          if(pending&&data.muted===false)void syncRoom(roomId);
+          return true;
+        }catch{return false;}
+      }
+      return false;
+    })();
+    muteFlights.set(key,task);task.finally(()=>{if(muteFlights.get(key)===task)muteFlights.delete(key);});return task;
+  }
+  function ingest(payload){
+    if(payload?.type!=='notification:mute230')return false;
+    const room=payload.roomId,owner=owner230();
+    if(typeof payload.muted==='boolean'&&STORAGE.get(STORAGE.roomState(room))?.deviceId===payload.deviceId&&!readMutes(owner)[room])applyRoomMute(room,payload.muted);
+    return true;
+  }
+  async function reconcileRoomMutes(){
+    const owner=owner230(),pairs=getLocalRoomDevicePairs();if(!localStorage.getItem('fpchat:device-id')||!navigator.onLine)return;
+    for(const {roomId} of pairs){if(owner230()!==owner)return;await reconcileRoomMute(roomId,owner);}
+  }
+  async function setChatMuted({roomId,groupId,muted}){
+    if(typeof muted!=='boolean')return false;
+    const owner=owner230();
+    if(groupId){const r=await window.FPGroupCrypto230.call('thread/mute',{id:groupId,muted});return owner230()===owner&&r.muted===muted;}
+    const persisted=STORAGE.get(STORAGE.roomState(roomId));if(!persisted?.deviceId)return false;
+    // Keep an owner-scoped pending value for offline and failed requests. The
+    // old vault remains a local projection, not a second server mute writer.
+    storeMute(owner,roomId,{muted,token:crypto.randomUUID()});applyRoomMute(roomId,muted);
+    return reconcileRoomMute(roomId,owner);
+  }
   async function syncDevice({ subscription = null, requestPermission = false, showErrors = false } = {}) {
     if (!state.notif.enabled) return false;
+    const owner=owner230();
     const pushSubscription = subscription || await ensureSubscription({ requestPermission, showErrors });
     const bodySubscription = serialized(pushSubscription);
     const deviceId = String(getOrCreateDeviceId() || '').trim();
-    if (!bodySubscription || !deviceId) return false;
+    if (!bodySubscription || !deviceId || owner!==owner230() || !state.notif.enabled) return false;
     try {
       const response = await fetch('/api/push/device/subscribe', {
         method: 'POST',
@@ -147,12 +201,13 @@
   }
 
   async function syncRoom(roomId, { requestPermission = false, showErrors = false, subscription = null } = {}) {
-    if (!state.notif.enabled || state.roomMute[roomId]) return false;
+    if (!state.notif.enabled) return false;
+    const owner=owner230();
     const persisted = STORAGE.get(STORAGE.roomState(roomId));
     if (!persisted?.deviceId) return false;
     const pushSubscription = subscription || await ensureSubscription({ requestPermission, showErrors });
     const bodySubscription = serialized(pushSubscription);
-    if (!bodySubscription) return false;
+    if (!bodySubscription || owner!==owner230() || !state.notif.enabled) return false;
     try {
       const response = await fetch('/api/push/subscribe', {
         method: 'POST',
@@ -161,11 +216,11 @@
           roomId,
           deviceId: persisted.deviceId,
           subscription: bodySubscription,
-          settings: settingsPayload()
+          settings: settingsPayload(roomId)
         })
       });
       if (!response.ok && showErrors) alert('Не удалось сохранить подписку на уведомления для этого чата.');
-      if (response.ok) void syncDevice({ subscription: pushSubscription });
+      if (response.ok&&owner===owner230()) void syncDevice({ subscription: pushSubscription });
       return response.ok;
     } catch {
       if (showErrors) alert('Не удалось подключиться для сохранения уведомлений.');
@@ -175,12 +230,13 @@
 
   async function syncAll({ requestPermission = false, showErrors = false, subscription = null, requireAll = false } = {}) {
     if (!state.notif.enabled) return false;
+    const owner=owner230();
     const pushSubscription = subscription || await ensureSubscription({ requestPermission, showErrors });
     const bodySubscription = serialized(pushSubscription);
-    if (!bodySubscription) return false;
+    if (!bodySubscription||owner!==owner230()||!state.notif.enabled) return false;
     let synced = false, failed = false;
     for (const { roomId, deviceId } of getLocalRoomDevicePairs()) {
-      if (state.roomMute[roomId]) continue;
+      if(owner!==owner230()||!state.notif.enabled)return false;
       try {
         const response = await fetch('/api/push/subscribe', {
           method: 'POST',
@@ -189,7 +245,7 @@
             roomId,
             deviceId,
             subscription: bodySubscription,
-            settings: settingsPayload()
+            settings: settingsPayload(roomId)
           })
         });
         if (response.ok) synced = true;
@@ -198,6 +254,7 @@
         failed = true; if (showErrors) console.warn('Push subscription sync failed', roomId, error);
       }
     }
+    if(owner!==owner230()||!state.notif.enabled)return false;
     const deviceSynced = await syncDevice({ subscription: pushSubscription, showErrors });
     return requireAll ? deviceSynced && !failed : synced || deviceSynced;
   }
@@ -356,7 +413,15 @@
   maybeRequestNotificationsFromUserGesture = requestFromGesture;
   enableNotificationsFromSettings = enableFromSettings;
 
+  let pushOwner230=owner230(),muteTimer230=0;
+  const reconcileSoon=()=>{clearTimeout(muteTimer230);muteTimer230=setTimeout(()=>void reconcileRoomMutes(),500);};
+  window.addEventListener('fpchat:account-change',()=>{const owner=owner230();if(owner!==pushOwner230){pushOwner230=owner;void initialize();reconcileSoon();}});
+  window.addEventListener('fpchat:boot-ready',reconcileSoon,{once:true});
+  window.addEventListener('online',()=>{void initialize();reconcileSoon();});
+  window.addEventListener('fpchat:connection170',event=>{if(event.detail?.type==='open')reconcileSoon();},{passive:true});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileSoon();});
   window.FPNotification181 = Object.freeze({
+    setChatMuted,reconcileRoomMutes,ingest,
     normalize,
     canUsePush,
     permission,

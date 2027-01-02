@@ -43,6 +43,8 @@
     INVALID_QUESTION:'Задайте вопрос от 1 до 100 символов. Не пишите в нём пароль или ответ.',
     INVALID_ANSWER:'Введите секретный ответ. Он не должен совпадать с паролем или вопросом.',
     ANSWER:'Ответ не подошёл. Проверьте фразу или подтвердите вход на другом устройстве.',
+    GROUP_IDENTITY_MIGRATION_REQUIRED:'Не удалось безопасно перенести ключи групп. Исходный профиль не изменён. Вернитесь в гостевой профиль на исходном устройстве.',
+    GROUP_IDENTITY_MISMATCH:'Ключ групп не совпадает. Исходный профиль не изменён.',
     GUEST_PROOF:'Повторите регистрацию с начала. Гостевой профиль не изменён.',
     LEGACY_CHANGED:'Во время регистрации изменились данные чатов. Вернитесь к началу регистрации и проверьте список ещё раз.',
     CREDENTIALS:'Проверьте логин и пароль.',RECOVERY:'Проверьте логин и резервный ключ.',
@@ -270,7 +272,7 @@
       }
       if(Object.keys(localStorage).some(k=>/^fpchat:(draft|hidden-messages:|deleted-messages:|scroll190:)/.test(k)))other=true;
     }catch{other=true;}
-    return {chats:ids.size,contacts,present:!!(ids.size||contacts||other)};
+    const groups=Number(guest?.groups230)||0;return {chats:ids.size,groups,contacts,present:!!(ids.size||groups||contacts||other)};
   }
   async function unused(){
     try{
@@ -287,7 +289,7 @@
     }
     function choice(){
       screen('Перенести данные гостевого профиля?',
-        'Чатов — '+summary.chats+' · Контактов — '+summary.contacts);
+        'Чатов — '+summary.chats+' · Групп — '+summary.groups+' · Контактов — '+summary.contacts);
       button('Перенести данные',async()=>{
         C.checkGuest(localStorage,before);
         registrationForm({before,plan:await A.prepareRegistration(guest)});
@@ -550,13 +552,17 @@
       if(empty&&!await unused())fail('LEGACY_CHANGED');
       const fresh=clean||detached?await A.api('fresh'):null;
       if(fresh)data.id=fresh.principal;
+      let groupUpgrade230;
+      if(!fresh){
+        try{groupUpgrade230=await window.FPGroupCrypto230?.prepareAccountUpgrade(raw);}catch(e){if(guest.groups230||!['GROUP_AUTH_REQUIRED'].includes(e.message))throw Error('GROUP_IDENTITY_MIGRATION_REQUIRED');}
+      }
       const vault=await A.seal(raw,A.vaultContext(data.id),data);
       if(vault.length>750000)fail('BIG');
       const recovery=await A.proof(backup);
       C.checkGuest(localStorage,before);
       let result;
       try{
-        result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,login:user,name:data.nick,password:pass,
+        result=await A.api('register',{principal:data.id,ticket:fresh?.ticket,source:fresh?source:undefined,proof,rooms,selected,groupUpgrade230,login:user,name:data.nick,password:pass,
           challenge,recovery,vault,wrapped,publishedPhoto:data.avatar,original206:draft.original206,label:label()});
       }catch(e){if(['USERNAME_TAKEN','LOGIN_PROOF','USERNAME_INVALID','PROFILE_MISMATCH'].includes(e.message))show('login');throw e;}
       try{

@@ -31,7 +31,7 @@ async function fixture(enabled){
   async function deny(route,body,person,code,status){
     const x=await request('groups230/'+route,body,person);assert.equal(x.status,status,route+' '+JSON.stringify(x.body));assert.equal(x.body.code,code,route);
   }
-  return {db,origin,request,ok,deny,sockets,accounts,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
+  return {db,app,origin,request,ok,deny,sockets,accounts,close:async()=>{await new Promise(r=>s.close(r));db.close();}};
 }
 async function main(){
   const disabled=await fixture(false);
@@ -499,16 +499,59 @@ async function main(){
     assert.equal((await ok('thread/message',{id:group.id,messageId:mentioned.id},b)).message.mentioned,true);
     assert.equal(db.prepare('SELECT count(*) n FROM group_mentions230 WHERE message_id=?').get(mentioned.id).n,1);
     assert.equal((await ok('thread/sync',{id:group.id},b)).preview.mentions,1);
-    const payloads=[],notifier=require('../src/notification-service181').createNotificationService181({db,q:{},webpush:{sendNotification:async(_sub,payload)=>payloads.push(JSON.parse(payload))},pushEnabled:true});
-    assert(notifier.registerDevice({deviceId:b.principal,subscription:{endpoint:'https://test.invalid/mention',keys:{p256dh:'key',auth:'auth'}},settings:{showText:true,hideSender:true}}).ok);
-    await notifier.sendGroupMessage230({groupId:group.id,messageId:mentioned.id,sender:group.me.id});
-    assert.equal(payloads.at(-1).body,'Вас упомянули в группе');assert.equal(payloads.at(-1).title,'FPChat');
-    notifier.updateDeviceSettings({deviceId:b.principal,hideSender:false,showText:false});
-    await notifier.sendGroupMessage230({groupId:group.id,messageId:mentioned.id,sender:group.me.id});
-    assert.equal(payloads.at(-1).body,'Новое сообщение в группе');
-    db.prepare('INSERT OR REPLACE INTO group_mutes230 VALUES(?,?,1)').run(group.id,target);
-    const beforeMuted=payloads.length;await notifier.sendGroupMessage230({groupId:group.id,messageId:mentioned.id,sender:group.me.id});assert.equal(payloads.length,beforeMuted);
-    db.prepare('DELETE FROM group_mutes230 WHERE group_id=? AND member_id=?').run(group.id,target);
+    const payloads=[],notifier=require('../src/notification-service181').createNotificationService181({
+      db,q:{listPushForRoom:{all:()=>[]}},webpush:{sendNotification:async(sub,payload)=>payloads.push({endpoint:sub.endpoint,...JSON.parse(payload)})},pushEnabled:true,
+      binding230:f.accounts.pushBinding230,validBinding230:f.accounts.pushBindingValid230,validRoomBinding230:f.accounts.pushRoomBindingValid230,legacyAllowed230:f.accounts.pushLegacyAllowed230,
+      blocked230:(x,y)=>!!db.prepare('SELECT 1 FROM chat_request_blocks WHERE (blocker_device_id=? AND blocked_device_id=?) OR (blocker_device_id=? AND blocked_device_id=?)').get(x,y,y,x),hasVisibleRoomSocketForDevice:()=>false
+    });
+    notifier.installDeviceRoutes({app:f.app,pushOff:res=>res.sendStatus(503)});
+    const endpoint=label=>'https://test.invalid/'+label;
+    async function pushRequest(path,p,body={},origin=f.origin){
+      const res=await fetch(f.origin+'/api/push/device/'+path,{method:'POST',headers:{origin,'content-type':'application/json',...(p?.cookie?{cookie:p.cookie}:{})},body:JSON.stringify({deviceId:p?.principal,...body})});
+      return {status:res.status,json:await res.json()};
+    }
+    const subscribe=(p,label,settings={})=>pushRequest('subscribe',p,{subscription:{endpoint:endpoint(label),keys:{p256dh:'key',auth:'auth'}},settings});
+    const pushDevice=session(b);
+    assert.equal((await subscribe(b,'mention',{showText:true,hideSender:true})).status,200);
+    assert.equal((await subscribe(pushDevice,'second',{showText:false})).status,200);
+    assert.equal((await pushRequest('subscribe',d,{deviceId:b.principal,subscription:{endpoint:endpoint('steal'),keys:{p256dh:'key',auth:'auth'}}})).status,401);
+    assert.equal((await pushRequest('subscribe',g2,{deviceId:g1.principal,subscription:{endpoint:endpoint('steal'),keys:{p256dh:'key',auth:'auth'}}})).status,403);
+    assert.equal((await subscribe(d,'mention')).status,409);
+    assert.equal((await pushRequest('subscribe',b,{subscription:{endpoint:endpoint('foreign'),keys:{p256dh:'key',auth:'auth'}}},'https://different.invalid')).status,401);
+    const groupEvent={groupId:group.id,messageId:mentioned.id,sender:group.me.id};
+    await notifier.sendGroupMessage230(groupEvent);
+    assert.equal(payloads.length,2);
+    assert.equal(payloads.find(p=>p.endpoint===endpoint('mention')).body,'Вас упомянули в группе');
+    assert.equal(payloads.find(p=>p.endpoint===endpoint('mention')).title,'FPChat');
+    assert.equal(payloads.find(p=>p.endpoint===endpoint('second')).body,'Новое сообщение в группе');
+    await notifier.sendGroupMessage230(groupEvent);assert.equal(payloads.length,2);
+    assert.equal((await pushRequest('settings',b,{hideSender:false,showText:false})).status,200);
+    const other=(await ok('thread/send',{...mentionPayload,clientId:uuid()},a)).message;
+    // One foreground device does not suppress the other device.
+    const pushCredential=notifier.channels.principalRows(b.principal).find(r=>r.endpoint===endpoint('second')).credential;
+    await notifier.sendGroupMessage230({...groupEvent,messageId:other.id},(_p,_g,sub)=>sub.credential===pushCredential);
+    assert.equal(payloads.at(-1).endpoint,endpoint('mention'));assert.equal(payloads.at(-1).body,'Новое сообщение в группе');
+    await ok('thread/mute',{id:group.id,muted:true},b);
+    const muted=(await ok('thread/send',{...mentionPayload,clientId:uuid()},a)).message;
+    const beforeMuted=payloads.length;await notifier.sendGroupMessage230({...groupEvent,messageId:muted.id});assert.equal(payloads.length,beforeMuted);
+    assert.equal((await ok('thread/sync',{id:group.id},pushDevice)).preview.muted,true);
+    await ok('thread/mute',{id:group.id,muted:false},pushDevice);
+    // Shared member blocking suppresses mentions, contact/profile visibility and pushes.
+    await ok('member-block',{id:group.id,memberId:group.me.id,blocked:true},b);
+    assert.equal((await ok('people',{id:group.id,memberIds:[group.me.id]},b)).people[0].username,null);
+    assert.equal((await ok('thread/mention-candidates',{id:group.id},a)).people.some(x=>x.id===target),false);
+    const blocked=(await ok('thread/send',{...mentionPayload,clientId:uuid()},a)).message;
+    await notifier.sendGroupMessage230({...groupEvent,messageId:blocked.id});assert.equal(payloads.length,beforeMuted);
+    await ok('member-block',{id:group.id,memberId:group.me.id,blocked:false},b);
+    // Session-local unsubscribe and logout do not change another device.
+    assert.equal((await pushRequest('unsubscribe',pushDevice)).status,200);
+    assert.equal(notifier.channels.principalRows(b.principal).length,1);
+    assert.equal((await subscribe(pushDevice,'second')).status,200);
+    assert.equal((await request('logout',{},pushDevice)).status,200);
+    assert.equal(notifier.channels.principalRows(b.principal).length,1);
+    // Extra messages above use no unread mention after the explicit read.
+    await ok('thread/read',{id:group.id,ids:[other.id,muted.id,blocked.id]},b);
+    console.log('PASS 230.0.21 authenticated subscriptions, two sessions, deduplication, per-device foreground, settings, mute, block, unsubscribe and revoke');
 
     await ok('thread/send',mentionPayload,a);assert.equal(notified.filter(x=>x.messageId===mentioned.id).length,1);
     await ok('thread/read',{id:group.id,ids:[mentioned.id]},b);assert.equal((await ok('thread/sync',{id:group.id},b)).preview.mentions,0);
@@ -679,6 +722,63 @@ async function main(){
     assert.equal((await ok('crypto/keys',{id:visible.id,epochs:[1]},c)).keys.length,1);
     assert.equal((await ok('thread/sync',{id:visible.id},c)).messages[0].id,vm.id);
     console.log('PASS 230 visible history requires active authorised key holder to grant old epoch');
+    const visitor=await guest('Guest push');
+    const guestKey=crypto.createECDH('prime256v1');guestKey.generateKeys();
+    await ok('identity/register',as(visitor,{publicKey:guestKey.getPublicKey().toString('base64url'),sealedPrivate:cipher(128)}),visitor);
+    const gpush=(await ok('create',{title:'Guest push group',type:'open',history:'hidden'},a)).group;
+    const gm=(await ok('join',as(visitor,{id:gpush.id}),visitor)).group;
+    assert.equal((await subscribe(visitor,'visitor',{hideSender:true})).status,200);
+    // Legacy guest device row is never evidence for group notification access.
+    notifier.registerDevice({deviceId:visitor.principal,subscription:{endpoint:endpoint('wrong-legacy'),keys:{p256dh:'key',auth:'auth'}}});
+    await publish(gpush.id,a,gm.membershipRevision);
+    const message1=(await ok('thread/send',{id:gpush.id,epoch:gm.membershipRevision,kind:'text',clientId:uuid(),sealed:cipher()},a)).message;
+    const event1={groupId:gpush.id,messageId:message1.id,sender:gpush.me.id};
+    payloads.length=0;assert.equal(await notifier.sendGroupMessage230(event1),true);
+    assert.deepEqual(payloads.map(p=>p.endpoint),[endpoint('visitor')]);assert.equal(payloads[0].title,'FPChat');
+    const visitorEvent=require('../src/system-events-server').createSystemEventStore(db).add({deviceId:visitor.principal,eventType:'group230_invite',refType:'group230',refId:uuid(),dedupeKey:uuid(),payload:{title:'Private topic'}});
+    const sysId=Number(db.prepare("SELECT max(id) n FROM system_events WHERE device_id=? AND ref_type='group230'").get(visitor.principal).n);
+    payloads.length=0;assert.equal(await notifier.sendPersonalSystemEvent({id:sysId,deviceId:visitor.principal}),true);assert.equal(payloads[0].endpoint,endpoint('visitor'));assert(!JSON.stringify(payloads[0]).includes('Private topic'));
+    await ok('thread/read',as(visitor,{id:gpush.id,ids:[message1.id]}),visitor);
+    await ok('remove',{id:gpush.id,memberId:gm.me.id},a);
+    payloads.length=0;await notifier.sendGroupMessage230(event1);assert.equal(payloads.length,0);
+    // Existing direct and private room payloads use the same session channels.
+    const roomSecond=session(b);
+    assert.equal((await subscribe(roomSecond,'room-second',{showText:true,hideSender:true,notifySystemEvents:false})).status,200);
+    const roomOwners=notifier.channels.principalRows(b.principal);
+    assert.equal(roomOwners.length,2);
+    for(const mode of ['direct','private']){
+      const roomPublicId='room-'+uuid(),roomId=Number(db.prepare('INSERT INTO rooms(public_id,mode206) VALUES(?,?)').run(roomPublicId,mode).lastInsertRowid);
+      for(const person of [a,b])db.prepare('INSERT INTO participants(room_id,display_name,device_id) VALUES(?,?,?)').run(roomId,person.name,person.principal);
+      for(const binding of roomOwners)assert.equal(notifier.channels.register(binding,{endpoint:binding.endpoint,keys:{p256dh:binding.p256dh,auth:binding.auth}},{showText:binding.endpoint===endpoint('room-second'),hideSender:binding.endpoint===endpoint('room-second'),notifySystemEvents:binding.endpoint!==endpoint('room-second')},roomId,b.principal).ok,true);
+      const event={roomId,roomPublicId,messageId:1,senderDeviceId:a.principal,senderName:'Owner',preview:'Room text'};
+      payloads.length=0;assert.equal(await notifier.sendRoomMessage(event),true);assert.equal(payloads.length,2);
+      assert.equal(payloads.find(p=>p.endpoint===endpoint('room-second')).body,'Room text');
+      assert(!payloads.find(p=>p.endpoint!==endpoint('room-second')).body.includes('Room text'));
+      await notifier.sendRoomMessage(event);assert.equal(payloads.length,2);
+      notifier.channels.mute(roomId,b.principal,true);
+      assert.equal(await notifier.sendRoomMessage({...event,messageId:2}),false);
+      notifier.channels.mute(roomId,b.principal,false);
+      payloads.length=0;assert.equal(await notifier.sendRoomSystemEvent({id:roomId,public_id:roomPublicId},{id:3,sender_device_id:a.principal,event_type:'participant_joined',sender_name:'Owner'}),true);
+      assert.equal(payloads.length,1);assert.notEqual(payloads[0].endpoint,endpoint('room-second'));
+      db.prepare('UPDATE participants SET access_revoked=1 WHERE room_id=? AND device_id=?').run(roomId,b.principal);
+      payloads.length=0;assert.equal(await notifier.sendRoomMessage({...event,messageId:4}),false);assert.equal(payloads.length,0);
+      db.prepare('DELETE FROM participants WHERE room_id=?').run(roomId);db.prepare('DELETE FROM rooms WHERE id=?').run(roomId);
+      assert.equal(db.prepare('SELECT count(*) n FROM push_room_channels230 WHERE room_id=?').get(roomId).n,0);
+      assert.equal(db.prepare('SELECT count(*) n FROM push_room_mutes230 WHERE room_id=?').get(roomId).n,0);
+    }
+    console.log('PASS 230.0.21 direct/private per-session delivery, privacy, dedupe, mute, system events, revoked access, room cleanup');
+    // The existing backup includes the SQLite store and encrypted group assets.
+    const copied=path.join(tmp,'security-restore.sqlite');await db.backup(copied);
+    const restored=require('better-sqlite3')(copied,{readonly:true});
+    try{
+      assert.equal(restored.prepare('SELECT sealed FROM group_messages230 WHERE id=?').get(message1.id).sealed,db.prepare('SELECT sealed FROM group_messages230 WHERE id=?').get(message1.id).sealed);
+      assert.equal(restored.prepare('SELECT public_key FROM group_identities230 WHERE principal=?').get(visitor.principal).public_key,guestKey.getPublicKey().toString('base64url'));
+      assert.equal(restored.prepare('SELECT active FROM group_members230 WHERE id=?').get(gm.me.id).active,0);
+    }finally{restored.close();}
+    const attachment=path.join(process.env.FPCHAT_UPLOAD_DIR,'groups230',oldFile.attachmentId+'.bin'),backupAsset=path.join(tmp,'group-asset.bin');
+    fs.copyFileSync(attachment,backupAsset);assert.deepEqual(fs.readFileSync(attachment),fs.readFileSync(backupAsset));
+    console.log('PASS 230.0.21 verified guest group and personal pushes, legacy spoof exclusion, membership revocation, SQLite backup and encrypted attachment copy');
+
 
   }finally{await f.close();}
 }

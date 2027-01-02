@@ -239,10 +239,10 @@ function installGroups230({db,roomQueries=null,contacts201=null,post,current,own
     deviceId:p,eventType:'group230_'+action,refType:'group230',refId:ref,
     dedupeKey:'group230:'+action+':'+ref,payload:{groupId:g.id,title:g.title,...payload}
   });
-  function memberDto(m){
+  function memberDto(m,viewer=null){
     const p=idName(m.principal);
     const role=roles.role(m);
-    return {id:m.id,name:p.name,username:p.visible?p.username||null:null,role:m.role,guest:!!m.guest,
+    return {id:m.id,name:p.name,username:p.visible&&(!viewer||!photoAccess.relation(viewer.principal,m.principal).blocked)?p.username||null:null,role:m.role,guest:!!m.guest,
       anonymous:!!m.anonymous,joined:m.joined,roleId:role?.id||null,roleName:role?.name||'',roleColor:role?.color||null,roleRank:role?.rank??-1,showRoleLabel:!!role?.label};
   }
   function publicDto(g,a,m=null){
@@ -410,7 +410,7 @@ function installGroups230({db,roomQueries=null,contacts201=null,post,current,own
     const g=findGroup(b.id),m=needMember(g,a);
     // The anonymous mode only conceals authorship; do not provide private
     // principal IDs or administrative permissions to ordinary members.
-    return {members:activeMembers(g.id).map(x=>({...memberDto(x),...(admin(m,'roles')?{rights:roles.permissions(x)}:{}),...(admin(m,'restrict')&&roles.manage(m,x)?{denied:arr(x.denied),restrictedUntil:x.restricted_until}:{})}))};
+    return {members:activeMembers(g.id).map(x=>({...memberDto(x,m),...(admin(m,'roles')?{rights:roles.permissions(x)}:{}),...(admin(m,'restrict')&&roles.manage(m,x)?{denied:arr(x.denied),restrictedUntil:x.restricted_until}:{})}))};
   });
   // Use the same publication/privacy resolver as personal-chat avatars.
   // Member IDs are opaque, and the shared-group audience is verified here.
@@ -419,6 +419,17 @@ function installGroups230({db,roomQueries=null,contacts201=null,post,current,own
     const g=findGroup(b.id);needMember(g,a);check(validID(b.memberId),'GROUP_VALUE');const target=byMember(g.id,b.memberId);
     check(canContact(a,target),'CONTACT_UNAVAILABLE',404);return contacts201.addGroupMember(a,target.principal);
   });
+  function canBlockMember(g,m,target){return !!(userBlocks&&target?.active&&target.id!==m.id&&!target.anonymous&&activityMember(g,target.principal));}
+  route('member-block',(a,b)=>tx(()=>{
+    const g=findGroup(b.id),m=needMember(g,a),target=byMember(g.id,b.memberId);
+    check(typeof b.blocked==='boolean'&&canBlockMember(g,m,target),'GROUP_MEMBER_REQUIRED',403);
+    const own=userBlocks.relationship(a.principal,target.principal).blockedByMe;
+    if(b.blocked)check(userBlocks.block(a.principal,target.principal).ok,'GROUP_FORBIDDEN',403);
+    else if(own)check(userBlocks.unblock(own.public_id,a.principal).ok,'GROUP_FORBIDDEN',403);
+    // Personal action, no public group audit or moderation change.
+    queueMicrotask(()=>{if(db.open){sendInvalidation(a.principal,g.id);sendInvalidation(target.principal,g.id);}});
+    return {blockedByMe:!!userBlocks.relationship(a.principal,target.principal).blockedByMe};
+  }));
   route('people',(a,b)=>{
     const g=findGroup(b.id),m=needMember(g,a);
     check(Array.isArray(b.memberIds)&&b.memberIds.length<=20&&b.memberIds.every(validID),'GROUP_VALUE');
@@ -426,7 +437,7 @@ function installGroups230({db,roomQueries=null,contacts201=null,post,current,own
       const target=byMember(g.id,id);
       if(!target?.active||target.guest&&accountFor(target.principal))return [];
       const canAddContact=canContact(a,target);
-      return [{...memberDto(target),...memberPresence(m,target),avatarUrl:photoAccess.photoFor(m.principal,target.principal,{roomKnown:true})||null,canAddContact,contactId:canAddContact?contacts201.contactId(a,target.principal):null}];
+      return [{...memberDto(target,m),...memberPresence(m,target),canBlock:canBlockMember(g,m,target),blockedByMe:!!userBlocks?.relationship(a.principal,target.principal).blockedByMe,avatarUrl:photoAccess.photoFor(m.principal,target.principal,{roomKnown:true})||null,canAddContact,contactId:canAddContact?contacts201.contactId(a,target.principal):null}];
     })};
   });
   route('avatar',(a,b)=>tx(()=>{
@@ -685,6 +696,45 @@ function installGroups230({db,roomQueries=null,contacts201=null,post,current,own
     check(policy.owner(a.principal)===policy.owner(device,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
     return messaging.authorizeForward(a,source,kind).origin;
   }
-  return {authorizeRoomForward,groupActivity,tickScheduled:messaging.tickScheduled,close:()=>{clearInterval(purge);messaging.close();}};
+  // Called in the same IMMEDIATE transaction as account registration, only
+  // for the original verified cookie guest. Member IDs, envelopes, history
+  // floors, bans, restrictions and existing guest role rights are retained.
+  function upgradeGuest(principal,rewrap,verified){
+    const old=sql('SELECT * FROM group_identities230 WHERE principal=?').get(principal);
+    const involved=sql('SELECT 1 FROM group_members230 WHERE principal=? UNION SELECT 1 FROM group_requests230 WHERE principal=?').get(principal,principal);
+    if(!old&&!involved){check(rewrap===undefined,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);return;}
+    check(verified,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+    const identity=rewrap?.identity;
+    const sealOk=(value,max)=>typeof value==='string'&&value.length<=max&&/^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$/.test(value);
+    if(old){
+      check(identity&&identity.publicKey===old.public_key&&identity.previous===old.sealed_private&&identity.sealedPrivate!==old.sealed_private&&sealOk(identity.sealedPrivate,4096),'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+      sql('UPDATE group_identities230 SET sealed_private=? WHERE principal=?').run(identity.sealedPrivate,principal);
+    }else check(identity===undefined,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+    const draftRows=sql(`SELECT d.*,m.principal FROM group_drafts230 d JOIN group_members230 m ON m.id=d.member_id
+      JOIN groups230 g ON g.id=d.group_id WHERE m.principal=? AND m.active=1 AND m.history_floor=d.floor AND g.state='active'`).all(principal);
+    const drafts=rewrap?.drafts||[];
+    check(Array.isArray(drafts)&&drafts.length<=1000&&new Set(drafts.map(d=>d?.id)).size===drafts.length,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+    for(const r of draftRows){
+      const g=findGroup(r.group_id);if(banned(g,{aliases:[principal]}))continue;
+      check(drafts.some(d=>d.id===r.group_id),'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+    }
+    for(const d of drafts){
+      const g=findGroup(d.id),m=member(g.id,principal),oldDraft=draftRows.find(r=>r.group_id===g.id);
+      check(m&&m.history_floor===d.floor&&!banned(g,{aliases:[principal]})&&Number.isSafeInteger(d.revision)&&d.revision>0&&typeof d.writer==='string'&&/^[a-zA-Z0-9-]{1,64}$/.test(d.writer),'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+      check(oldDraft?(d.previous?.revision===oldDraft.revision&&d.previous.writer===oldDraft.writer&&d.previous.sealed===oldDraft.sealed&&(d.revision>oldDraft.revision||d.revision===oldDraft.revision&&d.writer>=oldDraft.writer)):d.previous===null,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+      check(d.sealed===null||sealOk(d.sealed,65556)&&d.sealed!==oldDraft?.sealed,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+      sql('INSERT OR REPLACE INTO group_drafts230 VALUES(?,?,?,?,?,?)').run(g.id,m.id,m.history_floor,d.sealed,d.revision,d.writer);
+    }
+    const memberships=sql('SELECT m.*,g.state FROM group_members230 m JOIN groups230 g ON g.id=m.group_id WHERE m.principal=? AND m.guest=1').all(principal);
+    sql("UPDATE group_members230 SET guest=0,role_id='guest' WHERE principal=? AND guest=1").run(principal);
+    // Keep requests governed by their ordinary admission checks, do not approve them.
+    sql('UPDATE group_requests230 SET guest=0 WHERE principal=? AND guest=1').run(principal);
+    for(const m of memberships)if(m.active&&m.state==='active'){
+      const g=findGroup(m.group_id);touch(g,true);audit(g,m,'identity_upgrade',m.id);
+    }
+  }
+  function guestGroupCount(p){return sql("SELECT count(*) n FROM group_members230 m JOIN groups230 g ON g.id=m.group_id WHERE m.principal=? AND m.active=1 AND g.state='active'").get(p).n;}
+  function hasGroupIdentity(p){return !!sql('SELECT 1 FROM group_identities230 WHERE principal=? UNION SELECT 1 FROM group_members230 WHERE principal=? UNION SELECT 1 FROM group_requests230 WHERE principal=?').get(p,p,p);}
+  return {authorizeRoomForward,groupActivity,upgradeGuest,guestGroupCount,hasGroupIdentity,tickScheduled:messaging.tickScheduled,close:()=>{clearInterval(purge);messaging.close();}};
 }
 module.exports={ensureGroups230,installGroups230,ADMIN_RIGHTS,MEMBER_RIGHTS,DEFAULT_RIGHTS,LIMIT};

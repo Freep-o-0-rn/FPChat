@@ -402,6 +402,24 @@
       sheet._groupMember230=user.memberId;
       sheet._updateGroup230=person=>{if(!person)return closeProfile();name.textContent=person.name;handle.textContent=person.roleName||'Участник группы';window.FPChatAvatars206.paint(avatar,person.name,person.avatarUrl,user.memberId);info.textContent=window.formatPresenceLabel?.(person)||'Статус недоступен';};
     }else window.FPProfiles206?.publicSheet({sheet,avatar,handle,user,info});
+    const groupContext=scoped?{person:user,groupId:user.groupId,signal:user.signal}:user.groupContext;
+    if(groupContext?.person?.canBlock&&!user.isSelf){
+      let blocked=!!groupContext.person.blockedByMe;
+      const block=document.createElement('button');block.type='button';block.className='fp-profile162-unblock';
+      const renderBlock=()=>{block.textContent=blocked?'Разблокировать пользователя':'Заблокировать пользователя';block.classList.toggle('danger',!blocked);};
+      renderBlock();sheet.append(block);
+      block.onclick=async()=>{
+        if(block.disabled||groupContext.signal?.aborted)return;
+        block.disabled=true;
+        try{
+          const r=await window.FPGroupCrypto230.call('member-block',{id:groupContext.groupId,memberId:groupContext.person.id||groupContext.person.memberId,blocked:!blocked});
+          if(!block.isConnected||groupContext.signal?.aborted)return;
+          blocked=r.blockedByMe;renderBlock();window.FPContacts201?.invalidate();window.dispatchEvent(new CustomEvent('fpchat:block-list-changed'));
+          closeProfile();
+        }catch{if(block.isConnected)block.textContent='Не удалось изменить блокировку · повторить';}
+        finally{block.disabled=false;}
+      };
+    }
     queueMicrotask(() => close.focus({ preventScroll: true }));
     if (requestButton) void hydrateRequestAction(user, requestButton, requestStatus, unblockButton);
   }

@@ -244,15 +244,7 @@
       ...([window.FPContacts201?.roomAction(roomId)].filter(Boolean)),
       ...(local?.recoveryCode?[['Код восстановления чата',()=>showRecoveryCodeModal(local.recoveryCode)]]:[]),
       ['Переименовать у себя', () => window.FPProfiles206.renameRoom(roomId)],
-      [state.roomMute[roomId] ? 'Включить уведомления в этом чате' : 'Выключить уведомления в этом чате', () => {
-        state.roomMute[roomId] = !state.roomMute[roomId];
-        saveRoomMute(); renderChats();
-        const local = STORAGE.get(STORAGE.roomState(roomId));
-        if (local?.deviceId) {
-          fetch('/api/push/mute-room', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId, deviceId: local.deviceId, muted: state.roomMute[roomId] }) });
-          if (!state.roomMute[roomId]) syncRoomPushSubscription(roomId).catch(() => {});
-        }
-      }],
+      [state.roomMute[roomId] ? 'Включить уведомления в этом чате' : 'Выключить уведомления в этом чате', () => window.toggleRoomMute206(roomId)],
       ['Скопировать invite-ссылку', () => {
         if (closed) { alert('Эта комната закрыта. Invite-ссылка больше недоступна.'); return; }
         const local = STORAGE.get(STORAGE.roomState(roomId));

@@ -38,9 +38,35 @@ function ensureNotificationSchema181(db) {
   if(!db.prepare('PRAGMA table_info(device_push_subscriptions)').all().some(c=>c.name==='show_text'))db.exec('ALTER TABLE device_push_subscriptions ADD COLUMN show_text INTEGER NOT NULL DEFAULT 0');
 }
 
-function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleRoomSocketForDevice }) {
+function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleRoomSocketForDevice, binding230, validBinding230, validRoomBinding230, legacyAllowed230, blocked230=()=>false }) {
   if (!db || !q || !webpush) throw new Error('notification service dependencies are missing');
   ensureNotificationSchema181(db);
+  const channels=require('./push-channels230').createPushChannels230(db,{binding:binding230,valid:validBinding230,validRoom:validRoomBinding230,legacyAllowed:legacyAllowed230});
+  const isBinding=typeof binding230==='function';
+  if(isBinding)channels.migrateLegacy();
+  const binding=(req,res,id,room=null)=>{
+    const b=channels.authorized(req,id,room);
+    if(b.error){res.status(403).json({ok:false,code:b.error});return null;}
+    return b;
+  };
+  function result(res,r){return res.status(r.ok?200:r.code==='PUSH_ENDPOINT_IN_USE'?409:400).json(r);}
+  function safeLegacy(sub){
+    if(channels.protectedEndpoint(sub.endpoint))return false;
+    if(!isBinding)return true;
+    // Before the new client resubscribes, honor a legacy account endpoint only
+    // while its original server-recorded account session is still valid.
+    const owner=db.prepare('SELECT a.principal FROM accounts200 a WHERE a.principal=? UNION ALL SELECT a.principal FROM account_guests200 g JOIN accounts200 a ON a.id=g.account WHERE g.principal=?').get(sub.device_id,sub.device_id);
+    if(!owner)return true;
+    const session=db.prepare('SELECT session FROM subscriptions200 WHERE endpoint=?').get(sub.endpoint)?.session;
+    return !!session&&validBinding230({principal:owner.principal,kind:'account',credential:session});
+  }
+  async function sendBound(row,scope,event,payload){
+    channels.collect();
+    if(!channels.live(row))return false;
+    const release=channels.claim(scope,event,row);if(!release)return false;
+    try{await webpush.sendNotification({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},JSON.stringify(payload));return true;}
+    catch(e){release();if([404,410].includes(e?.statusCode)&&channels.live(row))channels.remove(row.endpoint);return false;}
+  }
 
   const deviceQ = {
     upsert: db.prepare(`
@@ -122,28 +148,39 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
   function installDeviceRoutes({ app, pushOff, onRegistered=()=>{} }) {
     app.post('/api/push/device/subscribe', (req, res) => {
       if (!pushEnabled) return pushOff(res);
-      const result = registerDevice({
+      const a=binding(req,res,req.body?.deviceId);if(!a)return;
+      if(a.binding){
+        const r=channels.register(a.binding,req.body?.subscription,req.body?.settings);
+        if(r.ok)onRegistered(req,safeDeviceId181(req.body?.deviceId));
+        return result(res,r);
+      }
+      if(channels.protectedEndpoint(req.body?.subscription?.endpoint||''))return res.status(409).json({ok:false,code:'PUSH_ENDPOINT_IN_USE'});
+      const legacyResult = registerDevice({
         deviceId: req.body?.deviceId,
         subscription: req.body?.subscription,
         settings: req.body?.settings
       });
-      if (!result.ok) return res.status(400).json(result);
+      if (!legacyResult.ok) return res.status(400).json(legacyResult);
       onRegistered(req,safeDeviceId181(req.body?.deviceId));
       return res.json({ ok: true });
     });
 
     app.post('/api/push/device/settings', (req, res) => {
       if (!pushEnabled) return pushOff(res);
-      const result = updateDeviceSettings(req.body || {});
-      if (!result.ok) return res.status(400).json(result);
-      return res.json(result);
+      const a=binding(req,res,req.body?.deviceId);if(!a)return;
+      if(a.binding)return result(res,channels.settings(a.binding,req.body||{}));
+      const legacyResult = updateDeviceSettings(req.body || {});
+      if (!legacyResult.ok) return res.status(400).json(legacyResult);
+      return res.json(legacyResult);
     });
 
     app.post('/api/push/device/unsubscribe', (req, res) => {
       if (!pushEnabled) return pushOff(res);
-      const result = unregisterDevice(req.body?.deviceId);
-      if (!result.ok) return res.status(400).json(result);
-      return res.json(result);
+      const a=binding(req,res,req.body?.deviceId);if(!a)return;
+      if(a.binding)return result(res,channels.unregister(a.binding));
+      const legacyResult = unregisterDevice(req.body?.deviceId);
+      if (!legacyResult.ok) return res.status(400).json(legacyResult);
+      return res.json(legacyResult);
     });
   }
 
@@ -153,7 +190,16 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
     if (!Number.isSafeInteger(safeMessageId) || safeMessageId <= 0) return false;
     const safePreview = pushPreview(preview);
     let delivered = false;
+    const boundRows=channels.roomRows(roomId),pending=[];
+    for(const sub of boundRows){
+      if(sub.device_id===senderDeviceId||blocked230(sub.device_id,senderDeviceId)||hasVisibleRoomSocketForDevice(sub.device_id,roomPublicId,sub))continue;
+      const body=sub.show_text&&safePreview?(sub.hide_sender?safePreview:senderName+': '+safePreview):(sub.hide_sender?'Новое сообщение':senderName+': новое сообщение');
+      pending.push(sendBound(sub,'room:'+roomId,safeMessageId,{type:'message',category:'message',roomId:roomPublicId,recipient218:sub.principal,messageId:safeMessageId,url:`/chat/${roomPublicId}?push=1&messageId=${safeMessageId}`,title:'FPChat',body}));
+    }
+    delivered=(await Promise.all(pending)).some(Boolean);
+    const boundPrincipals=new Set(boundRows.map(x=>x.device_id));
     for (const sub of q.listPushForRoom.all(roomId)) {
+      if(boundPrincipals.has(sub.device_id)||!safeLegacy(sub)||channels.isMuted(roomId,sub.device_id)||blocked230(sub.device_id,senderDeviceId))continue;
       if (sub.device_id === senderDeviceId || sub.muted) continue;
       if (hasVisibleRoomSocketForDevice(sub.device_id, roomPublicId)) continue;
       const claim = q.claimPushDelivery.run(roomId, safeMessageId, sub.device_id);
@@ -199,7 +245,15 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
     const safeMessageId = Number(message.id);
     if (!Number.isSafeInteger(safeMessageId) || safeMessageId <= 0) return false;
     let delivered = false;
+    const boundRows=channels.roomRows(room.id),pending=[];
+    for(const sub of boundRows){
+      if(sub.device_id===message.sender_device_id||!sub.notify_system_events||blocked230(sub.device_id,message.sender_device_id)||hasVisibleRoomSocketForDevice(sub.device_id,room.public_id,sub))continue;
+      pending.push(sendBound(sub,'room:'+room.id,safeMessageId,{type:'system',category:'system',roomId:room.public_id,recipient218:sub.principal,messageId:safeMessageId,url:`/chat/${room.public_id}?push=1&messageId=${safeMessageId}`,title:'FPChat',body:roomSystemBody(message,Boolean(sub.hide_sender))}));
+    }
+    delivered=(await Promise.all(pending)).some(Boolean);
+    const boundPrincipals=new Set(boundRows.map(x=>x.device_id));
     for (const sub of q.listPushForRoom.all(room.id)) {
+      if(boundPrincipals.has(sub.device_id)||!safeLegacy(sub)||channels.isMuted(room.id,sub.device_id)||blocked230(sub.device_id,message.sender_device_id))continue;
       if (sub.device_id === message.sender_device_id || sub.muted || !sub.notify_system_events) continue;
       if (hasVisibleRoomSocketForDevice(sub.device_id, room.public_id)) continue;
       const claim = q.claimPushDelivery.run(room.id, safeMessageId, sub.device_id);
@@ -268,11 +322,21 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       payload: durablePayload
     };
 
-    // Legacy guest subscriptions are not cryptographically bound. Do not leak
-    // group metadata to those endpoints; verified guests still have system cards.
-    if(durableEvent.refType==='group230'&&!db.prepare('SELECT 1 FROM accounts200 WHERE principal=?').get(deviceId))return false;
+    const rows=channels.principalRows(deviceId);
+    const pending=[];
+    for(const sub of rows){
+      if(!sub.notify_system_events)continue;
+      const group=durableEvent.refType==='group230';
+      pending.push(sendBound(sub,'system',systemEventId,{
+        type:'system',category:'system',target:'system',recipient218:deviceId,systemEventId,
+        systemType:String(durableEvent.eventType||'').slice(0,64)||null,
+        refType:durableEvent.refType,refId:durableEvent.refId,url:`/?systemEvent=${encodeURIComponent(systemEventId)}`,title:'FPChat',
+        body:group?'Новое системное уведомление':personalSystemBody(durableEvent,Boolean(sub.hide_sender))
+      }));
+    }
+    if(rows.length||durableEvent.refType==='group230')return (await Promise.all(pending)).some(Boolean);
     const sub = deviceQ.byDevice.get(deviceId);
-    if (!sub || !sub.notify_system_events) return false;
+    if (!sub || !sub.notify_system_events || !safeLegacy(sub)) return false;
     const claim = deviceQ.claimSystem.run(systemEventId, deviceId);
     if (!claim.changes) return false;
     const payload = JSON.stringify({
@@ -306,27 +370,39 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
   // They do not create a system-chat message. Recheck durable membership after
   // the sending transaction, and apply each group's mute setting.
   async function sendGroupMessage230({groupId,messageId,sender},visibleGroup=()=>false){
-    if(!pushEnabled)return;
+    if(!pushEnabled)return false;
     try{
-      const row=db.prepare(`SELECT x.id,g.title FROM group_messages230 x JOIN groups230 g ON g.id=x.group_id
+      const row=db.prepare(`SELECT x.id,g.title,m.principal sender_principal FROM group_messages230 x
+        JOIN groups230 g ON g.id=x.group_id JOIN group_members230 m ON m.id=x.sender
         WHERE x.id=? AND x.group_id=? AND x.sender=? AND x.deleted=0 AND g.state='active'`).get(messageId,groupId,sender);
-      if(!row)return;
-      const recipients=db.prepare(`SELECT m.principal,EXISTS(SELECT 1 FROM group_mentions230 t WHERE t.message_id=x.id AND t.member_id=m.id) mentioned FROM group_members230 m
+      if(!row)return false;
+      const recipients=db.prepare(`SELECT m.principal,m.guest,EXISTS(SELECT 1 FROM group_mentions230 t WHERE t.message_id=x.id AND t.member_id=m.id) mentioned FROM group_members230 m
         JOIN group_messages230 x ON x.group_id=m.group_id
         LEFT JOIN group_mutes230 u ON u.group_id=m.group_id AND u.member_id=m.id
-        WHERE x.id=? AND m.active=1 AND EXISTS(SELECT 1 FROM accounts200 a WHERE a.principal=m.principal) AND m.id!=? AND m.history_floor<=x.epoch AND COALESCE(u.muted,0)=0`).all(messageId,sender);
-      await Promise.allSettled(recipients.map(async({principal,mentioned})=>{
-        if(visibleGroup(principal,groupId))return;
-        const sub=deviceQ.byDevice.get(principal);if(!sub)return;
-        const payload=JSON.stringify({type:'group',category:'message',target:'group',groupId,messageId,recipient218:principal,
-          title:sub.hide_sender?'FPChat':row.title,body:mentioned&&sub.show_text?'Вас упомянули в группе':'Новое сообщение в группе',url:'/?group230='+encodeURIComponent(groupId)+'&groupMessage230='+messageId});
-        try{await webpush.sendNotification({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}},payload);}
-        catch(e){if([404,410].includes(e?.statusCode))deviceQ.deleteById.run(sub.id,sub.endpoint);}
-      }));
-    }catch(e){console.warn('Group push unavailable:',e?.code||e?.name);}
+        WHERE x.id=? AND m.active=1 AND m.id!=? AND m.history_floor<=x.epoch AND COALESCE(u.muted,0)=0
+        AND NOT EXISTS(SELECT 1 FROM group_reads230 r WHERE r.message_id=x.id AND r.member_id=m.id)
+        AND NOT EXISTS(SELECT 1 FROM group_bans230 b WHERE b.group_id=m.group_id AND (b.until_at IS NULL OR b.until_at>?) AND
+          (b.principal=m.principal OR b.principal IN (SELECT ag.principal FROM account_guests200 ag JOIN accounts200 a ON a.id=ag.account WHERE a.principal=m.principal)))
+        AND NOT EXISTS(SELECT 1 FROM account_guests200 ag WHERE ag.principal=m.principal)
+        AND NOT EXISTS(SELECT 1 FROM account_guests200 ag JOIN accounts200 a ON a.id=ag.account JOIN group_members230 gm ON gm.principal=ag.principal AND gm.group_id=m.group_id AND gm.active=1 WHERE a.principal=m.principal)`).all(messageId,sender,Date.now());
+      const pending=[];
+      for(const {principal,guest,mentioned} of recipients){
+        if(blocked230(principal,row.sender_principal))continue;
+        for(const sub of channels.principalRows(principal)){
+          if(sub.kind!==(guest?'guest':'account')||visibleGroup(principal,groupId,sub))continue;
+          // Group bodies are never decrypted by the push service. Even with
+          // previews enabled, group title is hidden by the sender privacy switch.
+          const payload={type:'group',category:'message',target:'group',groupId,messageId,recipient218:principal,
+            title:sub.hide_sender?'FPChat':row.title,body:mentioned&&sub.show_text?'Вас упомянули в группе':'Новое сообщение в группе',url:'/?group230='+encodeURIComponent(groupId)+'&groupMessage230='+messageId};
+          pending.push(sendBound(sub,'group:'+groupId,messageId,payload));
+        }
+      }
+      return (await Promise.all(pending)).some(Boolean);
+    }catch(e){console.warn('Group push unavailable:',e?.code||e?.name);return false;}
   }
 
   return Object.freeze({
+    channels,binding,result,
     installDeviceRoutes,
     registerDevice,
     updateDeviceSettings,

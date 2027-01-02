@@ -245,7 +245,10 @@ function installGuestCheck(app,db){
       // An initial visit to Profile in 195.5 synced even the generated name.
       const guest=typeof req.body.guest==='string' && /^Гость-[0-9]{5}$/.test(req.body.guest)
         ?req.body.guest:'';
-      return res.json({unused:query.get({id,guest,registration:req.body.registration===true?1:0}).used===0});
+      const used=query.get({id,guest,registration:req.body.registration===true?1:0}).used!==0;
+      const hasGroupTables=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='group_members230'").get();
+      const groupState=hasGroupTables&&!!db.prepare('SELECT 1 FROM group_members230 WHERE principal=? UNION SELECT 1 FROM group_requests230 WHERE principal=? UNION SELECT 1 FROM group_identities230 WHERE principal=?').get(id,id,id);
+      return res.json({unused:!used&&!groupState});
     }catch{return res.status(503).json({error:'GUEST_CHECK_FAILED'});}
   });
 }

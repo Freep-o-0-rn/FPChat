@@ -56,6 +56,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
     kind TEXT, os TEXT, browser TEXT, mode TEXT, build TEXT, country TEXT);
     CREATE INDEX IF NOT EXISTS session_previous218 ON session_meta218(previous);
     CREATE TABLE IF NOT EXISTS account_policy218(account TEXT PRIMARY KEY, days INTEGER NOT NULL);`);
+  require('./push-channels230').ensurePushChannels230(db);
   // Existing active credentials retain their session IDs. Start the new idle
   // clock at migration, rather than expiring devices using legacy polling timestamps.
   db.transaction(()=>{
@@ -193,6 +194,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
       }
       closeSockets(deviceId,id);
     }
+    sql("DELETE FROM push_room_channels230 WHERE endpoint IN (SELECT endpoint FROM push_channels230 WHERE kind='account' AND credential=?)").run(id);
+    sql("DELETE FROM push_channels230 WHERE kind='account' AND credential=?").run(id);
     sql('DELETE FROM subscriptions200 WHERE session=?').run(id);
     elevated.delete(id);rotated218.delete(id);
     for(const [key,p] of pending)if(p.issuer===id)pending.delete(key);
@@ -341,7 +344,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
       loginHints=loginProofs.all(id,username,now()).filter(x=>saved.has(x.room)).map(({room,salt})=>({room,salt}));
     }
     return {room:row?.room||null,salt:row?.salt||null,username,loginHints,registered:!!principal.get(id),
-      canEnroll:issued||!!row?.room||owns(req,id)};
+      canEnroll:issued||!!row?.room||owns(req,id),groups230:owns(req,id)&&!row?.room?groups230?.guestGroupCount(id)||0:0};
   });
   const guests=require('./account-legacy200').legacyRooms(db,principal,legacy,same,check);
   for(const step of ['rooms','verify'])post('legacy/'+step,(req,res,b)=>{
@@ -435,6 +438,15 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
         check(moved.changes===1,'LEGACY_CHANGED',409);
         sql('DELETE FROM guest_login_proofs206 WHERE guest=?').run(source.principal);
       }
+      // Room-specific proofs never transfer a second guest's group identity.
+      const hasGroupState=p=>groups230?.hasGroupIdentity(p)||(
+        sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='group_identities230'").get()&&
+        !!sql('SELECT 1 FROM group_identities230 WHERE principal=? UNION SELECT 1 FROM group_members230 WHERE principal=? UNION SELECT 1 FROM group_requests230 WHERE principal=?').get(p,p,p));
+      for(const other of ids)check(!hasGroupState(other),'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+      if(!b.ticket&&hasGroupState(id)){
+        check(groups230&&!legacy.get(id)?.room&&owns(req,id),'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
+        groups230.upgradeGuest(id,b.groupUpgrade230,true);
+      }else check(b.groupUpgrade230===undefined,'GROUP_IDENTITY_MIGRATION_REQUIRED',409);
       const aid=crypto.randomUUID();
       sql('INSERT INTO accounts200 VALUES (?,?,?,?,?,?,?,?,1,?)').run(aid,id,login,salt,verifier,hash(b.recovery),b.wrapped,b.vault,now());
       if(b.publishedPhoto)sql("INSERT INTO profile_cards206(account,photo,photo_scope,photo_state203) VALUES(?,?,'peers','present')").run(aid,b.publishedPhoto);
@@ -454,6 +466,8 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
       }
       for(const other of ids)sql('INSERT INTO account_guests200(principal,account) VALUES (?,?)').run(other,aid);
       for(const deviceId of [id,...ids]){
+        sql('DELETE FROM push_room_channels230 WHERE endpoint IN (SELECT endpoint FROM push_channels230 WHERE principal=?)').run(deviceId);
+        sql('DELETE FROM push_channels230 WHERE principal=?').run(deviceId);
         sql('DELETE FROM enrollment200 WHERE principal=?').run(deviceId);
         sql('DELETE FROM guest_login_proofs206 WHERE guest=?').run(deviceId);
         for(const t of ['push_subscriptions','device_push_subscriptions'])sql('DELETE FROM '+t+' WHERE device_id=?').run(deviceId);
@@ -1051,7 +1065,7 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
       if(/^\/(?:api\/)?push\//i.test(req.path)&&typeof req.body?.subscription?.endpoint==='string'){
         const endpoint=req.body.subscription.endpoint;
         res.once('finish',()=>{
-          if(res.statusCode===200)sql('INSERT OR REPLACE INTO subscriptions200 VALUES (?,?)').run(endpoint,s.id);
+          if(res.statusCode===200&&!sql('SELECT 1 FROM push_channels230 WHERE endpoint=?').get(endpoint))sql('INSERT OR REPLACE INTO subscriptions200 VALUES (?,?)').run(endpoint,s.id);
         });
       }
     }
@@ -1065,10 +1079,37 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
     ws.session200=s.id;ws.expires200=s.expires;
     return true;
   }
+  function pushBinding230(req,id,room=null){
+    if(!sameSite(req)||!isId(id))return null;
+    const s=current(req),registered=principal.get(id);
+    if(s&&(registered?.id===s.account||room&&!registered&&sql('SELECT 1 FROM account_room_imports206 WHERE account=? AND room=? AND device=?').get(s.account,room,id)))return {principal:s.principal,kind:'account',credential:s.id};
+    const row=legacy.get(id);
+    if(!s&&!registered&&row&&!row.room&&owns(req,id))return {principal:id,kind:'guest',credential:row.proof};
+    return null;
+  }
+  function pushBindingValid230(b){
+    if(b.kind==='account'){
+      const s=sql('SELECT s.*,a.principal FROM sessions200 s JOIN accounts200 a ON a.id=s.account WHERE s.id=? AND NOT EXISTS(SELECT 1 FROM parked_sessions204 WHERE session=s.id)').get(b.credential);
+      return !!s&&s.principal===b.principal&&!expired218(s)&&!roles.until(s.account);
+    }
+    const row=legacy.get(b.principal);
+    return b.kind==='guest'&&!principal.get(b.principal)&&!!row&&!row.room&&same(row.proof,b.credential);
+  }
+  function pushRoomBindingValid230(b,room,device){
+    if(!pushBindingValid230(b))return false;
+    if(b.kind==='guest')return b.principal===device;
+    const owner=principal.get(device),s=sql('SELECT account FROM sessions200 WHERE id=?').get(b.credential);
+    return !!s&&(owner?.id===s.account||!owner&&!!sql('SELECT 1 FROM account_room_imports206 i JOIN rooms r ON r.public_id=i.room WHERE i.account=? AND i.device=? AND r.id=?').get(s.account,device,room));
+  }
+  function pushLegacyAllowed230(req,id){
+    // Historical room-only identities can keep the old transport. A modern
+    // guest or registered identity may not fall back when its proof is absent.
+    return !current(req)&&!principal.get(id)&&(!legacy.get(id)||!!legacy.get(id)?.room);
+  }
   function groupSource230(req,source,kind,room,device){
     check(groups230&&sameSite(req),'FORWARD_FORBIDDEN',403);
     return groups230.authorizeRoomForward(req,source,kind,room,device);
   }
-  return {guard,socket,privacy215,groupSource230,groupActivity230:groups230?.groupActivity,tickGroupScheduled230:()=>groups230?.tickScheduled(),canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
+  return {guard,socket,privacy215,pushBinding230,pushBindingValid230,pushRoomBindingValid230,pushLegacyAllowed230,groupSource230,groupActivity230:groups230?.groupActivity,tickGroupScheduled230:()=>groups230?.tickScheduled(),canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
 }
 module.exports={installAccounts};

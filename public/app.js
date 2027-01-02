@@ -1873,6 +1873,7 @@ function handleWsPresenceUpdate(payload){if(payload?.type!=='presence:update'||!
 // Build 200.6: метаданные об изменении публичной карточки (без фотографии).
 // Единый кэш аватарок инвалидирует запись и обновляет открытые экраны.
 function handleWsProfileCard(payload){
+  if(window.FPNotification181?.ingest(payload))return true;
   if(window.FPContacts201?.ingest(payload))return true;
   if(payload?.type==='room:avatar201'&&payload.roomId){window.FPChatAvatars206?.invalidateRoom(payload.roomId,{hard:payload.hasPhoto!==true});return true;}
   if(payload?.type==='profile:access201'){if(payload.username)window.FPChatAvatars206?.invalidate(payload.username,{hard:payload.photoVisible!==true});else window.FPChatAvatars206?.revokeAccess();window.FPContacts201?.invalidate();return true;}
@@ -2315,7 +2316,7 @@ function ensureWsConnected(deviceId,timeoutMs=8000){
 function connectWs(deviceId){return ensureWsConnected(deviceId);}
 
 
-function toggleRoomMute206(roomId){state.roomMute[roomId]=!state.roomMute[roomId];saveRoomMute();renderChats();const st=STORAGE.get(STORAGE.roomState(roomId));if(st?.deviceId){fetch('/api/push/mute-room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({roomId,deviceId:st.deviceId,muted:state.roomMute[roomId]})}).catch(()=>{});if(!state.roomMute[roomId])syncRoomPushSubscription(roomId).catch(()=>{});}}
+function toggleRoomMute206(roomId){return window.FPNotification181.setChatMuted({roomId,muted:!state.roomMute[roomId]});}
 function showRoomMenu(roomId,x,y){const items=[...(state.roomId===roomId?[['Поиск по сообщениям',()=>window.FPHistory174?.openRoomSearch()]]:[]),...(window.FPAccount200?.roomActions(roomId)||[]),...([window.FPContacts201?.roomAction(roomId)].filter(Boolean)),['Переименовать у себя',()=>window.FPProfiles206.renameRoom(roomId)],[state.roomMute[roomId]?'Включить уведомления в этом чате':'Выключить уведомления в этом чате',()=>{toggleRoomMute206(roomId);}],['Скопировать invite-ссылку',()=>{const st=STORAGE.get(STORAGE.roomState(roomId)); if(!st?.inviteLink){alert('Invite-ссылка уже использована или устарела.');return;} navigator.clipboard.writeText(st.inviteLink);} ],['Удалить из списка',()=>{if(confirm('Удалить чат из списка?')){state.chats=state.chats.filter(c=>c.roomId!==roomId);saveChats();hideMenu();if(state.roomId===roomId){window.FPConnection170?.closeCurrent?.({manual:true});state.roomId=null;}setView('chats');renderChats();if(typeof updatePushBadge==='function')updateUnreadPresentation();}}]];window.FPChatPresentation230.chatMenu(els.context,items,x,y,hideMenu);}
 function hideMenu(){els.context.classList.add('hidden')}
 els.context?.addEventListener('click',(event)=>{

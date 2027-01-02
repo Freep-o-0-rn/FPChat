@@ -703,7 +703,7 @@ function installMessaging(ctx){
   });
   route('thread/mute',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b);check(typeof b.muted==='boolean','GROUP_VALUE');
-    sql('INSERT INTO group_mutes230 VALUES(?,?,?) ON CONFLICT(group_id,member_id) DO UPDATE SET muted=excluded.muted').run(g.id,m.id,b.muted?1:0);return {};
+    sql('INSERT INTO group_mutes230 VALUES(?,?,?) ON CONFLICT(group_id,member_id) DO UPDATE SET muted=excluded.muted').run(g.id,m.id,b.muted?1:0);notifyPersonal(g,m);return {muted:b.muted};
   }));
   route('attachment/upload',(a,b)=>{
     const {g,m}=getMember(a,b),e=int(b.epoch),client=uuid(b.clientId),kind=b.kind;check(KIND.includes(kind),'GROUP_VALUE');allowCurrent(g,m,e,kind);

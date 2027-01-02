@@ -88,6 +88,40 @@
     identityPromise=task;task.catch(()=>{if(identityPromise===task)identityPromise=null;});
     return task;
   }
+  // Rewrap the *same* private identity before account registration. No epoch
+  // key or plaintext private key leaves the browser; the server commits the
+  // new wrapping and registration together, or neither.
+  async function prepareAccountUpgrade(raw){
+    const c=context();if(c.a.account)throw Error('GROUP_ACCOUNT_CHANGED');
+    const caps=await call('capabilities',{},c);if(!caps.enabled)return undefined;
+    const {identity:stored}=await call('identity/get',{},c);
+    const {groups}=await call('list',{},c);
+    let wrapping=null,rewrap;
+    const getWrapping=async()=>wrapping??(wrapping=await localGuestKey(c));
+    if(stored){
+      const label='FPChat/group-identity/230/'+c.a.principal;
+      const jwk=await C().open(await getWrapping(),label,stored.sealedPrivate);
+      const pub=await sub().importKey('jwk',{kty:'EC',crv:'P-256',x:jwk.x,y:jwk.y,ext:true},{name:'ECDH',namedCurve:'P-256'},true,[]);
+      if(b64(await sub().exportKey('raw',pub))!==stored.publicKey)throw Error('GROUP_IDENTITY_MISMATCH');
+      rewrap={publicKey:stored.publicKey,previous:stored.sealedPrivate,sealedPrivate:await C().seal(raw,label,jwk)};
+    }
+    const drafts=[];
+    for(const g of groups){
+      const previous=g.draft230||null;
+      // Preserve a newer durable local draft as well as a server draft. Never
+      // migrate records belonging to another principal or inaccessible group.
+      let local=null;try{const value=JSON.parse(localStorage.getItem('fpchat:group-draft230:|'+c.a.principal+':'+g.id)||'null');
+        if(value&&Number.isSafeInteger(value.revision)&&value.revision>0&&typeof value.writer==='string')local=value;
+      }catch{}
+      const newer=local&&(!previous||local.revision>previous.revision||local.revision===previous.revision&&local.writer>previous.writer);
+      const selected=newer?local:previous;if(!selected)continue;
+      const {group}=await call('info',{id:g.id},c),label='FPChat/group-draft/230/'+c.a.principal+'/'+g.id;
+      const sealed=selected.sealed?await C().seal(raw,label,await C().open(await getWrapping(),label,selected.sealed)):null;
+      drafts.push({id:g.id,floor:group.me.historyFloor,previous,revision:selected.revision,writer:selected.writer,sealed});
+    }
+    guard(c);return rewrap||drafts.length?{identity:rewrap,drafts}:undefined;
+  }
+
   async function aes(raw){return sub().importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']);}
   const keyId=(group,epoch)=>group+':'+epoch;
   async function sealWith(key,context,plain){
@@ -176,5 +210,5 @@
   window.addEventListener('fpchat:account-change',()=>{if(scope!==owner(actor()))purge();});
   window.addEventListener('pagehide',purge);
   window.addEventListener('storage',e=>{if(['fpchat:account200','fpchat:device-id'].includes(e.key))purge();});
-  window.FPGroupCrypto230=Object.freeze({call,uploadAttachment,downloadAttachment,identity,context,prepareEpoch,fetchKeys,hasEpoch:(g,e,c=context())=>{guard(c);return epochCache.has(keyId(g,e));},sealMessage,openMessage,sealFile,openFile,sealField,openField,sealDraft,openDraft,forget,purge});
+  window.FPGroupCrypto230=Object.freeze({call,uploadAttachment,downloadAttachment,identity,prepareAccountUpgrade,context,prepareEpoch,fetchKeys,hasEpoch:(g,e,c=context())=>{guard(c);return epochCache.has(keyId(g,e));},sealMessage,openMessage,sealFile,openFile,sealField,openField,sealDraft,openDraft,forget,purge});
 })();

@@ -323,7 +323,14 @@ run(async({browser,newClient,origin,errors,temp})=>{
   console.log('PASS 230 existing account login on a second browser decrypts old and current epochs');
   const input=a2.locator('.fp-g230-composer textarea');
   await input.fill('encrypted-draft-230');
-  await a2.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('fpchat:group-draft230:')&&localStorage.getItem(k)&&!localStorage.getItem(k).includes('encrypted-draft-230')));
+  // Wait for this exact new durable ciphertext, not any old draft/tombstone
+  // hydrated from the group list on a second device. The latter used to allow
+  // F5 before the 200 ms draft writer had even begun.
+  await a2.waitForFunction(async id=>{
+    const key='fpchat:group-draft230:'+(localStorage.getItem('fpchat:account200')||'')+'|'+getOrCreateDeviceId()+':'+id;
+    const raw=localStorage.getItem(key);if(!raw||raw.includes('encrypted-draft-230'))return false;
+    try{const row=JSON.parse(raw);if(!row.sealed)return false;const decoded=await FPGroupCrypto230.openDraft(id,row.sealed);return (typeof decoded==='string'?decoded:decoded?.text)==='encrypted-draft-230';}catch{return false;}
+  },id,{timeout:15000});
   await a2.reload();await a2.waitForFunction(()=>window.FPGroups230?.enabled()&&!document.getElementById('bootHold152'));
   await a2.locator('[data-group230="'+id+'"] .draft-label').filter({hasText:'Черновик'}).waitFor({timeout:15000});
   await a2.locator('[data-group230="'+id+'"] .draft-text').filter({hasText:'encrypted-draft-230'}).waitFor({timeout:15000});

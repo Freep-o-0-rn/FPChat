@@ -369,17 +369,20 @@ function messageToDto(row) {
 }
 
 ensureSystemEventsSchema(db);
+const pushPhotoAccess230=require('./src/profile-cards206').createPhotoAccess(db);
 const fpNotification181 = createNotificationService181({
   db,
   q,
   webpush,
   pushEnabled,
-  hasVisibleRoomSocketForDevice
+  hasVisibleRoomSocketForDevice,
+  binding230:accounts200.pushBinding230,validBinding230:accounts200.pushBindingValid230,validRoomBinding230:accounts200.pushRoomBindingValid230,legacyAllowed230:accounts200.pushLegacyAllowed230,
+  blocked230:(a,b)=>a&&b&&(fpUserBlocks165.relationship(a,b).communicationBlocked||pushPhotoAccess230.relation(a,b).blocked)
 });
 fpNotification181.installDeviceRoutes({ app, pushOff, onRegistered:pushOrigin195.registered });
 subscribeSystemEventInserted((event) => fpNotification181.sendPersonalSystemEvent(event));
-accounts200.setGroupNotifier230(event=>fpNotification181.sendGroupMessage230(event,(principal,groupId)=>
-  [...(socketsByDevice.get(principal)||[])].some(ws=>ws.readyState===WebSocket.OPEN&&ws.visible&&ws.activeGroup230===groupId)));
+accounts200.setGroupNotifier230(event=>fpNotification181.sendGroupMessage230(event,(principal,groupId,binding)=>
+  [...(socketsByDevice.get(principal)||[])].some(ws=>ws.readyState===WebSocket.OPEN&&ws.visible&&ws.activeGroup230===groupId&&(binding.kind==='account'?ws.session200===binding.credential:ws.groupGuestVerified230))));
 
 app.get('/api/push/vapid-public-key', (req, res) => res.json(pushEnabled ? { enabled: true, publicKey: VAPID_PUBLIC_KEY } : { enabled: false }));
 app.post('/api/push/subscribe', (req, res) => {
@@ -389,11 +392,19 @@ app.post('/api/push/subscribe', (req, res) => {
   if (!room) return res.status(404).json({ ok: false, error: 'room not found' });
   const safeDeviceId = String(deviceId || '').slice(0, 64);
   if (!safeDeviceId) return res.status(400).json({ ok: false, error: 'deviceId required' });
-  if (!q.findParticipant.get(room.id, safeDeviceId)) return res.status(403).json({ ok: false, error: 'forbidden' });
+  if (!q.findParticipant.get(room.id, safeDeviceId)||q.findParticipant.get(room.id,safeDeviceId).access_revoked) return res.status(403).json({ ok: false, error: 'forbidden' });
+  const a=fpNotification181.binding(req,res,safeDeviceId,room.public_id);if(!a)return;
+  if(a.binding){
+    const r=fpNotification181.channels.register(a.binding,subscription,settings,room.id,safeDeviceId);
+    if(r.ok)pushOrigin195.registered(req,safeDeviceId);
+    return fpNotification181.result(res,r);
+  }
+  if(fpNotification181.channels.protectedEndpoint(subscription?.endpoint||''))return res.status(409).json({ok:false,code:'PUSH_ENDPOINT_IN_USE'});
   const endpoint = subscription?.endpoint;
   const p256dh = subscription?.keys?.p256dh;
   const auth = subscription?.keys?.auth;
   if (!endpoint || !p256dh || !auth) return res.status(400).json({ ok: false, error: 'invalid subscription' });
+  if(fpNotification181.channels.muteState(room.id,safeDeviceId)===null&&typeof settings?.muted==="boolean")fpNotification181.channels.mute(room.id,safeDeviceId,settings.muted);
   q.deletePushByRoomEndpointOtherDevice.run(room.id, endpoint, safeDeviceId);
   q.upsertPushSub.run(
     room.id,
@@ -417,6 +428,8 @@ app.post('/api/push/settings', (req, res) => {
   const safeDeviceId = String(req.body?.deviceId || '').slice(0, 64);
   if (!safeDeviceId) return res.status(400).json({ ok: false, error: 'deviceId required' });
   if (!q.findParticipant.get(room.id, safeDeviceId)) return res.status(403).json({ ok: false, error: 'forbidden' });
+  const a=fpNotification181.binding(req,res,safeDeviceId,room.public_id);if(!a)return;
+  if(a.binding)return fpNotification181.result(res,fpNotification181.channels.settings(a.binding,req.body));
   const info = q.updatePushSettings.run(
     req.body?.showText ? 1 : 0,
     req.body?.hideSender ? 1 : 0,
@@ -427,14 +440,22 @@ app.post('/api/push/settings', (req, res) => {
   res.json({ ok: true, updated: info.changes > 0 });
 });
 app.post('/api/push/mute-room', (req, res) => {
-  if (!pushEnabled) return pushOff(res);
   const room = getRoomByInput(req.body?.roomId);
   if (!room) return res.status(404).json({ ok: false, error: 'room not found' });
   const safeDeviceId = String(req.body?.deviceId || '').slice(0, 64);
   if (!safeDeviceId) return res.status(400).json({ ok: false, error: 'deviceId required' });
-  if (!q.findParticipant.get(room.id, safeDeviceId)) return res.status(403).json({ ok: false, error: 'forbidden' });
-  q.mutePushRoom.run(req.body?.muted ? 1 : 0, room.id, safeDeviceId);
-  res.json({ ok: true });
+  if (!q.findParticipant.get(room.id, safeDeviceId)||q.findParticipant.get(room.id,safeDeviceId).access_revoked) return res.status(403).json({ ok: false, error: 'forbidden' });
+  const a=fpNotification181.binding(req,res,safeDeviceId,room.public_id);if(!a)return;
+  if(req.body?.muted===undefined)return res.json({ok:true,muted:fpNotification181.channels.muteState(room.id,safeDeviceId)});
+  if(typeof req.body?.muted!=='boolean')return res.status(400).json({ok:false,code:'INVALID_MUTE'});
+  fpNotification181.channels.mute(room.id,safeDeviceId,req.body.muted);
+  q.mutePushRoom.run(req.body.muted ? 1 : 0, room.id, safeDeviceId);
+  if(a.binding)for(const ws of socketsByDevice.get(a.binding.principal)||[]){
+    const binding={...a.binding,credential:a.binding.kind==='account'?ws.session200:a.binding.credential};
+    if((a.binding.kind==='account'||ws.groupGuestVerified230)&&accounts200.pushRoomBindingValid230(binding,room.id,safeDeviceId))
+      sendWsJson(ws,{type:'notification:mute230',roomId:room.public_id,deviceId:safeDeviceId,muted:req.body.muted});
+  }
+  res.json({ok:true,muted:req.body.muted});
 });
 app.post('/api/push/unsubscribe', (req, res) => {
   if (!pushEnabled) return pushOff(res);
@@ -444,8 +465,12 @@ app.post('/api/push/unsubscribe', (req, res) => {
     const room = getRoomByInput(req.body.roomId);
     if (!room) return res.status(404).json({ ok: false, error: 'room not found' });
     if (!q.findParticipant.get(room.id, deviceId)) return res.status(403).json({ ok: false, error: 'forbidden' });
+    const a=fpNotification181.binding(req,res,deviceId,room.public_id);if(!a)return;
+    if(a.binding)return fpNotification181.result(res,fpNotification181.channels.unregister(a.binding,room.id,deviceId));
     q.deletePushByDeviceRoom.run(deviceId, room.id);
   } else {
+    const a=fpNotification181.binding(req,res,deviceId);if(!a)return;
+    if(a.binding)return fpNotification181.result(res,fpNotification181.channels.unregister(a.binding,null,deviceId));
     const participantRooms = q.listParticipantRoomsByDevice.all(deviceId);
     if (!participantRooms.length) return res.status(403).json({ ok: false, error: 'forbidden' });
     q.deletePushByDevice.run(deviceId);
@@ -965,11 +990,11 @@ function broadcastPresenceForSubject(deviceId) {
     });
   }
 }
-function hasVisibleRoomSocketForDevice(deviceId, roomPublicId) {
+function hasVisibleRoomSocketForDevice(deviceId, roomPublicId, binding=null) {
   const sockets = socketsByDevice.get(deviceId);
   if (!sockets) return false;
   for (const client of sockets) {
-    if (client.readyState === WebSocket.OPEN && client.visible === true && client.activeRoomId === roomPublicId) return true;
+    if (client.readyState === WebSocket.OPEN && client.visible === true && client.activeRoomId === roomPublicId && (!binding||(binding.kind==='account'?client.session200===binding.credential:client.groupGuestVerified230))) return true;
   }
   return false;
 }
