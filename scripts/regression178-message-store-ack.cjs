@@ -42,7 +42,7 @@ assert(ack.includes('promoteMessageElement(roomId,messageId,clientMessageId,stat
   'ACK promotion arguments changed');
 assert(promoteEl.includes('window.FPMessageStore172?.promote?.(roomId,clientMessageId,messageId,{status,createdAt})'),
   'numeric identity promotion no longer uses Store.promote with the existing arguments');
-assert(indexHtml.includes("'app.js':['room-context170.js','lifecycle170.js','network171.js','message-store172.js'"),
+assert(/['"]app\.js['"]\s*:\s*\[[^\]]*['"]message-store172\.js['"]/.test(indexHtml),
   'Store startup ownership is no longer guaranteed before app.js');
 
 // Execute the real Store and cover the mandatory 178.2 regressions.

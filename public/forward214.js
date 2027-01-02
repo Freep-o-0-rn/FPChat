@@ -133,7 +133,7 @@
   }
   function canForward(roomId,id,node){
     if(!roomId||!Number.isSafeInteger(Number(id))||Number(id)<=0)return false;
-    if(groupId(roomId))return !node?.dataset?.groupStructured230&&!node?.dataset?.deleted230;
+    if(groupId(roomId)){const row=window.FPMessageStore172?.groupGet(roomId,id);return row?!row.structured&&!row.deleted:!node?.dataset?.groupStructured230&&!node?.dataset?.deleted230;}
     return TYPES.has(node?.dataset?.messageType||window.FPMessageStore172?.get?.(roomId,id)?.raw?.type||'text');
   }
   async function pick(sourceRoom,ids){

@@ -389,6 +389,8 @@
     form.dataset.fpTextSend170 = String(context.generation);
     form.onsubmit = dispatchSubmit;
     bindScheduled193(form,context);
+    const member=()=>{const face=window.FPChatAvatars206?.roomFace(context.roomId);return face&&!face.privateRoom&&face.username?face:null;};
+    window.FPChatPresentation230?.bindMentionLinks(document.getElementById('messages'),name=>{const face=member();if(contexts.isCurrent(context)&&face?.username.toLowerCase()===name)void window.FPProfiles206?.openUsername(name,()=>contexts.isCurrent(context));},context.signal);
     window.FPChatPresentation230?.bindMentions(form.querySelector('#msgInput'),{current:()=>contexts.isCurrent(context),signal:context.signal,
       candidates:async()=>{const face=window.FPChatAvatars206?.roomFace(context.roomId);return face&&!face.privateRoom&&face.username?[{username:face.username,name:face.displayName}]:[];}});
 

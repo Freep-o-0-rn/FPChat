@@ -69,7 +69,7 @@ assert(syncBlock.includes("const editing = view?.classList.contains('fp-editing-
   'FPVoice must preserve edit-mode mic suppression');
 assert(syncBlock.includes('empty && !editing && !closed && !currentBusy'),
   'mic mode must stay off during edit');
-assert(syncBlock.includes('mic.disabled = editing || closed || currentBusy || !empty;'),
+assert(/mic\.disabled\s*=\s*editing\s*\|\|\s*closed\s*\|\|\s*currentBusy\s*\|\|\s*!empty(?:\s*\|\|[^;]+)?;/.test(syncBlock),
   'mic must remain disabled during edit');
 
 console.log('PASS edit state/snapshot/commit ownership remains in message-actions');

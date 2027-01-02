@@ -115,6 +115,7 @@
 
   function deviceSettingsPayload() {
     return {
+      showText: state.notif.showText,
       hideSender: state.notif.hideSender,
       notifySystemEvents: state.notif.notifySystemEvents !== false
     };

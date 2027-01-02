@@ -361,7 +361,7 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
     const a=actor(req,b);limit?.('groups230-principal:'+a.principal,240);return fn(a,b,req);
   });
   const messaging=require('./groups230-messaging').installMessaging({
-    db,roomQueries,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,notifyPersonal:(g,m)=>queueMicrotask(()=>{if(db.open)sendInvalidation(m.principal,g.id);}),
+    db,roomQueries,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage:roles.manage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,mentionCandidates,notifyPersonal:(g,m)=>queueMicrotask(()=>{if(db.open)sendInvalidation(m.principal,g.id);}),
     notifyMessage:(groupId,messageId,sender)=>queueMicrotask(()=>{if(db.open)notifyGroupMessage?.({groupId,messageId,sender});})
   });
   route('create',(a,b)=>tx(()=>{
@@ -391,11 +391,13 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
     if(!m){check(g.kind!=='private','GROUP_NOT_FOUND',404);return {group:publicDto(g,a)};}
     mustNotBan(g,a);return {group:fullDto(g,a,m)};
   });
+  function mentionCandidates(g,m){
+    return activeMembers(g.id).filter(target=>target.id!==m.id&&!target.anonymous&&!!activityMember(g,target.principal)&&!photoAccess.relation(m.principal,target.principal).blocked)
+      .map(memberDto).filter(target=>!!target.username).map(target=>({id:target.id,name:target.name,username:target.username}));
+  }
   route('thread/mention-candidates',(a,b)=>{
     const g=findGroup(b.id),m=needMember(g,a);
-    check(canMember(g,m,'text'),'GROUP_FORBIDDEN',403);
-    return {people:activeMembers(g.id).filter(target=>target.id!==m.id&&!target.anonymous&&!!activityMember(g,target.principal)&&!photoAccess.relation(m.principal,target.principal).blocked)
-      .map(memberDto).filter(target=>!!target.username).map(target=>({id:target.id,name:target.name,username:target.username}))};
+    return {people:mentionCandidates(g,m)};
   });
   route('members',(a,b)=>{
     const g=findGroup(b.id),m=needMember(g,a);

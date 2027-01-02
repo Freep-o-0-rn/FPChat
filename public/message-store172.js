@@ -272,7 +272,7 @@
     const entries = [...room.messages.entries()].sort((a, b) => a[1].touchedAt - b[1].touchedAt);
     for (const [key, record] of entries) {
       if (room.messages.size <= MAX_MESSAGES_PER_ROOM) break;
-      if (referenced.has(String(identity(record)))) continue;
+      if (referenced.has(String(identity(record))) || room.groupRetained?.has(record.id)) continue;
       if (record.clientMessageId && !record.id) continue; // keep optimistic sends until ack/reload
       room.messages.delete(key);
       if (record.clientMessageId) room.clientToKey.delete(record.clientMessageId);
@@ -568,6 +568,28 @@
     return record&&!record.deleted&&proof?.key===key&&proof.iv===message.iv&&proof.ciphertext===message.ciphertext&&
       record.raw?.iv===message.iv&&record.raw?.ciphertext===message.ciphertext?record.text:null;
   }
+  // Group DTOs use a change sequence rather than legacy edit timestamps.
+  // Store their authorised projection in the same canonical room map. The
+  // range contains IDs only; no second content store and no global UUID alias
+  // (group client UUIDs are unique per sender, not per group).
+  function groupUpsert(roomId,message){
+    const room=roomFor(roomId),id=numericId(message?.id);if(!id||!String(roomId).startsWith('group230:'))return null;
+    const record=canonicalRecord(room,{id}),old=record.groupRow;
+    if(old&&old.change>message.change)return old;
+    if(old?.deleted&&!message.deleted)return old;
+    const plain=message.deleted?null:old?.sealed===message.sealed?old.plain:undefined;
+    const next={...old,...message,plain};record.groupRow=next;record.deleted=!!next.deleted;
+    record.raw=null;record.text='';record.status=next.read?'read':'sent';record.contentClock=next.change||0;
+    record.touchedAt=room.touchedAt=Date.now();updateReplyDependency(room,record,next.replyId);
+    pruneRoom(room);return next;
+  }
+  function groupGet(roomId,id){return get(roomId,id)?.groupRow||null;}
+  function groupWindow(roomId){
+    const room=roomFor(roomId),ids=new Set();room.groupRetained=ids;
+    return {get size(){return ids.size;},has:id=>ids.has(id),get:id=>ids.has(id)?groupGet(roomId,id):undefined,
+      keys:()=>ids.keys(),values:function*(){for(const id of ids){const row=groupGet(roomId,id);if(row)yield row;}},
+      replace(values){ids.clear();for(const id of values)ids.add(id);},clear:()=>ids.clear()};
+  }
   function releaseRoom(roomId){return rooms.delete(normalizeRoomId(roomId));}
 
   function roomSnapshot(roomId) {
@@ -667,7 +689,7 @@
     markDeleted,
     updateStatus,
     promote,
-    get, cachedPlaintext, rememberPlaintext, releaseRoom,
+    get, cachedPlaintext, rememberPlaintext, releaseRoom, groupUpsert, groupGet, groupWindow,
     pending: (roomId) => [...(roomFor(roomId, false)?.messages.values() || [])]
       .filter(record => !record.id && record.clientMessageId && !record.deleted),
     resolveReply,

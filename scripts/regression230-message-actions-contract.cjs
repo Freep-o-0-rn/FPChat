@@ -6,14 +6,14 @@ const source=name=>fs.readFileSync(require('node:path').join(__dirname,'../publi
 (async()=>{
   const window={};vm.runInNewContext(source('chat-presentation230.js'),{window});
   const P=window.FPChatPresentation230;
-  assert.equal(P.mentionMarkup('<img src=x onerror=alert(1)> @alice & hi'), '&lt;img src=x onerror=alert(1)&gt; <span class="fp-mention230">@alice</span> &amp; hi');
+  assert.equal(P.mentionMarkup('<img src=x onerror=alert(1)> @alice & hi'), '&lt;img src=x onerror=alert(1)&gt; <span class="fp-mention230" role="link" tabindex="0">@alice</span> &amp; hi');
   assert.equal(P.mentionMarkup('alice@example.org @@bob foo_@bob'),'alice@example.org @@bob foo_@bob');
-  assert.equal(P.mentionMarkup('@alice, @bob').match(/fp-mention230/g).length,2);
+  assert.equal(P.mentionMarkup('@alice, @bob').match(/fp-mention230/g).length,2);assert.deepEqual(Array.from(P.mentionNames('@Alice @alice a@b @BOB')),['alice','bob']);
   const groups=source('groups230.js');
   const calls=[],seals=[];let allowed=true,valid=true,retries=0;
   const s={id:'g',epoch:2,keyReady:true,controller:{signal:{}},input:{value:'draft'},reply:{id:12},composer:{}};
   const c={account:'a'},K={context:()=>c,sealMessage:async(...args)=>{seals.push(args);return 'sealed';},hasEpoch:()=>true,openMessage:async()=>({text:'secret'}),call:async(...args)=>{calls.push(args);return {ok:true};}};
-  const ctx={K:()=>K,valid:()=>valid,isAdmin:()=>allowed,scheduleSync:()=>{},finishComposeMode:(x,consume)=>{if(consume)x.input.value='';},crypto:{randomUUID:()=> 'uuid'},window:{},merge:async()=>{},call:async(route,payload)=>{calls.push([route,JSON.stringify(payload)]);if(retries++<2)throw Error('NETWORK');return {message:{id:44}};}};
+  const ctx={K:()=>K,valid:()=>valid,isAdmin:()=>allowed,scheduleSync:()=>{},mentionTargets:async()=>['target'],finishComposeMode:(x,consume)=>{if(consume)x.input.value='';},crypto:{randomUUID:()=> 'uuid'},window:{},merge:async()=>{},call:async(route,payload)=>{calls.push([route,JSON.stringify(payload)]);if(retries++<2)throw Error('NETWORK');return {message:{id:44}};}};
   vm.createContext(ctx);
   vm.runInContext(groups.slice(groups.indexOf('  function scheduledContext(s)'),groups.indexOf('  async function openGroup('))+'\n globalThis.makeContext=scheduledContext;',ctx);
   const adapter=ctx.makeContext(s);
@@ -32,6 +32,6 @@ const source=name=>fs.readFileSync(require('node:path').join(__dirname,'../publi
   const intent={clientId:'stable-uuid',epoch:2};
   await assert.rejects(ctx.sendOne(s,'text','hello',[],null,12,intent),/NETWORK/);
   s.epoch=3;await ctx.sendOne(s,'text','hello',[],null,12,intent);
-  const sends=calls.filter(x=>x[0]==='thread/send');assert.equal(sends.length,3);assert.equal(sends[0][1],sends[1][1]);assert.equal(sends[1][1],sends[2][1]);assert.equal(JSON.parse(sends[2][1]).epoch,2);assert.equal(seals.length,2);
+  const sends=calls.filter(x=>x[0]==='thread/send');assert.equal(sends.length,3);assert.equal(sends[0][1],sends[1][1]);assert.equal(sends[1][1],sends[2][1]);assert.equal(JSON.parse(sends[2][1]).epoch,2);assert.deepEqual(JSON.parse(sends[2][1]).mentionIds,['target']);assert.equal(seals.length,2);
   console.log('PASS 230.0.15 shared mention escaping, schedule adapter/account/epoch guards, immutable group send retry');
 })().catch(e=>{console.error(e);process.exitCode=1;});

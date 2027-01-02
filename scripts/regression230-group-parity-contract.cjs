@@ -54,24 +54,23 @@ assert(owner.applyGroupInitial(c,'member',null,10));assert.equal(c.scrollTop,208
 owner.stopGroup(c);assert.equal(requests,0);
 console.log('PASS 230.0.12 real shared scroll owner: exact group offset, user checkpoint, local-only storage, membership scope, stale feed denial, bottom/unread fallback');
 
-const group=read('groups230.js'),from=group.indexOf('  async function historyToAnchor('),to=group.indexOf('  function merge(',from);
+const group=read('groups230.js'),history=read('history174.js');
 const draftFrom=group.indexOf('  function decodeGroupDraft('),draftTo=group.indexOf('  function cacheGroupDraft(',draftFrom);
-assert(from>=0&&to>from&&draftFrom>=0&&draftTo>draftFrom);
-let calls=0,live=true;const groupCtx=vm.createContext({valid:()=>live,call:async(route,{before})=>{
-  assert.equal(route,'thread/sync');calls++;
-  return {messages:Array.from({length:Math.min(50,before-1)},(_,i)=>({id:before-i-1})),more:before>51};
-}});
-vm.runInContext(group.slice(from,to)+group.slice(draftFrom,draftTo),groupCtx);
+const groupCtx=vm.createContext({});
+vm.runInContext(group.slice(draftFrom,draftTo),groupCtx);
+const hctx=vm.createContext({window:{},DOMException,AbortController,scrollCoordinator:{positionState:{ticket:()=>1}}});
+vm.runInContext(history,hctx);
 (async()=>{
-  groupCtx.rows=Array.from({length:50},(_,i)=>({id:800-i}));
-  const near=await vm.runInContext("historyToAnchor({},rows,720,true)",groupCtx);assert.equal(calls,1);assert.equal(near.rows.length,100);
-  calls=0;const far=await vm.runInContext("historyToAnchor({},rows,1,true)",groupCtx);assert.equal(calls,10);assert.equal(far.rows.length,550);assert.equal(far.more,true);
-  calls=0;live=false;const stopped=await vm.runInContext("historyToAnchor({},rows,1,true)",groupCtx);assert.equal(stopped.rows.length,0);assert.equal(calls,1);
+  const H=hctx.window.FPHistory174,rows=Array.from({length:800},(_,i)=>i+1);
+  const range=H.boundIds(rows,'newer',12);assert.equal(range.ids.length,300);assert(range.ids.includes(12));assert.equal(range.newer,true);
+  let calls=0,live=true;const controller=new AbortController(),adapter={kind:'group',history:{},context:{signal:controller.signal},current:()=>live,page:async(params)=>{calls++;assert.equal(params.anchor,1);return {messages:[{id:1}],hasOlder:false,hasNewer:true};}};
+  assert.equal(await H.groupLoad(adapter,{anchor:1},(data,current)=>current()&&data.messages[0].id===1,{replace:true}),true);assert.equal(calls,1);
+  live=false;await assert.rejects(H.groupPage(adapter,{anchor:1}),/Stale group/);assert.equal(calls,1);
   assert.equal(vm.runInContext("decodeGroupDraft('old text').text",groupCtx),'old text');
   assert.equal(vm.runInContext("decodeGroupDraft({v:2,text:'draft',replyId:33}).replyId",groupCtx),33);
   assert.equal(vm.runInContext("decodeGroupDraft({text:'draft',replyId:'invalid'}).replyId",groupCtx),null);
   assert(!/\.scrollTop\s*[+]?=|\.scrollIntoView\s*\(/.test(group),'group feed gained a second geometry writer');
-  assert(group.includes("K().sealDraft(id,replyId?{v:2,text:value,replyId}:value)"));
+  assert(group.includes("K().sealDraft(id,replyId?{v:2,text:value,replyId}:value,c)"));
   assert(read('message-selection.js').includes('FPGroups230.deleteSelected(group,id)'));
-  console.log('PASS 230.0.12 authorised contiguous history, bounded restore, cancellation, legacy/encrypted draft contract and shared selection delegation');
+  console.log('PASS 230.0.12 authorised addressable history, bounded range, cancellation, legacy/encrypted draft contract and shared selection delegation');
 })().catch(error=>{console.error(error);process.exitCode=1;});

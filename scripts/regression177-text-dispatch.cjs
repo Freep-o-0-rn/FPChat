@@ -50,7 +50,7 @@ assert(media.includes("return manager.dispatch(() => executeMediaFromPreview170(
 assert(voice.includes("return manager.dispatch(() => uploadAndSendVoice(data));"),
   '177.20 ready voice command must now use SendManager');
 
-assert(server.includes('let row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId);'),
+assert(/let row\s*=\s*q\.findMessageByClientId\.get\(room\.id,\s*sender\.id,\s*clientMessageId\)(?:,\s*created=false)?;/.test(server)&&server.includes('if (!row) {')&&server.includes('row = q.findMessageByClientId.get(room.id, sender.id, clientMessageId);'),
   'server clientMessageId dedupe missing');
 assert(server.includes('sendTextMessageAck(ws, room, message);'),'server ACK path missing');
 assert(server.includes("if (message.status === 'sent') broadcastTextMessage(room, message, ws.deviceId);"),

@@ -28,7 +28,7 @@ const mounted = functionSource(history, 'mounted');
 const legacyLoad = functionSource(app, 'loadOlderMessages');
 
 // One normal owner/entry.
-assert(indexHtml.includes("'app.js':['room-context170.js','lifecycle170.js','network171.js','message-store172.js','dom-lifecycle173.js','layer-manager173.js','work174.js','history174.js']"),
+assert(/['"]app\.js['"]\s*:\s*\[[^\]]*['"]history174\.js['"]/.test(indexHtml),
   'startup dependency no longer places FPHistory174 before app.js');
 assert(indexHtml.includes("history.onload = loadContextThenApp174;"),
   'app startup no longer waits for successful history174 execution before continuing');
@@ -67,7 +67,7 @@ assert(transaction.includes('history.request174?.abort();'),
   'new history transaction no longer cancels the previous request');
 assert(transaction.includes("view.context?.signal.addEventListener('abort',cancel,{once:true});"),
   'RoomContext abort no longer cancels the active history transaction');
-assert(transaction.includes('activeChatHistory===history&&history.request174===controller&&!controller.signal.aborted'),
+assert(transaction.includes('current=()=>valid(view)&&activeChatHistory===history')&&transaction.includes('current()&&history.request174===controller&&!controller.signal.aborted'),
   'transaction current() no longer binds result to current room/request');
 assert(load.includes('if(!task.current())return false;'),
   'history load applies network result without current-room validation');

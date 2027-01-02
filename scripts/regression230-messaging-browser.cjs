@@ -225,6 +225,18 @@ run(async({browser,newClient,origin,errors,temp})=>{
   await a.evaluate(()=>FPScheduled193.close());
   await b.locator('.fp-g230-feed').getByText('scheduled-edited-in-group-230',{exact:true}).waitFor({timeout:20000});
   console.log('PASS 230.0.15 shared scheduler UI, encrypted private queue, edit and send now');
+  await a.locator('#groupMsgInput230').fill('@mem');
+  await a.getByRole('option',{name:/@member230/}).click();
+  assert.equal(await a.locator('#groupMsgInput230').inputValue(),'@member230 ');
+  await a.locator('#groupMsgInput230').fill('@member230 проверка');
+  await a.getByRole('button',{name:'Отправить',exact:true}).click();
+  const mention=a.locator('.fp-g230-text').filter({hasText:'@member230 проверка'});
+  await mention.waitFor({timeout:20000});
+  await b.locator('.fp-g230-message').filter({hasText:'@member230 проверка'}).locator('.fp-g230-mention-badge').waitFor({timeout:20000});
+  await mention.locator('.fp-mention230').click();
+  await a.getByRole('dialog',{name:'Профиль @member230',exact:true}).getByRole('button',{name:'Закрыть',exact:true}).click();
+  console.log('PASS 230.0.16 mention autocomplete, recipient marker and authorised profile');
+
 
 
 

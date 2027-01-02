@@ -182,7 +182,7 @@
       dispose(node);
     }
   }
-  function transaction(history,view){
+  function transaction(history,view,current=()=>valid(view)&&activeChatHistory===history){
     history.request174?.abort();
     const controller=new AbortController();
     history.request174=controller;
@@ -191,7 +191,7 @@
     view.context?.signal.addEventListener('abort',cancel,{once:true});
     return {
       signal:controller.signal,
-      current:()=>valid(view)&&activeChatHistory===history&&history.request174===controller&&!controller.signal.aborted,
+      current:()=>current()&&history.request174===controller&&!controller.signal.aborted,
       finish(){view.context?.signal.removeEventListener('abort',cancel);if(history.request174===controller){history.loading=false;history.request174=null;}}
     };
   }
@@ -316,7 +316,8 @@
     }catch(error){if(error.name!=='AbortError')console.warn('History anchor load failed',error);return null;}
     finally{task.finish();}
   }
-  async function goToUnread(){
+  async function goToUnread(adapter=null){
+    if(adapter){if(!adapter.current())return;const first=adapter.firstUnread();if(first&&await adapter.jump(first)===true)return;if(adapter.current())return adapter.bottom();return;}
     const history=activeChatHistory,box=document.getElementById('messages');
     if(!history||!isCurrentMessagesBox(box))return;
     if(history.unloadedUnreadCount>0){
@@ -369,6 +370,95 @@
     trim();
     if(pending(activeChatHistory?.roomId).length&&!activeChatHistory?.unreadCount&&!activeChatHistory?.viewState?.anchorMessageId)void jump();
   }
-  window.FPHistory174=Object.freeze({hydrate,load,jump,goToUnread,trim,mounted,shouldDefer,defer,syncReactionRange,
+  // Shared geometry/range algorithms for transport adapters. No new owner.
+  function boundIds(values,direction='newer',anchor=null){
+    const ids=[...new Set(values.map(Number).filter(n=>Number.isSafeInteger(n)&&n>0))].sort((a,b)=>a-b);
+    if(ids.length<=LIMIT)return {ids,older:false,newer:false};
+    let start=direction==='older'?0:ids.length-LIMIT;
+    const position=anchor?ids.indexOf(Number(anchor)):-1;
+    if(position>=0)start=Math.max(0,Math.min(start,position,ids.length-LIMIT),position-LIMIT+1);
+    return {ids:ids.slice(start,start+LIMIT),older:start>0,newer:start+LIMIT<ids.length};
+  }
+  function captureAnchor(box,rows,idOf){
+    const top=box.getBoundingClientRect().top;
+    const target=rows.find(n=>n.getBoundingClientRect().bottom>top)||rows[0];
+    return target?{id:idOf(target),offset:target.getBoundingClientRect().top-top}:null;
+  }
+  function restoreAnchorFor(box,anchor,find){
+    const node=anchor&&find(anchor.id);if(!node)return false;
+    return scrollCoordinator.write(box,box.scrollTop+node.getBoundingClientRect().top-box.getBoundingClientRect().top-anchor.offset,'auto','layout');
+  }
+  // Use the very same cancelled transaction lifecycle as the room history.
+  async function groupPage(adapter,params={},signal=adapter.context.signal){
+    if(!adapter.current()||signal.aborted)throw new DOMException('Stale group','AbortError');
+    requests++;const data=await adapter.page(params,signal);
+    if(!adapter.current()||signal.aborted)throw new DOMException('Stale group','AbortError');
+    if(!Array.isArray(data.messages))throw Error('Invalid history page');
+    return data;
+  }
+  async function groupLoad(adapter,params,apply,{replace=false}={}){
+    const history=adapter.history;
+    if(history.loading&&!replace)return false;
+    const task=transaction(history,adapter,adapter.current);
+    const ticket=scrollCoordinator.positionState?.ticket();
+    const current=()=>task.current()&&(!replace||scrollCoordinator.positionState?.ticket()===ticket);
+    try{const data=await groupPage(adapter,params,task.signal);if(!current())return false;
+      if(replace)jumps++;return await apply(data,current);
+    }finally{task.finish();}
+  }
+  // Search and media scan use an independent cursor, never the mounted window.
+  function scanMatches(text,query){return !!query&&String(text||'').toLocaleLowerCase('ru-RU').includes(String(query).toLocaleLowerCase('ru-RU'));}
+  async function scanPage(adapter,cursor=null,signal=adapter.context.signal){
+    const params=cursor?{before:String(cursor)}:{};
+    const data=adapter.kind==='group'?await groupPage(adapter,cursor?{before:cursor}:{},signal):await page(adapter.view,params,signal);
+    const messages=data.messages.slice().sort((a,b)=>Number(b.id)-Number(a.id));
+    return {messages,next:messages.length?Number(messages.at(-1).id):null,more:adapter.kind==='group'?data.hasOlder:data.hasMore};
+  }
+  function openSearch(adapter){
+    if(!adapter.current()||document.querySelector('.fp-history-search174[open]'))return false;
+    const dialog=document.createElement('dialog');dialog.className='fp-history-search174';
+    dialog.setAttribute('aria-label','Поиск по сообщениям');dialog.innerHTML='<header><button type="button" data-close aria-label="Назад">←</button><strong>Поиск по сообщениям</strong></header><input type="search" placeholder="Поиск" aria-label="Поиск по сообщениям" autocomplete="off"><div class="fp-history-search174-results"></div><p role="status"></p><button type="button" data-more hidden>Искать дальше</button>';
+    const input=dialog.querySelector('input'),results=dialog.querySelector('.fp-history-search174-results'),status=dialog.querySelector('[role=status]'),more=dialog.querySelector('[data-more]');
+    const release=window.FPLayer173?.claim('modal','history-search174'),controller=new AbortController();
+    let query='',generation=0,cursor=null,available=true,pending=false,timer=0,request=null;
+    const current=()=>dialog.open&&adapter.current()&&!controller.signal.aborted;
+    function cleanup(){clearTimeout(timer);generation++;request?.abort();controller.abort();release?.();dialog.remove();}
+    dialog.addEventListener('close',cleanup,{once:true});dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+    adapter.context.signal.addEventListener('abort',()=>{if(dialog.open)dialog.close();else cleanup();},{once:true,signal:controller.signal});
+    async function scan(){
+      if(!current()||pending||!query||!available)return;
+      const token=generation;pending=true;const op=new AbortController();request=op;
+      controller.signal.addEventListener('abort',()=>op.abort(),{once:true,signal:op.signal});more.disabled=true;status.textContent='Поиск…';
+      try{
+        // Each explicit pass is bounded; users can continue to any history ID.
+        for(let pageNo=0;pageNo<4&&available&&current()&&token===generation;pageNo++){
+          const data=await scanPage(adapter,cursor,op.signal);if(!current()||token!==generation)return;
+          cursor=data.next;available=!!data.more&&!!cursor;
+          const decoded=await adapter.decode(data.messages,()=>current()&&token===generation&&!op.signal.aborted);
+          if(!current()||token!==generation)return;
+          for(const row of decoded){if(row.deleted||!scanMatches(row.text,query))continue;
+            const button=document.createElement('button');button.type='button';button.className='fp-history-search174-result';
+            const title=document.createElement('span');title.textContent=String(row.text).slice(0,500);const time=document.createElement('small');time.textContent=new Date(row.created).toLocaleString('ru-RU');
+            button.append(title,time);button.onclick=()=>{if(!current())return;dialog.close();void adapter.jump(row.id);};results.append(button);
+          }
+          // Bound results as well as the chat DOM: discard oldest displayed
+          // results only as subsequent explicit pages are requested.
+          while(results.children.length>LIMIT)results.firstElementChild.remove();
+        }
+        if(current()&&token===generation)status.textContent=results.children.length?(available?'Можно продолжить поиск':'История просмотрена'):(available?'Пока ничего не найдено':'Ничего не найдено');
+      }catch(e){if(current()&&token===generation&&e.name!=='AbortError')status.textContent='Не удалось загрузить историю. Повторите поиск.';}
+      finally{op.abort();if(request===op){pending=false;request=null;if(current()&&token===generation){more.disabled=false;more.hidden=!available;}}}
+    }
+    input.oninput=()=>{clearTimeout(timer);generation++;request?.abort();request=null;pending=false;query=input.value.trim();cursor=null;available=true;results.replaceChildren();status.textContent='';more.hidden=true;if(query)timer=setTimeout(scan,300);};
+    more.onclick=()=>void scan();document.body.append(dialog);dialog.showModal();return true;
+  }
+  function openRoomSearch(){
+    const view=captureRoomView170();if(!valid(view))return false;
+    const adapter={kind:'room',view,context:view.context,current:()=>valid(view),
+      async decode(messages,current){const decoded=[];for(const row of messages){if(!current())return [];try{const text=await decryptMessage2011(view.roomId,row,view.key);if(current()&&text!=='[cannot decrypt]')decoded.push({id:Number(row.id),text,created:row.created_at,deleted:!!row.deleted_for_all});}catch{}}return decoded;},
+      async jump(id){if(!valid(view))return;const target=findMessageElement(id)||await jump(id);if(valid(view)&&target)scrollCoordinator.focus(target,'smooth',8);}
+    };return openSearch(adapter);
+  }
+  window.FPHistory174=Object.freeze({hydrate,load,jump,goToUnread,trim,mounted,shouldDefer,defer,syncReactionRange,boundIds,captureAnchor,restoreAnchorFor,groupPage,groupLoad,scanPage,scanMatches,openSearch,openRoomSearch,
     snapshot:()=>({limit:LIMIT,mounted:nodes(document.getElementById('messages')).length,requests,evictions,jumps,hasOlder:Boolean(activeChatHistory?.hasMore||activeChatHistory?.localOlder174),hasNewer:Boolean(activeChatHistory?.hasNewer||activeChatHistory?.localNewer174)})});
 })();

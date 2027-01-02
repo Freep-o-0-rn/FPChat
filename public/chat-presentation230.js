@@ -53,10 +53,19 @@
   }
   // Mentions remain encrypted message text. Render them consistently without
   // creating executable links or exposing a hidden identity to the server.
+  const mentionPattern=()=>/(^|[^\p{L}\p{N}_@])(@[a-z0-9_]{1,32})(?![a-z0-9_])/giu;
+  function mentionNames(value){return [...new Set([...String(value??'').matchAll(mentionPattern())].map(m=>m[2].slice(1).toLowerCase()))];}
+  function bindMentionLinks(root,resolve,signal){
+    if(!root||signal?.aborted)return;
+    const open=e=>{const link=e.target?.closest?.('.fp-mention230');if(!link||!root.contains(link)||e.type==='keydown'&&!['Enter',' '].includes(e.key))return;
+      if(e.type==='click'&&e.button!==0)return;const name=link.textContent.slice(1).toLowerCase();
+      if(!/^[a-z0-9_]{1,32}$/.test(name))return;e.preventDefault();e.stopPropagation();void resolve(name);};
+    root.addEventListener('click',open,{signal});root.addEventListener('keydown',open,{signal});
+  }
   function mentionMarkup(value){
-    const text=String(value??''),re=/(^|[^\p{L}\p{N}_@])(@[a-z0-9_]{1,32})(?![a-z0-9_])/giu;
+    const text=String(value??''),re=mentionPattern();
     let out='',last=0;
-    for(const m of text.matchAll(re)){out+=escape(text.slice(last,m.index))+escape(m[1])+'<span class="fp-mention230">'+escape(m[2])+'</span>';last=m.index+m[0].length;}
+    for(const m of text.matchAll(re)){out+=escape(text.slice(last,m.index))+escape(m[1])+'<span class="fp-mention230" role="link" tabindex="0">'+escape(m[2])+'</span>';last=m.index+m[0].length;}
     return out+escape(text.slice(last));
   }
   function textMarkup(value,group=false){return '<div class="'+(group?'fp-g230-text ':'')+'message-text">'+mentionMarkup(value)+'</div>';}
@@ -68,7 +77,7 @@
   }
   function bindMentions(input,{current,signal,candidates}){
     if(!input||signal?.aborted)return;
-    let ticket=0,timer=null,popup=null;
+    let ticket=0,timer=null,popup=null,selected=0;
     const context=()=>{const end=input.selectionStart??0;if(end!==input.selectionEnd)return null;
       const found=/(^|[^\p{L}\p{N}_@])@([a-z0-9_]{0,32})$/iu.exec(input.value.slice(0,end));return found?{end,start:end-found[2].length-1,q:found[2].toLowerCase()}:null;};
     const hide=()=>{++ticket;clearTimeout(timer);popup?.remove();if(mentionPopup?.node===popup)mentionPopup=null;popup=null;};
@@ -80,9 +89,9 @@
         const now=context();if(!now||id!==ticket||!current()||document.activeElement!==input||now.end!==token.end||now.q!==token.q)return;
         const matches=people.filter(p=>/^[a-z0-9_]{1,32}$/i.test(p.username||'')&&p.username.toLowerCase().startsWith(now.q)).slice(0,6);
         if(!matches.length)return;
-        dismissMentions();popup=document.createElement('div');popup.className='fp-mention230-list';popup.setAttribute('aria-label','Упоминания');
+        dismissMentions();popup=document.createElement('div');popup.className='fp-mention230-list';popup.setAttribute('aria-label','Упоминания');popup.setAttribute('role','listbox');selected=0;
         for(const p of matches){
-          const b=document.createElement('button');b.type='button';b.textContent=(p.name?p.name+' · ':'')+'@'+p.username;
+          const b=document.createElement('button');b.type='button';b.setAttribute('role','option');b.setAttribute('aria-selected',String(p===matches[0]));b.textContent=(p.name?p.name+' · ':'')+'@'+p.username;
           b.addEventListener('pointerdown',e=>e.preventDefault());
           b.onclick=()=>{const t=context();if(!t||!current())return hide();input.setRangeText('@'+p.username+' ',t.start,t.end,'end');hide();input.focus();input.dispatchEvent(new Event('input',{bubbles:true}));};
           popup.append(b);
@@ -90,6 +99,13 @@
         input.closest('form')?.before(popup);mentionPopup={node:popup,dismiss:hide};
       },180);
     }
+    input.addEventListener('keydown',e=>{
+      if(!popup||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||e.isComposing||e.shiftKey)return;
+      const buttons=[...popup.querySelectorAll('button')];if(!buttons.length)return;e.preventDefault();e.stopImmediatePropagation();
+      if(e.key==='Enter'){buttons[selected]?.click();return;}
+      selected=(selected+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;
+      buttons.forEach((button,index)=>button.setAttribute('aria-selected',String(index===selected)));
+    },{signal,capture:true});
     input.addEventListener('input',update,{signal});input.addEventListener('blur',hide,{signal});
     input.addEventListener('compositionstart',hide,{signal});input.addEventListener('compositionend',update,{signal});
     input.closest('form')?.addEventListener('submit',hide,{signal,capture:true});
@@ -102,5 +118,5 @@
     const detail={read:['read','#3390ec','Прочитано'],delivered:['read','#9aa0a6','Доставлено'],sent:['sent','currentColor','Отправлено']}[status]||['pending','currentColor','Отправляется'];
     return '<span class="fp-chat-receipt230" data-fp-receipt230="'+escape(status)+'" role="img" aria-label="'+detail[2]+'" style="color:'+detail[1]+'">'+icon(detail[0])+'</span>';
   }
-  window.FPChatPresentation230=Object.freeze({headerMarkup,badge,withRefresh,messageShell,textMarkup,textNode,mentionMarkup,bindMentions,dismissMentions,replyMarkup,icon,menuIcon,receipt});
+  window.FPChatPresentation230=Object.freeze({headerMarkup,badge,withRefresh,messageShell,textMarkup,textNode,mentionMarkup,mentionNames,bindMentionLinks,bindMentions,dismissMentions,replyMarkup,icon,menuIcon,receipt});
 })();

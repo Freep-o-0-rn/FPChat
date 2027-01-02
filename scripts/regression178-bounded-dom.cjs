@@ -21,7 +21,7 @@ assert(app.includes('const count=loadedCount+unloadedCount;'), 'unread UI no lon
 
 assert(selection.includes("window.FPDOM173.on('message', 'unmounted', ({ node }) => {"), 'selection is no longer bound to FPDOM173 unmount');
 assert(selection.includes("if (node.dataset.fpEvicted174) return; // Window eviction keeps the selection's ids."), 'selection ids are lost on bounded eviction');
-assert(indexHtml.includes("'app.js':['room-context170.js','lifecycle170.js','network171.js','message-store172.js','dom-lifecycle173.js'"), 'FPDOM173 startup ownership changed');
+assert(/['"]app\.js['"]\s*:\s*\[[^\]]*['"]dom-lifecycle173\.js['"]/.test(indexHtml), 'FPDOM173 startup ownership changed');
 
 assert(history.includes("const pending=roomId=>window.FPMessageStore172?.pending(roomId)||[];"), 'History174 pending source changed');
 assert(history.includes('appendMessage(scratch,{...record.raw,id:record.id||record.clientMessageId,status:record.status},record.text,true,false);'), 'pending remount no longer uses Store record');

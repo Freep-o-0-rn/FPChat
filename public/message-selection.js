@@ -488,7 +488,7 @@
           node.querySelectorAll?.(MESSAGE_LOCAL).forEach((el) => candidates.push(el));
           for (const el of candidates) {
             const id = messageId(el);
-            if (!id || !selection.ids.has(id) || messageElement(id)) continue;
+            if (el.dataset.fpEvicted174 || !id || !selection.ids.has(id) || messageElement(id)) continue;
             selection.ids.delete(id);
             selection.mineById.delete(id);
             selectionChanged = true;
@@ -516,6 +516,6 @@
     updateBars();
   });
 
-  window.FPMessageSelection230=Object.freeze({start:startSelection,closeGroup(id){if(selection?.roomId==='group230:'+id)exitSelection();},refreshGroup(id){if(selection?.roomId!=='group230:'+id)return;for(const mid of selection.ids)if(!messageElement(mid)){selection.ids.delete(mid);selection.mineById.delete(mid);}updateAllVisuals();}});
+  window.FPMessageSelection230=Object.freeze({start:startSelection,closeGroup(id){if(selection?.roomId==='group230:'+id)exitSelection();},refreshGroup(id){if(selection?.roomId!=='group230:'+id)return;for(const mid of selection.ids)if(!window.FPGroups230?.hasSelectedMessage(id,mid)){selection.ids.delete(mid);selection.mineById.delete(mid);}updateAllVisuals();}});
   document.querySelectorAll(ROOT).forEach(decorateContext);
 })();

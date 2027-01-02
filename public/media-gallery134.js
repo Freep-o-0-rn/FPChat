@@ -74,12 +74,12 @@
     // Group messages use the same viewer, gesture and lifecycle owners.
     // Only the authorised source, decrypted-asset resolver and actions differ.
     window.FPGroupMediaGallery230=Object.freeze({
-      open({id,items,index,jump,photos,remove,forward,hasOlder,loadPage}){
+      open({id,items,index,jump,photos,remove,forward,hasOlder,hasNewer,loadPage}){
         if(!id||!items?.length||!items.every(i=>typeof i.resolve==='function'))return;
         const previous=currentGalleryState();if(previous)disposeViewer191(previous);
         const start=Math.max(0,index-60),end=Math.min(items.length,index+61);
         const viewer={messageMedia:items.slice(start,end),index:index-start,loaded:new Map(),fpGallery134:true,fpGroup230:true,fpGroupId:id,fpRoomId:'group230:'+id,fpGeneration:++galleryGeneration,
-          fpController:new AbortController(),fpOlder:start>0||!!hasOlder,fpNewer:end<items.length,fpLoading:null,fpLoadPage230:loadPage,fpJump230:jump,fpPhotos230:photos,fpRemove230:remove,fpForward230:forward};
+          fpController:new AbortController(),fpOlder:start>0||!!hasOlder,fpNewer:end<items.length||!!hasNewer,fpLoading:null,fpLoadPage230:loadPage,fpJump230:jump,fpPhotos230:photos,fpRemove230:remove,fpForward230:forward};
         const manager=window.FPMediaManager177;if(manager?.openViewer)manager.openViewer(viewer,openViewerWorker177);else openViewerWorker177(viewer);
       },
       close(id){const v=currentGalleryState();if(v?.fpGroup230&&v.fpGroupId===id)closeGallery(v);},

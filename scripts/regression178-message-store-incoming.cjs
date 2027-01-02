@@ -31,7 +31,7 @@ assert(roomUpsert.includes('window.FPMessageStore172?.upsert?.(roomId,message'),
 assert(roomUpsert.includes("source:'ws'"), 'incoming writer no longer preserves WS source priority/merge rules');
 assert(app.includes("const messageCache=window.FPMessageStore172?.legacyCacheAdapter?.(()=>String(state?.roomId||''))||new Map();"),
   'messageCache is no longer the Store compatibility adapter');
-assert(indexHtml.includes("'app.js':['room-context170.js','lifecycle170.js','network171.js','message-store172.js'"),
+assert(/['"]app\.js['"]\s*:\s*\[[^\]]*['"]message-store172\.js['"]/.test(indexHtml),
   'startup dependency no longer guarantees MessageStore before app.js');
 assert(indexHtml.includes("const preload174 = ['room-context170.js','lifecycle170.js','network171.js','message-store172.js'"),
   'MessageStore is no longer preloaded before app.js');

@@ -445,6 +445,70 @@ async function main(){
     await ok('anonymous',{id:group.id,enabled:false},a);
     for(const sock of [wa,wb,wc])sock.emit('close');f.sockets.clear();
     console.log('PASS 230.0.15 group typing/mentions: active membership, socket scope, stop, blocks and anonymous admin privacy');
+    // Step 4: encrypted mentions carry only authorised opaque routing IDs.
+    const notified=[],target=joined2.me.id;f.accounts.setGroupNotifier230(event=>notified.push(event));
+    const mentionPayload={id:group.id,epoch:rev,clientId:uuid(),kind:'text',sealed:cipher(),mentionIds:[target,target,group.me.id,uuid()]};
+    const mentioned=(await ok('thread/send',mentionPayload,a)).message;
+    assert.equal(mentioned.mentioned,false);
+    assert.equal((await ok('thread/message',{id:group.id,messageId:mentioned.id},b)).message.mentioned,true);
+    assert.equal(db.prepare('SELECT count(*) n FROM group_mentions230 WHERE message_id=?').get(mentioned.id).n,1);
+    assert.equal((await ok('thread/sync',{id:group.id},b)).preview.mentions,1);
+    const payloads=[],notifier=require('../src/notification-service181').createNotificationService181({db,q:{},webpush:{sendNotification:async(_sub,payload)=>payloads.push(JSON.parse(payload))},pushEnabled:true});
+    assert(notifier.registerDevice({deviceId:b.principal,subscription:{endpoint:'https://test.invalid/mention',keys:{p256dh:'key',auth:'auth'}},settings:{showText:true,hideSender:true}}).ok);
+    await notifier.sendGroupMessage230({groupId:group.id,messageId:mentioned.id,sender:group.me.id});
+    assert.equal(payloads.at(-1).body,'Вас упомянули в группе');assert.equal(payloads.at(-1).title,'FPChat');
+    notifier.updateDeviceSettings({deviceId:b.principal,hideSender:false,showText:false});
+    await notifier.sendGroupMessage230({groupId:group.id,messageId:mentioned.id,sender:group.me.id});
+    assert.equal(payloads.at(-1).body,'Новое сообщение в группе');
+    db.prepare('INSERT OR REPLACE INTO group_mutes230 VALUES(?,?,1)').run(group.id,target);
+    const beforeMuted=payloads.length;await notifier.sendGroupMessage230({groupId:group.id,messageId:mentioned.id,sender:group.me.id});assert.equal(payloads.length,beforeMuted);
+    db.prepare('DELETE FROM group_mutes230 WHERE group_id=? AND member_id=?').run(group.id,target);
+
+    await ok('thread/send',mentionPayload,a);assert.equal(notified.filter(x=>x.messageId===mentioned.id).length,1);
+    await ok('thread/read',{id:group.id,ids:[mentioned.id]},b);assert.equal((await ok('thread/sync',{id:group.id},b)).preview.mentions,0);
+    const mentionedEdit=(await ok('thread/edit',{id:group.id,messageId:mentioned.id,change:(await ok('thread/message',{id:group.id,messageId:mentioned.id},a)).message.change,sealed:cipher(),mentionIds:[]},a)).message;
+    assert.equal((await ok('thread/message',{id:group.id,messageId:mentioned.id},b)).message.mentioned,false);
+    assert.equal(mentionedEdit.id,mentioned.id);
+    await ok('thread/delete',{id:group.id,messageId:mentioned.id},a);
+    const planMention={...mentionPayload,clientId:uuid(),dueAt:Date.now()+3600000};
+    const plannedMention=(await ok('scheduled/create',planMention,a)).item;
+    const publishedMention=await ok('scheduled/update',{id:group.id,clientId:plannedMention.clientId,revision:1,sendNow:true},a);
+    assert.equal((await ok('thread/message',{id:group.id,messageId:publishedMention.messageId},b)).message.mentioned,true);
+    await ok('thread/delete',{id:group.id,messageId:publishedMention.messageId},a);
+    console.log('PASS 230.0.16 mention recipient validation, private metadata, read counter, edit, dedupe and scheduled dispatch');
+
+    // Indexed fixture: hundreds of authorised rows beyond the former 10-page
+    // limit, with a hidden old epoch and globally non-contiguous IDs.
+    const ins=db.prepare("INSERT INTO group_messages230(group_id,client_id,sender,epoch,kind,sealed,anonymous,created,change_seq) VALUES(?,?,?,?,'text',?,0,?,?)");
+    const tail=db.prepare('SELECT change_seq FROM group_threads230 WHERE group_id=?').get(group.id).change_seq;
+    db.transaction(()=>{for(let i=1;i<=680;i++)ins.run(group.id,uuid(),group.me.id,rev,cipher(),now+i,tail+i);
+      db.prepare('UPDATE group_threads230 SET change_seq=? WHERE group_id=?').run(tail+680,group.id);})();
+    const around=await ok('thread/history',{id:group.id,anchor:next.id},b);
+    assert(around.messages.some(x=>x.id===next.id));assert(around.messages.length<=100);assert.equal(around.hasNewer,true);
+    assert(around.messages.every(x=>x.epoch>=rev));
+    await deny('thread/history',{id:group.id,anchor:before.id},b,'GROUP_MESSAGE_NOT_FOUND',404);
+    await deny('thread/history',{id:group.id,anchor:next.id},c,'GROUP_MEMBER_REQUIRED',403);
+    const lastPage=await ok('thread/history',{id:group.id},b);assert.equal(lastPage.messages.length,50);assert.equal(lastPage.hasNewer,false);assert.equal(lastPage.hasOlder,true);
+    const olderPage=await ok('thread/history',{id:group.id,before:lastPage.messages[0].id},b);assert(olderPage.messages.at(-1).id<lastPage.messages[0].id);
+    const newerPage=await ok('thread/history',{id:group.id,afterId:olderPage.messages.at(-1).id},b);assert.deepEqual(newerPage.messages.map(x=>x.id),lastPage.messages.map(x=>x.id));
+    console.log('PASS 230.0.16 direct far history anchor, bidirectional pages, hidden history and access denial');
+    const checkpoint={id:group.id,atBottom:false,anchorMessageId:next.id,anchorOffsetPx:-18,positionVersion:100,positionWriter:'B'};
+    assert.equal((await ok('thread/view-state',checkpoint,b)).viewState.anchorOffsetPx,-18);
+    assert.equal((await ok('thread/view-state',{...checkpoint,positionVersion:99,anchorOffsetPx:0},b)).viewState.anchorOffsetPx,-18);
+    const b2=session(b);assert.equal((await ok('thread/view-state',{id:group.id},b2)).viewState.anchorMessageId,next.id);
+    assert.equal((await ok('thread/view-state',{id:group.id},a)).viewState,null);
+    await deny('thread/view-state',{...checkpoint,anchorMessageId:before.id,positionVersion:101},b,'GROUP_MESSAGE_NOT_FOUND',404);
+    await deny('thread/view-state',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    const draft={id:group.id,sealed:cipher(),revision:100,writer:'B'};
+    assert.equal((await ok('thread/draft',draft,b)).draft.sealed,draft.sealed);
+    assert.equal((await ok('thread/draft',{id:group.id},b2)).draft.sealed,draft.sealed);
+    assert.equal((await ok('thread/draft',{id:group.id},a)).draft,null);
+    assert.equal((await ok('thread/sync',{id:group.id},b)).preview.draft230.sealed,draft.sealed);
+    assert.equal((await ok('thread/draft',{...draft,sealed:null,revision:101},b2)).draft.sealed,null);
+    assert.equal((await ok('thread/draft',draft,b)).draft.sealed,null);
+    await deny('thread/draft',{id:group.id},c,'GROUP_MEMBER_REQUIRED',403);
+    console.log('PASS 230.0.16 per-member cross-session viewport and encrypted draft, stale revision/clear, access and hidden anchor guards');
+
 
     // Structured content shares legacy validation and is encrypted using
     // the current group epoch, including subsequent edits after membership changes.

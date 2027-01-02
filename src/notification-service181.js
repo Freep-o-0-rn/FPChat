@@ -15,6 +15,7 @@ function ensureNotificationSchema181(db) {
       p256dh TEXT NOT NULL,
       auth TEXT NOT NULL,
       hide_sender INTEGER NOT NULL DEFAULT 0,
+      show_text INTEGER NOT NULL DEFAULT 0,
       notify_system_events INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -34,6 +35,7 @@ function ensureNotificationSchema181(db) {
     CREATE INDEX IF NOT EXISTS idx_system_push_device181
       ON system_push_deliveries(device_id, system_event_id);
   `);
+  if(!db.prepare('PRAGMA table_info(device_push_subscriptions)').all().some(c=>c.name==='show_text'))db.exec('ALTER TABLE device_push_subscriptions ADD COLUMN show_text INTEGER NOT NULL DEFAULT 0');
 }
 
 function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleRoomSocketForDevice }) {
@@ -43,20 +45,21 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
   const deviceQ = {
     upsert: db.prepare(`
       INSERT INTO device_push_subscriptions
-        (device_id, endpoint, p256dh, auth, hide_sender, notify_system_events, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+        (device_id, endpoint, p256dh, auth, hide_sender, notify_system_events, show_text, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(device_id) DO UPDATE SET
         endpoint=excluded.endpoint,
         p256dh=excluded.p256dh,
         auth=excluded.auth,
         hide_sender=excluded.hide_sender,
         notify_system_events=excluded.notify_system_events,
+        show_text=excluded.show_text,
         updated_at=datetime('now')
     `),
     deleteEndpointOtherDevice: db.prepare('DELETE FROM device_push_subscriptions WHERE endpoint=? AND device_id!=?'),
     updateSettings: db.prepare(`
       UPDATE device_push_subscriptions
-      SET hide_sender=?, notify_system_events=?, updated_at=datetime('now')
+      SET hide_sender=?, notify_system_events=?, show_text=?, updated_at=datetime('now')
       WHERE device_id=?
     `),
     deleteByDevice: db.prepare('DELETE FROM device_push_subscriptions WHERE device_id=?'),
@@ -91,17 +94,19 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       parsed.p256dh,
       parsed.auth,
       settings?.hideSender ? 1 : 0,
-      settings?.notifySystemEvents === false ? 0 : 1
+      settings?.notifySystemEvents === false ? 0 : 1,
+      settings?.showText === true ? 1 : 0
     );
     return { ok: true };
   }
 
-  function updateDeviceSettings({ deviceId, hideSender, notifySystemEvents }) {
+  function updateDeviceSettings({ deviceId, hideSender, notifySystemEvents, showText }) {
     const device = safeDeviceId181(deviceId);
     if (!device) return { ok: false, code: 'DEVICE_ID_REQUIRED' };
     const info = deviceQ.updateSettings.run(
       hideSender ? 1 : 0,
       notifySystemEvents === false ? 0 : 1,
+      showText === true ? 1 : 0,
       device
     );
     return { ok: true, updated: Number(info.changes || 0) > 0 };
@@ -306,15 +311,15 @@ function createNotificationService181({ db, q, webpush, pushEnabled, hasVisibleR
       const row=db.prepare(`SELECT x.id,g.title FROM group_messages230 x JOIN groups230 g ON g.id=x.group_id
         WHERE x.id=? AND x.group_id=? AND x.sender=? AND x.deleted=0 AND g.state='active'`).get(messageId,groupId,sender);
       if(!row)return;
-      const recipients=db.prepare(`SELECT m.principal FROM group_members230 m
+      const recipients=db.prepare(`SELECT m.principal,EXISTS(SELECT 1 FROM group_mentions230 t WHERE t.message_id=x.id AND t.member_id=m.id) mentioned FROM group_members230 m
         JOIN group_messages230 x ON x.group_id=m.group_id
         LEFT JOIN group_mutes230 u ON u.group_id=m.group_id AND u.member_id=m.id
         WHERE x.id=? AND m.active=1 AND EXISTS(SELECT 1 FROM accounts200 a WHERE a.principal=m.principal) AND m.id!=? AND m.history_floor<=x.epoch AND COALESCE(u.muted,0)=0`).all(messageId,sender);
-      await Promise.allSettled(recipients.map(async({principal})=>{
+      await Promise.allSettled(recipients.map(async({principal,mentioned})=>{
         if(visibleGroup(principal,groupId))return;
         const sub=deviceQ.byDevice.get(principal);if(!sub)return;
         const payload=JSON.stringify({type:'group',category:'message',target:'group',groupId,messageId,recipient218:principal,
-          title:sub.hide_sender?'FPChat':row.title,body:'Новое сообщение в группе',url:'/?group230='+encodeURIComponent(groupId)+'&groupMessage230='+messageId});
+          title:sub.hide_sender?'FPChat':row.title,body:mentioned&&sub.show_text?'Вас упомянули в группе':'Новое сообщение в группе',url:'/?group230='+encodeURIComponent(groupId)+'&groupMessage230='+messageId});
         try{await webpush.sendNotification({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}},payload);}
         catch(e){if([404,410].includes(e?.statusCode))deviceQ.deleteById.run(sub.id,sub.endpoint);}
       }));
