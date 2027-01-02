@@ -57,6 +57,15 @@ function isReactionEnabled(value) {
   return reactionById(value)?.enabled === true;
 }
 
+// Own rows are sorted oldest first by each storage adapter.
+function reactionChangePlan(own, reactionId, operation) {
+  const existing = own.find(row => row.reaction_id === reactionId);
+  if (operation === 'remove') return { remove: existing ? [existing] : [], add: false };
+  if (operation !== 'add') throw new Error('REACTION_OPERATION_INVALID');
+  if (existing) return { remove: [], add: false };
+  if (!isReactionEnabled(reactionId)) throw new Error('REACTION_DISABLED');
+  return { remove: own.slice(0, Math.max(0, own.length - catalog.maxPerParticipantPerMessage + 1)), add: true };
+}
 function publicCatalog() {
   return {
     version: catalog.version,
@@ -79,5 +88,6 @@ module.exports = {
   reactionById,
   isReactionEnabled,
   publicCatalog,
-  normalizeCatalog
+  normalizeCatalog,
+  reactionChangePlan
 };

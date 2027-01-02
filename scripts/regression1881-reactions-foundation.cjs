@@ -11,7 +11,8 @@ const catalogModule = require(path.join(root, 'src/reactions-catalog188.js'));
 const { createReactionMutationArbiter188 } = require(path.join(root, 'src/reaction-mutation-arbiter188.js'));
 const { createMessageReactions188 } = require(path.join(root, 'src/message-reactions188.js'));
 
-assert.equal(catalogRaw.version, 1);
+assert.equal(catalogRaw.version, 2);
+assert.equal(catalogRaw.reactions.length,69);
 assert.equal(catalogRaw.maxPerParticipantPerMessage, 3);
 assert.equal(catalogRaw.quickLimit, 7);
 const ids = catalogRaw.reactions.map((item) => item.id);

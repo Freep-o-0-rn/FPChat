@@ -295,6 +295,7 @@
   }
 
   function formatReactionTime(value) {
+    if(!value)return '';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
     const now = new Date();
@@ -329,6 +330,8 @@
   function renderAvatar(row,roomId) {
     const avatar = document.createElement('span');
     avatar.className = 'fp-reaction-details188-avatar';
+    const group=window.FPReactionManager188?.groupContext(roomId);
+    if(group){group.avatar(avatar,row.participantId,row.displayName);return avatar;}
     const url = String(row?.avatarUrl || row?.profile?.avatarUrl || '').trim();
     // Self and the authenticated room peer use the shared avatar cache.
     // Private room pictures must never be displayed as participant photographs.
@@ -362,8 +365,16 @@
     toast.addEventListener('animationend', () => toast.remove(), { once: true });
   }
 
-  function openProfile(row) {
+  function openProfile(row, roomId) {
     if (!row?.profile) return false;
+    const group=window.FPReactionManager188?.groupContext(roomId);
+    if(group){
+      const messageId=active?.messageId,reactionId=active?.tab;
+      if(!messageId)return false;
+      const current=active;
+      void openParticipantProfile({roomId,messageId,reactionId,participantId:row.participantId}).then(opened=>{if(opened&&active===current)close('group-profile-open');});
+      return true;
+    }
     const opener = window.FPUsernameSearch143?.openProfile;
     if (typeof opener !== 'function') return false;
     const opened = opener(row.profile);
@@ -376,11 +387,25 @@
   async function openParticipantProfile({ roomId, messageId, reactionId, participantId } = {}) {
     const room = String(roomId || '').trim();
     const message = numericId(messageId);
-    const participant = numericId(participantId);
+    const participant = window.FPReactionManager188?.participantId(participantId);
     const reaction = String(reactionId || '').trim();
     if (!room || !message || !participant || !reaction) return false;
 
     const manager = window.FPReactionManager188;
+    const group=manager?.groupContext(room);
+    if(group){
+      try{
+        let cursor=null,revision=null;
+        do{
+          const data=await group.details(message,reaction,cursor,revision,group.signal);
+          if(!group.current())return false;
+          const row=data.rows?.find(item=>item.participantId===participant&&item.profile);
+          if(row){if(await group.openProfile(participant)){stats.profileOpens+=1;return true;}break;}
+          revision=data.reactionRevision;cursor=data.hasMore?data.nextCursor:null;
+        }while(cursor);
+      }catch{}
+      if(group.current())showProfileToast('Профиль недоступен');return false;
+    }
     const deviceId = String(manager?.deviceIdForRoom?.(room) || '').trim();
     const context = window.FPRoomContext170?.current?.() || null;
     if (!deviceId || (context && String(context.roomId || '') !== room)) return false;
@@ -419,7 +444,7 @@
   }
 
   function renderRow(state, row) {
-    const clickable = Boolean(row?.profile && window.FPUsernameSearch143?.openProfile);
+    const clickable = Boolean(row?.profile && (state.group || window.FPUsernameSearch143?.openProfile));
     const root = document.createElement(clickable ? 'button' : 'div');
     if (clickable) root.type = 'button';
     root.className = 'fp-reaction-details188-row';
@@ -462,7 +487,7 @@
       chevron.textContent = '›';
       root.appendChild(chevron);
       root.setAttribute('aria-label', `Открыть профиль ${name.textContent}`);
-      root.addEventListener('click', () => openProfile(row));
+      root.addEventListener('click', () => openProfile(row,state.roomId));
     }
     return root;
   }
@@ -501,6 +526,7 @@
       button.type = 'button';
       button.className = `fp-reaction-details188-tab${entry.id === state.tab ? ' is-active' : ''}`;
       button.dataset.reactionId = entry.id;
+      button.setAttribute('role','tab');button.setAttribute('aria-selected',String(entry.id===state.tab));
       button.textContent = entry.id === 'all'
         ? `Все${entry.count ? ` ${entry.count}` : ''}`
         : `${entry.label} ${entry.count}`;
@@ -558,7 +584,9 @@
     else context?.signal?.addEventListener?.('abort', onRoomAbort, { once: true });
 
     try {
-      const response = await networkFetch(requestUrl(state, {
+      const response = state.group ? await state.group.details(state.messageId,state.tab,
+        reset?null:state.cursor,reset?null:state.revision,controller.signal).then(data=>({ok:true,json:async()=>data}))
+        : await networkFetch(requestUrl(state, {
         cursor: reset ? null : state.cursor,
         revision: reset ? null : state.revision
       }), {
@@ -612,6 +640,7 @@
       stats.pages += 1;
       return true;
     } catch (error) {
+      if ((error?.code||error?.message)==='REACTION_DETAILS_STALE') {if(active===state)markStale(state);return false;}
       if (error?.name !== 'AbortError') {
         stats.failures += 1;
         if (reset && active === state) setStateMessage(state, 'Не удалось загрузить реакции.', 'error');
@@ -626,7 +655,7 @@
     }
   }
 
-  function createState({ roomId, messageId, reactionId }) {
+  function createState({ roomId, messageId, reactionId, source }) {
     ensureStyle();
 
     const overlay = document.createElement('div');
@@ -670,11 +699,13 @@
     overlay.appendChild(sheet);
 
     const manager = window.FPReactionManager188;
-    const deviceId = String(manager?.deviceIdForRoom?.(roomId) || '').trim();
-    const roomContext = window.FPRoomContext170?.current?.() || null;
+    const group=manager?.groupContext(roomId);
+    const deviceId = group?'group':String(manager?.deviceIdForRoom?.(roomId) || '').trim();
+    const roomContext = group||window.FPRoomContext170?.current?.() || null;
 
     const state = {
       roomId,
+      group,
       messageId,
       tab: reactionId || 'all',
       deviceId,
@@ -694,7 +725,8 @@
       requestGeneration: 0,
       roomAbortCleanup: null,
       releaseHold: null,
-      onKey: null
+      onKey: null,
+      ignoreOpeningTap: source === 'touch'
     };
 
     state.onKey = (event) => {
@@ -707,6 +739,16 @@
     refresh.addEventListener('click', () => {
       if (active === state) void loadPage(state, { reset: true });
     });
+    // A long press opens on touchstart's timer; the releasing finger can
+    // synthesize a click on the newly mounted overlay. Do not treat it as a
+    // fresh dismissal or activation. A new pointer/touch starts normally.
+    const acceptNewPress=()=>{state.ignoreOpeningTap=false;};
+    overlay.addEventListener('pointerdown',acceptNewPress,true);
+    overlay.addEventListener('touchstart',acceptNewPress,{capture:true,passive:true});
+    overlay.addEventListener('click',event=>{
+      if(!state.ignoreOpeningTap||event.detail===0)return;
+      state.ignoreOpeningTap=false;event.preventDefault();event.stopImmediatePropagation();
+    },true);
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) close('backdrop');
     });
@@ -730,21 +772,22 @@
     return state;
   }
 
-  function open({ roomId, messageId, reactionId = 'all' } = {}) {
+  function open({ roomId, messageId, reactionId = 'all', source = '' } = {}) {
     const room = String(roomId || '').trim();
     const message = numericId(messageId);
     const tab = String(reactionId || 'all').trim() || 'all';
     if (!room || !message) return false;
 
     const manager = window.FPReactionManager188;
-    const deviceId = String(manager?.deviceIdForRoom?.(room) || '').trim();
+    const group=manager?.groupContext(room);
+    const deviceId = group?'group':String(manager?.deviceIdForRoom?.(room) || '').trim();
     if (!deviceId) return false;
 
-    const currentContext = window.FPRoomContext170?.current?.() || null;
+    const currentContext = group||window.FPRoomContext170?.current?.() || null;
     if (currentContext && String(currentContext.roomId || '') !== room) return false;
 
     close('replace');
-    const state = createState({ roomId: room, messageId: message, reactionId: tab });
+    const state = createState({ roomId: room, messageId: message, reactionId: tab, source });
     state.releaseHold = manager?.hold?.(room, message, 'reaction-details188') || null;
     active = state;
     document.body.appendChild(state.overlay);
@@ -774,6 +817,7 @@
   ensureStyle();
 
   window.FPReactionDetails188 = Object.freeze({
+    closeGroup:roomId=>{if(active?.roomId===roomId)close('group-privacy-change');},
     PAGE_SIZE,
     open,
     close,

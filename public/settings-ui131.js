@@ -108,7 +108,7 @@
     let accountUIAssets209=null;
     function loadAccountUI209(){
       if(accountUIAssets209)return accountUIAssets209;
-      const suffix='?v='+encodeURIComponent(release.build||'230.0.18');
+      const suffix='?v='+encodeURIComponent(release.build||'230.0.19');
       const asset=(path,style=false)=>new Promise((resolve,reject)=>{
         const node=document.createElement(style?'link':'script');
         if(style){node.rel='stylesheet';node.href=path+suffix;}else node.src=path+suffix;
@@ -632,6 +632,7 @@
           <button type="button" id="fpDeleteWallpaper215" class="fp-appearance215-action danger">Удалить свои обои</button>
           <div class="fp-appearance215-status" role="status"></div>
         </section>
+        <section class="fp-appearance215-block" id="fpQuickReactions230"><h3>Быстрые реакции</h3><div class="fp-appearance215-status" data-quick-count230 role="status"></div><div class="fp-quick-reactions230" data-quick-grid230></div><button type="button" class="fp-appearance215-action" data-quick-reset230>По умолчанию</button></section>
         <section class="fp-appearance215-block" id="fpMapTheme215"><h3>Тема карты</h3></section>
       </div>`,renderMain);
       const font=root.querySelector('#fpFont215'),radius=root.querySelector('#fpRadius215'),tail=root.querySelector('#fpTail215'),status=root.querySelector('[role=status]'),file=root.querySelector('#fpWallpaperFile215'),upload=root.querySelector('#fpUploadWallpaper215'),remove=root.querySelector('#fpDeleteWallpaper215');
@@ -648,6 +649,29 @@
       root.querySelector('#fpResetShape215').onclick=()=>change(()=>A.set({font:16,radius:18,tail:0}));
       upload.onclick=()=>file.click();remove.onclick=()=>change(()=>A.deleteWallpaper());
       file.onchange=async()=>{const image=file.files?.[0];file.value='';if(!image)return;upload.disabled=true;status.textContent='Подготавливаем обои…';try{await A.custom(image);status.textContent='';}catch(e){status.textContent=e.message||'Не удалось открыть изображение.';}finally{upload.disabled=false;if(root.isConnected)sync();}};
+      const quick=root.querySelector('#fpQuickReactions230'),manager=window.FPReactionManager188;
+      if(manager){
+        void Promise.all([manager.loadCatalog(),manager.getQuickReactions()]).then(([catalog,selected])=>{
+          if(!root.isConnected)return;
+          let ids=selected.map(r=>r.id),busy=false;
+          const grid=quick.querySelector('[data-quick-grid230]'),notice=quick.querySelector('[data-quick-count230]');
+          const draw=()=>{
+            notice.textContent=ids.length+' / '+catalog.quickLimit;
+            for(const b of grid.children)b.setAttribute('aria-pressed',String(ids.includes(b.dataset.reactionId)));
+          };
+          const save=async next=>{
+            if(busy)return;busy=true;
+            try{ids=(await manager.setQuickReactions(next)).map(r=>r.id);draw();}
+            catch{notice.textContent='Не удалось сохранить реакции.';}finally{busy=false;}
+          };
+          for(const reaction of catalog.reactions.filter(r=>r.enabled!==false)){
+            const b=document.createElement('button');b.type='button';b.dataset.reactionId=reaction.id;b.textContent=reaction.value;b.setAttribute('aria-label','Реакция '+reaction.value);
+            b.onclick=()=>{const has=ids.includes(reaction.id);if(has&&ids.length===1){notice.textContent='Оставьте хотя бы одну реакцию.';return;}if(!has&&ids.length>=catalog.quickLimit){notice.textContent='Сначала снимите одну из выбранных реакций.';return;}void save(has?ids.filter(id=>id!==reaction.id):[...ids,reaction.id]);};
+            grid.append(b);
+          }
+          quick.querySelector('[data-quick-reset230]').onclick=()=>void save(null);draw();
+        }).catch(()=>{quick.querySelector('[data-quick-count230]').textContent='Не удалось загрузить каталог.';});
+      }else quick.hidden=true;
       const map=root.querySelector('#fpMapTheme215');if(window.FPLocation194?.themePicker)map.append(window.FPLocation194.themePicker());else map.hidden=true;
       sync();
     }

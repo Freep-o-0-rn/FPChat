@@ -1,6 +1,6 @@
 /* Build 188.1: reaction persistence/server contract.
    Reaction state is independent from MessageStore/history content. */
-const { catalog, reactionById, isReactionEnabled, publicCatalog, REACTION_ID_RE } = require('./reactions-catalog188');
+const { catalog, reactionById, publicCatalog, REACTION_ID_RE, reactionChangePlan } = require('./reactions-catalog188');
 const { createReactionMutationArbiter188 } = require('./reaction-mutation-arbiter188');
 
 function reactionError(code, status = 409, message = code) {
@@ -56,11 +56,6 @@ function createMessageReactions188({
   }
 
   const arbiter = createReactionMutationArbiter188({ getOnlineParticipantCount });
-  const findOwnReaction = db.prepare(`
-    SELECT id, reaction_id, created_at
-    FROM message_reactions
-    WHERE room_id=? AND message_id=? AND participant_id=? AND reaction_id=?
-  `);
   const listOwnReactions = db.prepare(`
     SELECT id, reaction_id, created_at
     FROM message_reactions
@@ -75,10 +70,6 @@ function createMessageReactions188({
   const insertReaction = db.prepare(`
     INSERT INTO message_reactions (room_id, message_id, participant_id, reaction_id, first_seen_at)
     VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')))
-  `);
-  const deleteReaction = db.prepare(`
-    DELETE FROM message_reactions
-    WHERE room_id=? AND message_id=? AND participant_id=? AND reaction_id=?
   `);
   const deleteReactionById = db.prepare('DELETE FROM message_reactions WHERE id=?');
   const bumpRevision = db.prepare(`
@@ -590,24 +581,19 @@ function createMessageReactions188({
 
   const mutationTx = db.transaction(({ roomId, messageId, participantId, reactionId, operation }) => {
     assertMutableMessage(roomId, messageId);
-    const existing = findOwnReaction.get(roomId, messageId, participantId, reactionId);
-    let changed = false;
-
-    if (operation === 'add') {
-      if (existing) return { changed: false };
-      if (!isReactionEnabled(reactionId)) throw reactionError('REACTION_DISABLED', 409, 'reaction is disabled');
-      const own = listOwnReactions.all(roomId, messageId, participantId);
-      const removeCount = Math.max(0, own.length - catalog.maxPerParticipantPerMessage + 1);
-      for (let i = 0; i < removeCount; i += 1) deleteReactionById.run(own[i].id);
-      const firstSeenAt = firstSeenForReaction.get(roomId, messageId, reactionId)?.first_seen_at || null;
-      insertReaction.run(roomId, messageId, participantId, reactionId, firstSeenAt);
-      changed = true;
-    } else if (operation === 'remove') {
-      changed = deleteReaction.run(roomId, messageId, participantId, reactionId).changes > 0;
-    } else {
+    const own = listOwnReactions.all(roomId, messageId, participantId);
+    let plan;
+    try { plan = reactionChangePlan(own, reactionId, operation); }
+    catch (error) {
+      if (error.message === 'REACTION_DISABLED') throw reactionError('REACTION_DISABLED', 409, 'reaction is disabled');
       throw reactionError('REACTION_OPERATION_INVALID', 400, 'invalid reaction operation');
     }
-
+    for (const row of plan.remove) deleteReactionById.run(row.id);
+    if (plan.add) {
+      const firstSeenAt = firstSeenForReaction.get(roomId, messageId, reactionId)?.first_seen_at || null;
+      insertReaction.run(roomId, messageId, participantId, reactionId, firstSeenAt);
+    }
+    const changed = plan.add || plan.remove.length > 0;
     if (changed) bumpRevision.run(roomId, messageId);
     return { changed };
   });

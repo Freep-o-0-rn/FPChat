@@ -145,6 +145,8 @@
   }
 
   function messageElementFrom(target) {
+    const group=target?.closest?.('.fp-g230-message[data-message230]');
+    if(group&&window.FPGroups230?.scrollContext()?.feed?.contains(group))return group;
     const message = target?.closest?.('.bubble-wrap.msg') || null;
     if (!message || !document.getElementById('messages')?.contains(message)) return null;
     return message;
@@ -155,9 +157,9 @@
     if (!pill || pill.closest('.message-context-copy')) return null;
     const message = messageElementFrom(pill);
     if (!message) return null;
-    const messageId = numericId(message.dataset.messageId || message.dataset.id);
+    const messageId = numericId(message.dataset.message230 || message.dataset.messageId || message.dataset.id);
     const reactionId = String(pill.dataset.reactionId || '').trim();
-    const roomId = String(state?.roomId || '').trim();
+    const roomId = message.dataset.message230?'group230:'+window.FPGroups230.activeId():String(state?.roomId || '').trim();
     if (!roomId || !messageId || !reactionId) return null;
     return { pill, message, roomId, messageId, reactionId };
   }
@@ -380,7 +382,7 @@
     if (Date.now() < suppressClickUntil) return;
 
     const avatar = event.target?.closest?.('.fp-reaction-avatar188');
-    const participantId = numericId(avatar?.dataset?.participantId);
+    const participantId = window.FPReactionManager188?.participantId(avatar?.dataset?.participantId);
     if (avatar && participantId) {
       stats.profileClicks += 1;
       void window.FPReactionDetails188?.openParticipantProfile?.({
@@ -392,6 +394,7 @@
       return;
     }
 
+    if(info.pill.getAttribute('aria-disabled')==='true')return;
     stats.pillClicks += 1;
     void toggle(info).catch((error) => reportMutationFailure(error, info));
   }, true);
@@ -422,15 +425,10 @@
 
   function decorateContext(contextState, { clone, sourceRect, closeContext } = {}) {
     const group=contextState.group230;
-    if(group){if(!group.reactions.length||!clone)return false;ensureStyle();const strip=document.createElement('div');strip.className=QUICK_CLASS;strip.setAttribute('role','group');strip.setAttribute('aria-label','Быстрые реакции');contextState.cluster.insertBefore(strip,clone);
-      const catalog=group.reactions.map(value=>({id:value,value,type:'emoji',enabled:true}));
-      const select=(reaction,activation={})=>{void group.react(reaction.value);if(activation.fromMousePointer)setTimeout(()=>closeContext?.(),0);else closeContext?.();};
-      for(const reaction of catalog.slice(0,6)){const button=document.createElement('button');button.type='button';button.className='fp-reaction-quick-button188';button.textContent=reaction.value;button.setAttribute('aria-label','Реакция '+reaction.value);button.setAttribute('aria-pressed',String(group.mine===reaction.value));bindDesktopActivation(button,(_event,fromMousePointer)=>select(reaction,{fromMousePointer}));strip.append(button);}
-      window.FPReactionPicker188?.attach({strip,clone,catalog,getMineIds:()=>new Set(group.mine?[group.mine]:[]),onSelect:select});return true;
-    }
+    if(group&&!group.canReact)return false;
     const manager = window.FPReactionManager188;
-    const roomId = String(state?.roomId || '').trim();
-    const messageId = numericId(contextState?.messageId);
+    const roomId = group?'group230:'+group.id:String(state?.roomId || '').trim();
+    const messageId = numericId(group?.messageId||contextState?.messageId);
     const original = contextState?.original;
     if (!manager?.getQuickReactions || !roomId || !messageId || !clone || !original) return false;
     if (original.classList?.contains('system-event-wrap')) return false;

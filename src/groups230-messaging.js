@@ -8,7 +8,10 @@ const policy=require('../public/media-policy230');
 const KIND=['photo_video','files','voice','gif_sticker'];
 const MAX_FILE=policy.legacyBytes,MAX_THUMB=policy.thumbnailBytes,MAX_BODY=48*1024,MAX_PAGE=50,DAY=86400000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const EMOJI=['😂','❤️','👍','👎','🔥','🥰','👏','😮','😢','🎉','🤔','😍','😡','😁','🙏','💯'];
+const {catalog,reactionById,isReactionEnabled,reactionChangePlan}=require('./reactions-catalog188');
+const reactionByEmoji=value=>catalog.reactions.find(r=>r.type==='emoji'&&r.value===value);
+const reactionDto=id=>{const r=reactionById(id);return {reactionId:id,type:r?.type||'emoji',value:r?.value||id,category:r?.category||'other'};};
+const reactionTime=t=>t==null?null:new Date(t).toISOString();
 const random=()=>crypto.randomUUID();
 function ensureMessaging(db){
   db.exec(`
@@ -86,13 +89,31 @@ function ensureMessaging(db){
     );
     CREATE TABLE IF NOT EXISTS group_reactions230(
       message_id INTEGER NOT NULL REFERENCES group_messages230(id), member_id TEXT NOT NULL REFERENCES group_members230(id),
-      emoji TEXT NOT NULL, PRIMARY KEY(message_id,member_id)
+      id INTEGER PRIMARY KEY AUTOINCREMENT, reaction_id TEXT NOT NULL, created_at INTEGER, first_seen_id INTEGER,
+      UNIQUE(message_id,member_id,reaction_id)
     );
     CREATE TABLE IF NOT EXISTS group_mutes230(
       group_id TEXT NOT NULL REFERENCES groups230(id), member_id TEXT NOT NULL REFERENCES group_members230(id),
       muted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(group_id,member_id)
     );
   `);
+  // Preserve all existing single reactions. Their historical creation time was not stored.
+  if(db.prepare("PRAGMA table_info(group_reactions230)").all().some(c=>c.name==="emoji")){
+    db.transaction(()=>{
+      db.exec("ALTER TABLE group_reactions230 RENAME TO group_reactions230_legacy; CREATE TABLE group_reactions230(message_id INTEGER NOT NULL REFERENCES group_messages230(id), member_id TEXT NOT NULL REFERENCES group_members230(id), id INTEGER PRIMARY KEY AUTOINCREMENT, reaction_id TEXT NOT NULL, created_at INTEGER, first_seen_id INTEGER, UNIQUE(message_id,member_id,reaction_id))");
+      const insert=db.prepare("INSERT INTO group_reactions230(message_id,member_id,reaction_id) VALUES(?,?,?)");
+      const page=db.prepare("SELECT rowid AS migration_id,* FROM group_reactions230_legacy WHERE (? IS NULL OR rowid>?) ORDER BY rowid LIMIT 1000");
+      let cursor=null;for(;;){
+        const rows=page.all(cursor,cursor);if(!rows.length)break;
+        for(const row of rows){
+          const reaction=reactionByEmoji(row.emoji);if(!reaction)throw Error('Unknown legacy group reaction: '+row.emoji);
+          insert.run(row.message_id,row.member_id,reaction.id);
+        }
+        cursor=rows.at(-1).migration_id;
+      }
+      db.exec("WITH firsts AS (SELECT message_id,reaction_id,min(id) n FROM group_reactions230 GROUP BY message_id,reaction_id) UPDATE group_reactions230 SET first_seen_id=(SELECT n FROM firsts WHERE firsts.message_id=group_reactions230.message_id AND firsts.reaction_id=group_reactions230.reaction_id); DROP TABLE group_reactions230_legacy");
+    }).immediate();
+  }
   if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="complete"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN complete INTEGER NOT NULL DEFAULT 1");
   if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="thumb_size"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN thumb_size INTEGER NOT NULL DEFAULT 0");
   if(!db.prepare("PRAGMA table_info(group_attachments230)").all().some(c=>c.name==="scheduled"))db.exec("ALTER TABLE group_attachments230 ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 0");
@@ -164,15 +185,25 @@ function installMessaging(ctx){
   }
   // Same authority for the client affordance and the destructive route.
   const canDelete=(g,m,row)=>!row.deleted&&(row.sender===m.id||admin(m,'delete_messages')&&(m.role==='owner'||canManage(m,byMember(g.id,row.sender))));
+  function reactionRows(g,row){
+    return sql(`SELECT r.*,x.active,x.anonymous,x.guest,x.principal FROM group_reactions230 r
+      JOIN group_members230 x ON x.id=r.member_id AND x.group_id=? WHERE r.message_id=? ORDER BY r.id`).all(g.id,row.id);
+  }
+  function reactionSummary(g,m,row,rows=reactionRows(g,row)){
+    const buckets=new Map();
+    for(const r of rows){if(!buckets.has(r.reaction_id))buckets.set(r.reaction_id,[]);buckets.get(r.reaction_id).push(r);}
+    const firstSeen=list=>list.reduce((min,r)=>Math.min(min,r.first_seen_id??r.id),Infinity);
+    const reactions=[...buckets].sort((a,b)=>b[1].length-a[1].length||firstSeen(a[1])-firstSeen(b[1])).map(([id,list])=>{
+      const descriptor=reactionDto(id),count=list.length,visible=list.filter(r=>r.active&&!r.anonymous&&!(r.guest&&accountFor(r.principal))).reverse().slice(0,2);
+      const memberIds=count<=2?visible.map(r=>r.member_id):[];
+      return {...descriptor,emoji:descriptor.value,count,mine:list.some(r=>r.member_id===m.id),memberIds,previewParticipantIds:memberIds};
+    });
+    return {messageId:row.id,reactionRevision:row.change_seq,catalogVersion:catalog.version,reactions,
+      myReactions:rows.filter(r=>r.member_id===m.id).map(r=>({...reactionDto(r.reaction_id),createdAt:reactionTime(r.created_at)}))};
+  }
   function dto(g,m,row){
     const mine=row.sender===m.id,author=publicSender(row,g,m);
-    const reactions=sql('SELECT emoji,count(*) count,max(member_id=?) mine FROM group_reactions230 WHERE message_id=? GROUP BY emoji').all(m.id,row.id);
-    // Bounded avatar samples use only opaque group member IDs. No principal or
-    // photo bytes in the message feed; the member-only people route resolves them.
-    const samples=reactions.length?sql(`SELECT r.emoji,r.member_id FROM group_reactions230 r
-      JOIN group_members230 x ON x.id=r.member_id AND x.group_id=?
-      WHERE r.message_id=? AND x.active=1 AND x.anonymous=0 ORDER BY r.member_id`).all(g.id,row.id):[];
-    for(const reaction of reactions)reaction.memberIds=samples.filter(x=>x.emoji===reaction.emoji).slice(0,3).map(x=>x.member_id);
+    const reactionState=reactionSummary(g,m,row);
     const attachments=row.deleted?[]:sql('SELECT id,kind,size,thumb_size FROM group_attachments230 WHERE message_id=? ORDER BY rowid').all(row.id);
     const read=mine?sql('SELECT count(*) n FROM group_reads230 WHERE message_id=?').get(row.id).n:0;
     const unread=!mine&&!row.deleted&&!sql('SELECT 1 FROM group_reads230 WHERE message_id=? AND member_id=?').get(row.id,m.id);
@@ -183,7 +214,7 @@ function installMessaging(ctx){
     const replied=row.reply_id?msg(g,row.reply_id):null;
     const reply=replied&&replied.epoch>=m.history_floor&&!replied.deleted?replied.id:null;
     return {mentioned:!row.deleted&&!!sql('SELECT 1 FROM group_mentions230 WHERE message_id=? AND member_id=?').get(row.id,m.id),id:row.id,clientId:row.client_id,epoch:row.epoch,kind:row.kind,sealed:row.deleted?null:row.sealed,mine,author,
-      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,canDelete:canDelete(g,m,row),replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,reactions,read,unread,readAt,structured:structured.descriptor(g,row)};
+      created:row.created,edited:row.edited,deleted:!!row.deleted,canForward,canDelete:canDelete(g,m,row),replyId:reply,forwarded:row.forwarded,change:row.change_seq,attachments,...reactionState,read,unread,readAt,structured:structured.descriptor(g,row)};
   }
   function forwardAllowed(g,m,row){
     if(row.deleted)return false;const author=byMember(g.id,row.sender);if(!author)return false;
@@ -614,11 +645,46 @@ function installMessaging(ctx){
   route('thread/react',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
     check(canMember(g,m,'react'),'GROUP_FORBIDDEN',403);
-    check(b.emoji===null||EMOJI.includes(b.emoji),'GROUP_VALUE');
-    if(b.emoji===null)sql('DELETE FROM group_reactions230 WHERE message_id=? AND member_id=?').run(row.id,m.id);
-    else sql('INSERT INTO group_reactions230 VALUES(?,?,?) ON CONFLICT(message_id,member_id) DO UPDATE SET emoji=excluded.emoji').run(row.id,m.id,b.emoji);
-    changed(g,row.id);notify(g.id);return {message:dto(g,m,msg(g,row.id))};
+    const own=sql('SELECT id,reaction_id FROM group_reactions230 WHERE message_id=? AND member_id=? ORDER BY id').all(row.id,m.id);
+    let plan;
+    if(Object.hasOwn(b,'reactionId')){
+      check(typeof b.reactionId==='string'&&reactionById(b.reactionId)&&['add','remove'].includes(b.operation),'GROUP_VALUE');
+      check(b.operation==='remove'||isReactionEnabled(b.reactionId),'REACTION_DISABLED',409);
+      plan=reactionChangePlan(own,b.reactionId,b.operation);
+    }else{
+      // Legacy clients retain single-reaction replacement / clear semantics.
+      const legacy=b.emoji===null?null:reactionByEmoji(b.emoji);
+      check(b.emoji===null||legacy?.enabled,'GROUP_VALUE');
+      plan={remove:own.filter(r=>r.reaction_id!==legacy?.id),add:!!legacy&&!own.some(r=>r.reaction_id===legacy.id)};
+      b={...b,reactionId:legacy?.id};
+    }
+    for(const r of plan.remove)sql('DELETE FROM group_reactions230 WHERE id=?').run(r.id);
+    if(plan.add){
+      const first=sql('SELECT min(COALESCE(first_seen_id,id)) first FROM group_reactions230 WHERE message_id=? AND reaction_id=?').get(row.id,b.reactionId).first;
+      sql('INSERT INTO group_reactions230(message_id,member_id,reaction_id,created_at,first_seen_id) VALUES(?,?,?,?,?)').run(row.id,m.id,b.reactionId,now(),first);
+    }
+    const mutated=plan.add||plan.remove.length>0;
+    if(mutated){changed(g,row.id);notify(g.id);}
+    return {changed:mutated,message:dto(g,m,msg(g,row.id))};
   }));
+  route('thread/reaction-details',(a,b)=>{
+    const {g,m}=getMember(a,b),row=visible(g,m,b.messageId);
+    const tab=b.reactionId||'all';check(tab==='all'||reactionById(tab),'GROUP_VALUE');
+    if(b.revision!=null)check(Number.isSafeInteger(b.revision)&&b.revision===row.change_seq,'REACTION_DETAILS_STALE',409);
+    const rows=reactionRows(g,row),summary=reactionSummary(g,m,row,rows),members=new Map();
+    for(const r of rows){if(!members.has(r.member_id))members.set(r.member_id,[]);members.get(r.member_id).push(r);}
+    const eligible=[...members.values()].map(list=>tab==='all'?list:list.filter(r=>r.reaction_id===tab)).filter(list=>list.length).sort((a,b)=>b.at(-1).id-a.at(-1).id);
+    const cursor=b.cursor==null?null:Number(b.cursor);if(cursor!=null)int(cursor);
+    const remaining=eligible.filter(list=>cursor==null||list.at(-1).id<cursor),page=remaining.slice(0,30);
+    return {reactionRevision:row.change_seq,catalogVersion:catalog.version,tab,tabs:{allCount:members.size,reactions:summary.reactions},
+      rows:page.map(list=>{
+        const last=list.at(-1),person=last.active&&!last.anonymous&&!(last.guest&&accountFor(last.principal))?byMember(g.id,last.member_id):null;
+        // Never expose a member ID or profile for anonymous/inactive actors.
+        return {participantId:person?.id||null,displayName:person?memberDto(person).name:last.anonymous?g.title:'Участник',
+          avatarUrl:null,isSelf:last.member_id===m.id,profile:person?{allowed:true}:null,
+          reactions:list.map(r=>({...reactionDto(r.reaction_id),createdAt:reactionTime(r.created_at)})),lastReactionAt:reactionTime(last.created_at)};
+      }),hasMore:remaining.length>30,nextCursor:remaining.length>30?String(page.at(-1).at(-1).id):null,pageSize:30};
+  });
   route('thread/read',(a,b)=>tx(()=>{
     const {g,m}=getMember(a,b);
     check(Array.isArray(b.ids)&&b.ids.length<=100,'GROUP_VALUE');let n=0;
@@ -727,4 +793,4 @@ function installMessaging(ctx){
   const timer=setInterval(purge,60000);timer.unref();
   return {preview,authorizeForward,tickScheduled,close:()=>clearInterval(timer)};
 }
-module.exports={installMessaging,ensureMessaging,MAX_FILE,EMOJI};
+module.exports={installMessaging,ensureMessaging,MAX_FILE};

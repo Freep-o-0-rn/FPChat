@@ -35,6 +35,16 @@
     return String(value || '').trim();
   }
 
+  function participantId(value) {
+    if (typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)) return value;
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+
+  function groupContext(roomId) {
+    return window.FPGroups230?.reactionContext?.(roomId) || null;
+  }
+
   function normalizeMessageId(value) {
     const id = Number(value);
     return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -90,16 +100,16 @@
     if (!reactionId) return null;
     const count = Math.max(0, Number(item?.count || 0) || 0);
     const preview = Array.isArray(item?.previewParticipantIds)
-      ? item.previewParticipantIds.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, 2)
+      ? item.previewParticipantIds.map(participantId).filter(Boolean).slice(0, 2)
       : [];
     const previewParticipants = Array.isArray(item?.previewParticipants)
       ? item.previewParticipants
           .map((entry) => ({
-            participantId: Number(entry?.participantId),
+            participantId: participantId(entry?.participantId),
             displayName: String(entry?.displayName || '').trim().replace(/\s+/g, ' ').slice(0, 64),
             avatarUrl: entry?.avatarUrl ? String(entry.avatarUrl) : null
           }))
-          .filter((entry) => Number.isSafeInteger(entry.participantId) && entry.participantId > 0)
+          .filter((entry) => entry.participantId)
           .slice(0, 2)
       : [];
     const mine = mineOverride === null ? item?.mine === true : Boolean(mineOverride);
@@ -206,7 +216,7 @@
     }));
     const maxMine = Math.max(1, Number(catalogState?.maxPerParticipantPerMessage || 3) || 3);
 
-    const removeOwn = (reactionId, participantId) => {
+    const removeOwn = (reactionId, actorId) => {
       const ownIndex = mine.findIndex((item) => item.reactionId === reactionId);
       if (ownIndex < 0) return false;
       mine.splice(ownIndex, 1);
@@ -220,8 +230,8 @@
       }
       if (group.count <= 2) {
         group.previewParticipantIds = (group.previewParticipantIds || [])
-          .map(Number)
-          .filter((id) => Number.isSafeInteger(id) && id > 0 && id !== participantId)
+          .map(participantId)
+          .filter((id) => id && id !== actorId)
           .slice(0, 2);
       } else {
         group.previewParticipantIds = [];
@@ -256,9 +266,9 @@
       group.mine = true;
       if (group.count <= 2) {
         group.previewParticipantIds = [
-          entry.participantId,
-          ...(group.previewParticipantIds || []).map(Number).filter((id) => id !== entry.participantId)
-        ].filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, 2);
+          entry.previewParticipantId,
+          ...(group.previewParticipantIds || []).map(participantId).filter((id) => id !== entry.participantId)
+        ].filter(Boolean).slice(0, 2);
       } else {
         group.previewParticipantIds = [];
       }
@@ -542,8 +552,30 @@
     return catalogPromise;
   }
 
+  function quickKey() {
+    return window.FPAppearance215?.quickReactionOwner();
+  }
   async function getQuickReactions() {
-    return (await loadCatalog()).quick;
+    const c = await loadCatalog();
+    try {
+      const saved = window.FPAppearance215?.quickReactionIds();
+      if (Array.isArray(saved)) {
+        const picked = [...new Set(saved)].map(id => c.byId.get(id)).filter(r => r?.enabled !== false && r).slice(0, c.quickLimit);
+        if (picked.length) return picked;
+      }
+    } catch {}
+    return c.quick;
+  }
+  async function setQuickReactions(ids) {
+    const key = quickKey(), c = await loadCatalog();
+    if (key !== quickKey()) throw mutationError('REACTION_CONTEXT_INVALID');
+    if (ids === null) window.FPAppearance215.setQuickReactionIds(null);
+    else {
+      const valid = [...new Set(ids)].filter(id => c.byId.get(id)?.enabled === true);
+      if (!valid.length || valid.length > c.quickLimit) throw mutationError('REACTION_QUICK_LIMIT');
+      window.FPAppearance215.setQuickReactionIds(valid);
+    }
+    return getQuickReactions();
   }
 
   async function getAvailableReactions() {
@@ -632,10 +664,12 @@
     const message = normalizeMessageId(messageId);
     const id = String(reactionId || '').trim();
     const op = operation === 'remove' ? 'remove' : operation === 'add' ? 'add' : '';
-    const participantId = activeParticipantId(room);
-    const deviceId = deviceIdForRoom(room);
-    const contextOwner = window.FPRoomContext170;
+    const group = groupContext(room);
+    const participantId = group?.memberId || activeParticipantId(room);
+    const deviceId = group ? 'group' : deviceIdForRoom(room);
+    const contextOwner = group ? {current:()=>group} : window.FPRoomContext170;
     const roomContext = contextOwner?.current?.() || null;
+    if (group && !group.canReact(message)) return Promise.reject(mutationError('GROUP_FORBIDDEN'));
     if (!room || !message || !id || !op || !participantId || !deviceId) {
       return Promise.reject(mutationError('REACTION_CONTEXT_INVALID'));
     }
@@ -660,6 +694,7 @@
       roomId: room,
       messageId: message,
       participantId,
+      previewParticipantId: group?.anonymous ? null : participantId,
       reactionId: id,
       reaction: descriptor,
       operation: op,
@@ -682,6 +717,13 @@
           if (bridge.signal.aborted) throw new DOMException('Reaction cancelled', 'AbortError');
           const method = op === 'add' ? 'PUT' : 'DELETE';
           try {
+            if (group) {
+              const data = await group.mutate(message, id, op, bridge.signal);
+              if (!group.current() || bridge.signal.aborted) throw new DOMException('Reaction cancelled', 'AbortError');
+              applyAuthoritative(room, message, data.message);
+              stats.mutationsConfirmed += 1;
+              return data;
+            }
             const response = await fetch(
               `/api/rooms/${encodeURIComponent(room)}/messages/${message}/reactions/${encodeURIComponent(id)}`,
               {
@@ -705,7 +747,7 @@
             // The server broadcasts reaction:update before finishing the HTTP response.
             // If that WS already moved authoritative own-state to the requested target,
             // treat a lost/aborted response as confirmed instead of showing a false failure.
-            if (error?.name !== 'AbortError' && !Number(error?.status)) {
+            if (!group && error?.name !== 'AbortError' && !Number(error?.status)) {
               const authoritative = getBase(room, message);
               const authoritativeMine = new Set((authoritative?.myReactions || []).map((item) => String(item.reactionId || '')));
               const fulfilled = op === 'add' ? authoritativeMine.has(id) : !authoritativeMine.has(id);
@@ -794,6 +836,9 @@
     releaseRoom,
     loadCatalog,
     getQuickReactions,
+    setQuickReactions,
+    groupContext,
+    participantId,
     getAvailableReactions,
     deviceIdForRoom,
     mutateReaction,

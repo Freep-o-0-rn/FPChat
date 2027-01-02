@@ -17,6 +17,11 @@
     const wallpaper=papers.has(p?.wallpaper)?p.wallpaper:defaults.wallpaper;
     return {font:clamp(p?.font,12,24,16),radius:clamp(p?.radius,2,30,18),tail:clamp(p?.tail,0,100,defaults.tail),wallpaper:wallpaper==='custom'&&!picture()?'default':wallpaper,alwaysRead:p?.alwaysRead===true};
   }
+  // Only UI preferences persist; reaction messages and mutation queues remain RAM-only.
+  const quickReactionOwner=()=>read('fpchat:device-id')||'guest';
+  const quickReactionKey=()=> 'fpchat:quick-reactions188:'+quickReactionOwner();
+  function quickReactionIds(){try{return JSON.parse(read(quickReactionKey()));}catch{return null;}}
+  function setQuickReactionIds(ids){if(ids===null)localStorage.removeItem(quickReactionKey());else localStorage.setItem(quickReactionKey(),JSON.stringify(ids));}
   function theme(){const v=read(THEME);return themes.has(v)?v:'auto';}
   function refresh(){
     const requested=theme(),dark=requested==='dark'||requested==='auto'&&system.matches;
@@ -76,6 +81,6 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('storage',event=>{if([THEME,KEY,CUSTOM,'fpchat:device-id','fpchat:account200',null].includes(event.key)){++imageGeneration;refresh();}});
   window.addEventListener('fpchat:account-change',refresh);
-  window.FPAppearance215=Object.freeze({theme,prefs,applyTheme,refresh,set,custom,selectWallpaper,deleteWallpaper,hasCustom:()=>!!picture()});
+  window.FPAppearance215=Object.freeze({quickReactionOwner,quickReactionIds,setQuickReactionIds,theme,prefs,applyTheme,refresh,set,custom,selectWallpaper,deleteWallpaper,hasCustom:()=>!!picture()});
   refresh();
 })();

@@ -274,7 +274,7 @@ async function openUsername(username,isCurrent=()=>true){
     const r=await fetch('/api/users/by-username?'+params,{cache:'no-store'});
     const data=await r.json();
     if(!isCurrent())return;
-    if(!r.ok||!data.user||!window.FPUsernameSearch143?.openProfile(data.user))toast('Профиль недоступен');
+    if(!r.ok||!data.user||!window.FPUsernameSearch143?.openProfile(data.user)){toast('Профиль недоступен');return false;}return true;
   }catch{if(isCurrent())toast('Не удалось загрузить профиль');}
 }
 function fromRequest(node,username){

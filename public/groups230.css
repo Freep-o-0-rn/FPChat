@@ -66,9 +66,6 @@
 .fp-g230-file{display:block;width:100%;font-size:13px;color:var(--g202-link);overflow-wrap:anywhere;border:1px solid var(--g202-edge);background:var(--g202-field);border-radius:9px;padding:10px;text-decoration:none;cursor:pointer}
 .fp-g230-fullmedia{max-width:100%;max-height:70dvh;object-fit:contain}
 .fp-g230-qr{width:min(100%,280px);align-self:center}
-.fp-g230-reactions{display:flex;gap:4px;flex-wrap:wrap}
-.fp-g230-reaction{border:1px solid var(--g202-edge);border-radius:20px;background:var(--g202-glass);padding:3px 8px;font-size:13px;color:var(--g202-text)}
-.fp-g230-reaction.own{background:var(--g202-active);border-color:var(--g202-link)}
 .fp-g230-reply{flex:none;background:var(--g202-glass);padding:8px 12px;border-top:1px solid var(--g202-edge);max-height:140px;overflow:auto}
 .fp-g230-reply{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .fp-g230-reply span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
@@ -119,10 +116,6 @@ button.fp-g230-author-line{border:0;background:transparent;padding:0;text-align:
 .fp-g230-author{color:color-mix(in srgb,var(--fp-g230-name-color,var(--g202-link)) 65%,var(--g202-text))}
 .fp-g230-message.continuation>.fp-g230-author-line{display:none}
 .fp-g230-message.continuation{margin-top:-5px}
-.fp-g230-reaction{display:inline-flex;align-items:center;gap:4px}
-.fp-g230-reaction-faces{display:inline-flex;align-items:center;flex:none}
-.fp-g230-reaction-faces>.fp-g230-avatar{width:20px;height:20px;flex:0 0 20px;font-size:8px;outline:1px solid var(--g202-base)}
-.fp-g230-reaction-faces>.fp-g230-avatar+.fp-g230-avatar{margin-left:-5px}
 .fp-g230-role-grip{display:flex;flex:0 0 36px;height:40px;align-items:center;justify-content:center;flex-direction:column;gap:3px;border:0;background:transparent;touch-action:none;cursor:grab}
 .fp-g230-role-grip>span{width:17px;height:2px;border-radius:2px;background:currentColor;pointer-events:none}
 .fp-g230-role-line.dragging{opacity:.55}.fp-g230-role-line.drop-target{outline:2px solid var(--g202-link);border-radius:8px}

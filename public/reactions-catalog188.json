@@ -1,8 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "maxPerParticipantPerMessage": 3,
   "quickLimit": 7,
   "reactions": [
+    {"id":"surprise","type":"emoji","value":"😮","category":"faces","enabled":true},
     {"id":"joy","type":"emoji","value":"😂","category":"faces","enabled":true,"quickOrder":1},
     {"id":"heart","type":"emoji","value":"❤️","category":"hearts","enabled":true,"quickOrder":2},
     {"id":"thumb_up","type":"emoji","value":"👍","category":"gestures","enabled":true,"quickOrder":3},

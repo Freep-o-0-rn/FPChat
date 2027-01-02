@@ -165,6 +165,12 @@
   }
 
   function makeAvatar(participantId, provided = null, roomId) {
+    const group=window.FPReactionManager188?.groupContext(roomId);
+    if(group){
+      const avatar=document.createElement('span');avatar.className='fp-reaction-avatar188';
+      avatar.dataset.participantId=String(participantId);
+      group.avatar(avatar,participantId,provided?.displayName);return avatar;
+    }
     const presentation = participantPresentation(participantId, provided);
     const avatar = document.createElement('span');
     avatar.className = 'fp-reaction-avatar188';
@@ -187,11 +193,11 @@
 
   function reactionSignature(reaction) {
     const preview = Array.isArray(reaction?.previewParticipantIds)
-      ? reaction.previewParticipantIds.map(Number).filter(Boolean).slice(0, 2)
+      ? reaction.previewParticipantIds.map(id=>window.FPReactionManager188?.participantId(id)).filter(Boolean).slice(0, 2)
       : [];
     const presentations = Array.isArray(reaction?.previewParticipants)
       ? reaction.previewParticipants.slice(0, 2).map((entry) => [
-          Number(entry?.participantId) || 0,
+          String(entry?.participantId || ''),
           cleanName(entry?.displayName || ''),
           String(entry?.avatarUrl || '')
         ])
@@ -212,12 +218,13 @@
 
     const count = Math.max(0, Number(reaction?.count || 0) || 0);
     const preview = Array.isArray(reaction?.previewParticipantIds)
-      ? reaction.previewParticipantIds.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, 2)
+      ? reaction.previewParticipantIds.map(id=>window.FPReactionManager188?.participantId(id)).filter(Boolean).slice(0, 2)
       : [];
     const previewParticipants = Array.isArray(reaction?.previewParticipants)
       ? reaction.previewParticipants.slice(0, 2)
       : [];
 
+    const animate=pill.isConnected&&reaction.mine===true&&!pill.classList.contains('is-mine');
     pill.dataset.fpReactionSignature188 = signature;
     pill.dataset.reactionId = String(reaction.reactionId || '');
     pill.classList.toggle('is-mine', reaction?.mine === true);
@@ -232,10 +239,10 @@
       const avatars = document.createElement('span');
       avatars.className = 'fp-reaction-avatars188';
       preview.forEach((participantId) => {
-        const provided = previewParticipants.find((entry) => Number(entry?.participantId) === participantId) || null;
+        const provided = previewParticipants.find((entry) => String(entry?.participantId) === String(participantId)) || null;
         const avatar = makeAvatar(participantId, provided, roomId);
         avatar.setAttribute('aria-hidden', 'false');
-        avatar.setAttribute('title', cleanName(provided?.displayName || participantPresentation(participantId)?.displayName || '') || 'Профиль');
+        if(!avatar.title)avatar.setAttribute('title', cleanName(provided?.displayName || participantPresentation(participantId)?.displayName || '') || 'Профиль');
         avatars.appendChild(avatar);
       });
       pill.appendChild(avatars);
@@ -248,10 +255,14 @@
 
     pill.setAttribute('aria-label', `${String(reaction?.value || '')} ${count}`);
     pill.setAttribute('aria-pressed', reaction?.mine === true ? 'true' : 'false');
+    if(animate)pulse(pill);
     stats.pillUpdates += 1;
     return true;
   }
 
+  function pulse(pill){
+    if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)pill.animate?.([{transform:'scale(.88)'},{transform:'scale(1.12)'},{transform:'scale(1)'}],{duration:220,easing:'ease-out'});
+  }
   function ensureContainer(messageEl) {
     const bubble = messageEl?.querySelector?.(':scope > .bubble');
     if (!bubble) return null;
@@ -303,13 +314,16 @@
       if (!pill) {
         pill = document.createElement('button');
         pill.type = 'button';
-        pill.className = PILL;
+        pill.className = PILL+(room.startsWith('group230:')?' fp-g230-reaction':'');
         pill.dataset.reactionId = reactionId;
       }
+      const fresh=!pill.isConnected&&container.isConnected;
       updatePill(pill, reaction, roomId);
+      if(room.startsWith('group230:'))pill.setAttribute('aria-disabled',String(!window.FPReactionManager188?.groupContext(room)?.canReact(id)));
       // Appending an existing node only reorders the reaction lane. The message
       // bubble itself is never rebuilt or replaced.
       container.appendChild(pill);
+      if(fresh&&reaction.mine)pulse(pill);
     }
 
     for (const [reactionId, pill] of existing) {
@@ -341,12 +355,15 @@
   }
 
   function patchMounted(roomId, messageId) {
+    const group=window.FPReactionManager188?.groupContext(roomId);
+    if(group){const node=group.row(messageId);return node?patch(node,roomId,messageId):false;}
     if (String(roomId || '') !== String(state?.roomId || '')) return false;
     const node = findMounted(messageId);
     return node ? patch(node, roomId, messageId) : false;
   }
 
   function mountCurrent() {
+    const groupId=window.FPGroups230?.activeId();if(groupId)window.FPReactionManager188?.groupContext('group230:'+groupId)?.hydrate();
     const roomId = String(state?.roomId || '');
     const box = document.getElementById('messages');
     if (!roomId || !box) return 0;

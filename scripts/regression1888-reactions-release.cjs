@@ -79,7 +79,7 @@ for (const forbidden of ['noteUnreadEvent(', 'upsertChat(', 'updateUnreadPresent
 
 // UI contracts accepted in 188.3-188.6.
 assert(renderer.includes("(count === 1 || count === 2) && preview.length === count"), 'avatar preview no longer limited to 1-2 reactors');
-assert(renderer.includes("previewParticipantIds.map(Number)"), 'reaction participant preview IDs missing');
+assert(renderer.includes("previewParticipantIds.map(id=>window.FPReactionManager188?.participantId(id))"), 'reaction participant preview IDs missing');
 assert(renderer.includes('previewParticipants'), 'compact reaction preview has no server-backed participant presentation');
 assert(renderer.includes('participantPresentation(participantId, provided)'), 'compact avatar still depends only on volatile presence state');
 assert(renderer.includes("pill.classList.toggle('is-mine'"), 'own compact reaction highlight missing');

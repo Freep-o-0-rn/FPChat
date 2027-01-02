@@ -141,3 +141,7 @@ body .fp-g230-section{border-radius:var(--fp-radius215)}
 .fp-history-search174-result small,.fp-history-search174 [role=status]{color:var(--muted);font-size:12px}
 
 .fp-mention230-list [aria-selected="true"]{background:color-mix(in srgb,var(--accent,#3390ec) 18%,transparent)}
+
+.fp-quick-reactions230{display:grid;grid-template-columns:repeat(auto-fit,minmax(38px,1fr));gap:5px}
+.fp-quick-reactions230 button{font-size:23px;min-height:40px;padding:4px;border:1px solid var(--g202-edge);border-radius:11px;background:var(--g202-glass);color:var(--g202-text);cursor:pointer}
+.fp-quick-reactions230 button[aria-pressed=true]{border-color:var(--g202-link);background:var(--g202-active)}
