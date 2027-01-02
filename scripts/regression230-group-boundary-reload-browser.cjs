@@ -59,8 +59,8 @@ run(async({newClient,origin,errors})=>{
 
   assert.equal((await native('.fp-g230-sheet-body')).context,true);
   await p.getByRole('button',{name:'Поиск',exact:true}).click();
-  const input=p.locator('.fp-g230-modal:not([inert]) input').first();await input.waitFor();
-  assert.deepEqual(await native('.fp-g230-modal:not([inert]) input'),{context:false,drag:false,select:'text'});
+  const input=p.locator('.fp-history-search174[open] input').first();await input.waitFor();
+  assert.deepEqual(await native('.fp-history-search174[open] input'),{context:false,drag:false,select:'text'});
   const before=await p.evaluate(()=>performance.timeOrigin);
   await p.keyboard.press('Escape');
   await p.getByRole('tab',{name:'Ссылки',exact:true,selected:true}).waitFor();
@@ -97,20 +97,20 @@ run(async({newClient,origin,errors})=>{
     const id=await create(mode);
     const listDocument=await p.evaluate(()=>performance.timeOrigin);
     await p.evaluate(id=>{const link=document.createElement('a');link.href=location.origin+'/chat/'+id;document.body.append(link);link.click();link.remove();},id);
-    await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    await p.waitForFunction(id=>typeof chatViewReadyRoomId!=='undefined'&&chatViewReadyRoomId===id,id);
     assert.equal(await p.evaluate(()=>performance.timeOrigin),listDocument);
 
     assert.deepEqual(await headerSignature(),sharedHeader);
     assert.deepEqual(await native('#reloadBtn'),{context:true,drag:true,select:'none'});
     assert.deepEqual(await native('#msgInput'),{context:false,drag:false,select:'text'});
     await p.fill('#msgInput','Saved '+mode);await p.waitForTimeout(400);
-    await p.reload();await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    await p.reload();await p.waitForFunction(id=>typeof chatViewReadyRoomId!=='undefined'&&chatViewReadyRoomId===id,id);
     assert.equal(await p.inputValue('#msgInput'),'Saved '+mode);
     const roomDocument=await p.evaluate(()=>performance.timeOrigin);
     await p.locator('#reloadBtn').click();await p.waitForFunction(()=>!document.querySelector('#reloadBtn').disabled);
     assert.equal(await p.evaluate(()=>performance.timeOrigin),roomDocument);
     await p.locator('#roomInfo191').click();await p.locator('[data-media-kind191=video]').click();
-    await p.reload();await p.waitForFunction(id=>chatViewReadyRoomId===id,id);
+    await p.reload();await p.waitForFunction(id=>typeof chatViewReadyRoomId!=='undefined'&&chatViewReadyRoomId===id,id);
     await p.locator('[data-media-kind191=video][aria-selected=true]').waitFor();
     await p.keyboard.press('Escape');await p.waitForFunction(()=>!FPRoomMedia191.isOpen());
 

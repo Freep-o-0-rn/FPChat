@@ -8,7 +8,7 @@
   async function room(roomId,deviceId,current=()=>true){
     if(!current())return false;
     const history=await syncRoomAfterReconnect(roomId,deviceId);
-    if(!current())return false;
+    if(history!==true||!current())return false;
     const actions=await window.FPMessageActions206?.syncRoom(roomId,deviceId);
     return history===true&&actions!==false&&current();
   }
@@ -20,7 +20,7 @@
     try{
       const result=target.kind==='group'?await groups()?.syncCurrent(target.id,{catalog:true}):
         target.kind==='room'?await room(target.id,target.deviceId,target.current):false;
-      if(!target.current())return false;
+      if(result!==true||!target.current())return false;
       if(target.kind==='room'){
       if(state.ws?.readyState===WebSocket.OPEN)flushPendingReads(target.id,target.deviceId);
       await window.FPMessagePins230?.refresh();

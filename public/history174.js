@@ -391,10 +391,15 @@
   // Use the very same cancelled transaction lifecycle as the room history.
   async function groupPage(adapter,params={},signal=adapter.context.signal){
     if(!adapter.current()||signal.aborted)throw new DOMException('Stale group','AbortError');
-    requests++;const data=await adapter.page(params,signal);
-    if(!adapter.current()||signal.aborted)throw new DOMException('Stale group','AbortError');
-    if(!Array.isArray(data.messages))throw Error('Invalid history page');
-    return data;
+    const diagnostic=window.FPRuntime169?.loading,trace=diagnostic?.begin('group-history');
+    try{
+      requests++;diagnostic?.step(trace,'network-start');const data=await adapter.page(params,signal);
+      diagnostic?.step(trace,'response-ready');
+      if(!adapter.current()||signal.aborted)throw new DOMException('Stale group','AbortError');
+      if(!Array.isArray(data.messages))throw Error('Invalid history page');
+      diagnostic?.step(trace,'history-page',data.messages.length);diagnostic?.finish(trace);
+      return data;
+    }catch(e){diagnostic?.fail(trace,'history',e);throw e;}
   }
   async function groupLoad(adapter,params,apply,{replace=false}={}){
     const history=adapter.history;

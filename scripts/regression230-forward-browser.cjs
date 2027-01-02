@@ -47,7 +47,7 @@ run(async({newClient,origin,errors})=>{
   const message=(page,t)=>page.locator('#messages .msg,.fp-g230-feed .fp-g230-message').filter({has:page.getByText(t,{exact:true})});
   const pick=async text=>{
     const row=message(a,text).last();
-    await row.locator('.bubble').click({button:'right'});
+    await (text==='ChecklistForward230'?row.locator('.message-text'):row.locator('.bubble')).click({button:'right'});
     await button('Переслать').click();await a.locator('.fp-forward214-overlay').waitFor();
   };
   const target=async label=>{
@@ -98,7 +98,14 @@ run(async({newClient,origin,errors})=>{
   await pick('Photo230');await target(group.title);await finish();
   await openGroup(b,group);
   await message(b,'Photo230').locator('img.fp-g230-image').waitFor();
-  const image=await message(b,'Photo230').locator('img.fp-g230-image').evaluate(async el=>Array.from(new Uint8Array(await(await fetch(el.src)).arrayBuffer())));
+  // The inline image is an intentionally compressed thumbnail; verify
+  // the original through the same viewer/download path used by users.
+  await message(b,'Photo230').locator('img.fp-g230-image').click();
+  const viewer=b.locator('#mediaViewerRoot .fp-gallery134');
+  await viewer.locator('[data-slot=current] img').waitFor();
+  const [download]=await Promise.all([b.waitForEvent('download'),viewer.locator('[data-action=download]').click()]);
+  const image=require('node:fs').readFileSync(await download.path());
+  await viewer.getByRole('button',{name:'Закрыть',exact:true}).click();
   assert.deepEqual(Buffer.from(image),Buffer.from(png,'base64'));
   console.log('PASS 230 direct to group, authorized original image bytes');
   await a.fill('#groupMsgInput230','GroupText230');await a.click('#groupSendBtn230');

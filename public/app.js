@@ -1260,17 +1260,46 @@ function markReplyTargetRead(messageId){markMessageRead(messageId);}
 function updateUnreadIndicators(){window.FPExpressions221?.updateBadge();const box=document.getElementById('messages');if(!box||!state.roomId)return;const loadedCount=recomputePendingUnread();const unloadedCount=activeChatHistory?.roomId===state.roomId?Math.max(0,Number(activeChatHistory.unloadedUnreadCount)||0):0;const count=loadedCount+unloadedCount;const atBottom=isMessagesAtBottom();const visibleCount=unloadedCount>0?count:(atBottom?0:loadedCount);syncUnreadDivider(box);renderNewMessagesPill(visibleCount);upsertChat(state.roomId,{unread:visibleCount});renderChats();updateUnreadPresentation();}
 function observeUnreadMessage(el){if(initialMessagesScrollPending||!el||!unreadVisibleObserver)return;if(el.dataset.incoming!=='1'||el.dataset.read!=='0')return;unreadVisibleObserver.observe(el);}
 function resumeUnreadObservation(box){initialMessagesScrollPending=false;if(!box||!unreadVisibleObserver)return;unreadVisibleObserver.disconnect();box.querySelectorAll('.bubble-wrap[data-incoming="1"][data-read="0"]').forEach((el)=>observeUnreadMessage(el));}
+function readSurfaceVisible178(){
+  return document.visibilityState==='visible'&&!['viewer','modal','context','drawer','settings'].includes(window.FPLayer173?.topLayer());
+}
+function admitReadNode178(box,node,eligible,intersecting){
+  return Boolean(readSurfaceVisible178()&&eligible&&intersecting&&box?.isConnected&&node?.isConnected&&box.contains(node));
+}
+function scheduleReadBatch178(s,{current,active=current,box,candidates,send,ack,after}){
+  if(!current()||!readSurfaceVisible178())return;
+  clearTimeout(s.readTimer);s.readTimer=setTimeout(async()=>{
+    if(!current()||!readSurfaceVisible178())return;
+    const bounds=box.getBoundingClientRect(),batch=[];
+    for(const {id,node,eligible} of candidates()){
+      if(s.readSent.has(id)||!eligible||!node)continue;
+      const r=node.getBoundingClientRect();
+      if(admitReadNode178(box,node,eligible,r.bottom>bounds.top&&r.top<bounds.bottom))batch.push(id);
+      if(batch.length===100)break;
+    }
+    if(!batch.length)return;
+    for(const id of batch)s.readSent.add(id);
+    try{await send(batch);if(active())ack(batch);after?.();}
+    catch{}finally{for(const id of batch)s.readSent.delete(id);}
+  },250);
+}
 function admitVisibleMessageRead178(entry,box){
   const el=entry?.target;
   if(initialMessagesScrollPending||document.visibilityState!=='visible'||!state.roomId||!activeChatDeviceId)return false;
   if(!entry?.isIntersecting||!el||document.getElementById('messages')!==box||!box.contains(el)||!el.isConnected)return false;
   if(el.dataset.incoming!=='1'||el.dataset.read==='1')return false;
+  if(!admitReadNode178(box,el,true,entry.isIntersecting))return false;
   markMessageRead(el.dataset.messageId||el.dataset.id);
   unreadVisibleObserver?.unobserve(el);
   return true;
 }
-const FPReadState178=Object.freeze({admitVisible:admitVisibleMessageRead178,flushPending:flushPendingReadsWorker178});
+const FPReadState178=Object.freeze({admitVisible:admitVisibleMessageRead178,flushPending:flushPendingReadsWorker178,scheduleBatch:scheduleReadBatch178});
 window.FPReadState178=FPReadState178;
+function resumeVisibleRoomRead178(){
+  if(readSurfaceVisible178()&&!initialMessagesScrollPending&&state.roomId&&activeChatDeviceId)resumeUnreadObservation(document.getElementById('messages'));
+}
+window.addEventListener('fpchat:layer173',resumeVisibleRoomRead178);
+document.addEventListener('visibilitychange',resumeVisibleRoomRead178);
 function markMessageRead(messageId){const id=Number(messageId);if(!id||!state.roomId||!activeChatDeviceId)return;if(document.visibilityState!=='visible')return;const box=document.getElementById('messages');const msgEl=box?.querySelector(`.msg[data-message-id="${id}"], .msg[data-id="${id}"]`);if(!msgEl)return;if(msgEl.dataset.incoming!=='1')return;if(msgEl.dataset.read==='1')return;noteUnreadEvent(state.roomId);msgEl.dataset.read='1';rememberMessageStatus(state.roomId,id,'read');unreadVisibleObserver?.unobserve(msgEl);pendingIncomingReadIds=pendingIncomingReadIds.filter((x)=>Number(x)!==id);markIncomingMessagesRead(state.roomId,activeChatDeviceId,[id]);recomputePendingUnread();updateUnreadIndicators();updateReplyComposerBar();}
 function waitForNextAnimationFrame(){return new Promise((resolve)=>requestAnimationFrame(resolve));}
 const INITIAL_MEDIA_LAYOUT_WAIT_MS=1500;
@@ -1469,29 +1498,36 @@ async function loadHistoryUntilMessage(messageId){if(window.FPHistory174)return 
 
 function autoResizeMessageInput(input){if(!input)return;const lineHeight=parseFloat(getComputedStyle(input).lineHeight)||22;const maxHeight=lineHeight*4;input.style.height=`${lineHeight}px`;const nextHeight=Math.min(input.scrollHeight,maxHeight);input.style.height=`${Math.max(lineHeight,nextHeight)}px`;input.style.overflowY=input.scrollHeight>maxHeight?'auto':'hidden';}
 const boundComposerForms177=new WeakSet();
-function bindComposerForm177(form=document.getElementById('sendForm'),roomId=state.roomId){
+function bindComposerLifecycle177(form,input,{current,onInput,sendOnEnter=()=>true}={}){
   if(!form||boundComposerForms177.has(form))return Boolean(form);
-  const input=form.querySelector('#msgInput');
-  const boundRoomId=String(roomId||'');
-  if(!input||!boundRoomId)return false;
+  if(!input||typeof current!=='function'||typeof onInput!=='function')return false;
   boundComposerForms177.add(form);
   input.addEventListener('input',()=>{
+    if(!current())return;
     FPComposer177.syncUI(form);
     autoResizeMessageInput(input);
-    FPComposer177.queueDraftInput({roomId:boundRoomId,input});
-    renderChats();
+    onInput();
   });
   input.addEventListener('keydown',(e)=>{
     // IME / keyboard suggestion confirmation must never submit a draft.
-    if(e.isComposing||e.keyCode===229)return;
-    if(e.key==='Enter'&&!e.shiftKey){
+    if(!current()||e.isComposing||e.keyCode===229)return;
+    if(e.key==='Enter'&&!e.shiftKey&&sendOnEnter()){
       e.preventDefault();
       form.requestSubmit();
     }
   });
   return true;
 }
+function bindComposerForm177(form=document.getElementById('sendForm'),roomId=state.roomId){
+  const input=form?.querySelector('#msgInput'),boundRoomId=String(roomId||'');
+  if(!boundRoomId)return false;
+  return bindComposerLifecycle177(form,input,{current:()=>form.isConnected&&String(state.roomId||'')===boundRoomId,onInput:()=>{
+    FPComposer177.queueDraftInput({roomId:boundRoomId,input});
+    renderChats();
+  }});
+}
 const FPComposer177=Object.freeze({
+  bindLifecycle:bindComposerLifecycle177,
   syncUI(form=document.getElementById('sendForm')){
     return window.FPVoice?.syncComposer?.(form);
   },
@@ -1981,7 +2017,7 @@ async function processStableIncomingMessage(roomId,incomingMessage,deviceId,{not
     if(inActiveChat&&!hasMessageInDom){appendDateSeparatorIfNeeded(box,message.created_at);appendMessage(box,message,text,true,nearBottom);}
   }else if(inActiveChat){
     if(!hasMessageInDom){appendDateSeparatorIfNeeded(box,message.created_at);FPMessageRender178.mountIncoming(box,roomId,message,text,nearBottom);}
-    if(nearBottom){
+    if(nearBottom&&readSurfaceVisible178()&&!initialMessagesScrollPending){
       markMessageRead(messageId);
       const unloadedCount=activeChatHistory?.roomId===roomId?Math.max(0,Number(activeChatHistory.unloadedUnreadCount)||0):0;
       upsertRoomMessage(roomId,message,{text,unread:unloadedCount});

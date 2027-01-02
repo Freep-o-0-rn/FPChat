@@ -79,7 +79,7 @@ function applyOperation(current, operation, actor, authorId, now = new Date().to
   return next;
 }
 
-function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage,groupSource230}) {
+function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage,groupSource230,forwardActor231}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS message_checklists (
       message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
@@ -142,7 +142,7 @@ function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticip
       if (existing.type!=='checklist'||!forward214.matches(existing,forward)||(forward&&(existing.iv!==body.title?.iv||existing.ciphertext!==body.title?.ciphertext))) fail(409,'CHECKLIST_CLIENT_ID_CONFLICT');
       return {message:messageToDto(existing),checklist:dto(read(ctx,Number(existing.id))),created:false};
     }
-    const origin=forwardPrivacy215.validate(db,q,body,'checklist',forward,ctx.room,ctx.actor.device_id,groupSource230&&(source=>groupSource230(req,source,'checklist',ctx.room,ctx.actor.device_id)));
+    const origin=forwardPrivacy215.validate(db,q,body,'checklist',forward,ctx.room,ctx.actor.device_id,groupSource230&&((source,_kind,authority)=>groupSource230(req,source,'checklist',ctx.room,ctx.actor.device_id,authority)),undefined,forward?forwardActor231?.(req,body.forwardAuthority231?.principal||ctx.actor.device_id):null);
     const title=envelope(body.title), state=initialState(body,envelope,{allowEmpty:!!forward});
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,'checklist',clientId,null).lastInsertRowid);
     forward214.write(db,id,forward);forwardPrivacy215.store(db).remember(id,origin);

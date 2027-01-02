@@ -336,7 +336,12 @@
     return true;
   }
   let consumedBackAt230=0;
-  const markGestureBack230=()=>{consumedBackAt230=Date.now();};
+  // Only a browser-originated touch can also trigger native history
+  // traversal. A synthetic swipe must not swallow the next real Back.
+  const markGestureBack230=event=>{if(event.isTrusted)consumedBackAt230=Date.now();};
+  const resetGestureBack230=()=>{consumedBackAt230=0;};
+  document.addEventListener('pointerdown',resetGestureBack230,true);
+  document.addEventListener('keydown',resetGestureBack230,true);
   window.FPBack192=Object.freeze({
     consumeNativeBack(){if(consumedBackAt230&&Date.now()-consumedBackAt230<350){consumedBackAt230=0;return true;}return false;},
     current:()=>resolve192()?.id||null,
@@ -636,7 +641,7 @@
       : current.mode === "settings"
         ? SETTINGS_BACK_THRESHOLD_PX
         : DRAWER_THRESHOLD_PX;
-    if(current.route){const commit=!current.canceled&&current.dx>=threshold;if(commit)markGestureBack230();finish192(current.route,commit);return;}
+    if(current.route){const commit=!current.canceled&&current.dx>=threshold;if(commit)markGestureBack230(event);finish192(current.route,commit);return;}
     if (current.canceled || current.dx < threshold) {
       if (current.modernSettings) resetModernSettingsVisual();
       if (current.mode === 'chat') resetChatBackVisual();
@@ -649,17 +654,17 @@
     }
     if (current.mode === "chat") {
       if (!chatIsOpen()) return;
-      markGestureBack230();
+      markGestureBack230(event);
       document.activeElement?.blur?.();
       if(window.FPGroups230?.backExpressions()){resetChatBackVisual(false);return;}if (!commitChatBackVisual()) runExistingChatListExit();
       return;
     }
 
-    if(current.mode==="section-back"){markGestureBack230();document.activeElement?.blur?.();commitSectionBack209();return;}
+    if(current.mode==="section-back"){markGestureBack230(event);document.activeElement?.blur?.();commitSectionBack209();return;}
 
     if (current.mode === "settings") {
       if (!settingsIsOpen()) return;
-      markGestureBack230();document.activeElement?.blur?.();
+      markGestureBack230(event);document.activeElement?.blur?.();
 
       // The visible Back button already knows the correct parent page.
       // Triggering it keeps one-level hierarchical navigation.

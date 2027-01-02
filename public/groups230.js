@@ -607,8 +607,11 @@
     attach.onclick=e=>{e.preventDefault();if(valid(s))window.FPChecklist189?.attachments(s.id,picker,documents,attach,{current:()=>valid(s),signal:s.controller.signal,allowed:k=>isAdmin(s,k),location:isAdmin(s,'location')&&window.FPLocation194?()=>window.FPLocation194.create(s.structuredContext.roomId,s.structuredContext):null,checklist:isAdmin(s,'checklist')?()=>window.FPChecklist189.create(s.structuredContext.roomId,s.structuredContext):null});};
     window.FPChatPresentation230.bindMentions(s.input,{current:()=>valid(s)&&canCompose(s),signal:s.controller.signal,
       candidates:async()=>{const data=await K().call('thread/mention-candidates',{id:s.id},undefined,s.controller.signal);return data.people;}});
-    s.input.oninput=()=>{s.draftTouched=true;s.draftEditSeq=(s.draftEditSeq||0)+1;syncGroupComposer(s);if(window.FPForward214?.captureInput('group230:'+s.id,s.input))return;clearTimeout(s.draftTimer);s.draftTimer=setTimeout(()=>saveDraft(s),200);};
-    s.input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&matchMedia('(min-width:901px)').matches){e.preventDefault();void window.FPSendManager177?.dispatch(()=>send(s));}};
+    window.FPComposer177.bindLifecycle(composer,s.input,{current:()=>valid(s),sendOnEnter:()=>matchMedia('(min-width:901px)').matches,onInput:()=>{
+      s.draftTouched=true;s.draftEditSeq=(s.draftEditSeq||0)+1;
+      if(window.FPForward214?.captureInput('group230:'+s.id,s.input))return;
+      clearTimeout(s.draftTimer);s.draftTimer=setTimeout(()=>saveDraft(s),200);
+    }});
     composer.onsubmit=e=>{e.preventDefault();void window.FPSendManager177?.dispatch(()=>send(s));};
     for(const [fileInput,fileMode] of [[picker,false],[documents,true]])fileInput.onchange=()=>{
       const files=Array.from(fileInput.files||[]);fileInput.value='';
@@ -640,13 +643,14 @@
     return valid(s)&&(!catalog||!s.moreChanges);
   }
   async function syncWorker(s,force){
-    let response;
+    let response,ok=false;
+    const diagnostic=window.FPRuntime169?.loading,trace=diagnostic?.begin(s.after===null?'group-open':'group-sync');
     try{
       const request={id:s.id};if(s.after!==null)request.after=s.after;
       if(window.FPAppearance215?.prefs().alwaysRead===true){
         const bounds=s.feed.getBoundingClientRect();request.readPolicyIds=[...s.rows.values()].filter(r=>{const rect=s.nodes.get(r.id)?.node.getBoundingClientRect();return r.mine&&!r.deleted&&r.read===1&&rect&&rect.bottom>bounds.top&&rect.top<bounds.bottom;}).slice(0,50).map(r=>r.id);
       }
-      response=await call('thread/sync',request);if(!valid(s))return false;
+      diagnostic?.step(trace,'network-start');response=await K().call('thread/sync',request,undefined,s.controller.signal);diagnostic?.step(trace,'response-ready');if(!valid(s))return false;
       const wasBottom=nearBottom(s),initial=s.after===null,priorChange=s.after,priorRevision=s.group?.revision;
       if(s.group&&(s.group.me.id!==response.group.me.id||s.group.me.historyFloor!==response.group.me.historyFloor)){
         positionMembers.delete(s.id);throw Error('GROUP_HISTORY_CHANGED');
@@ -654,6 +658,7 @@
       s.group=response.group;positionMembers.set(s.id,{member:s.group.me.id,owner:s.owner});if(initial)window.rememberReloadChat230?.('group',s.id);s.title.textContent=titleFor(s.group);s.baseSubtitle=s.group.count+' участников'+(Number.isInteger(s.group.online)?' · '+s.group.online+' онлайн':'');s.subtitle.textContent=s.baseSubtitle;window.FPTyping230?.render();setAvatar(s.avatar,s.group.title,s.group.avatar,'group230:'+s.id);
       if(initial)s.more=response.more;
       const membershipChanged=s.epoch!==s.group.membershipRevision;s.epoch=s.group.membershipRevision;
+      diagnostic?.step(trace,'key-start');
       if(membershipChanged||!response.epochReady||s.needsShare||!s.keyReady){
         s.needsShare=false;
         try{s.keyReady=await K().prepareEpoch(s.id,s.epoch);}catch(e){s.keyReady=false;if(!['GROUP_EPOCH_CHANGED','GROUP_KEY_TARGET_CHANGED','GROUP_KEY_WAIT'].includes(e.message))throw e;}
@@ -665,6 +670,7 @@
       if(!valid(s))return false;
       if(priorRevision!==s.group.revision){window.FPReactionDetails188?.closeGroup(groupStore(s));clearPeople(s);}
       else if(Date.now()-(s.peopleRefreshed||0)>60000){s.peopleRefreshed=Date.now();void refreshPeople(s,false,true);}
+      diagnostic?.step(trace,'key-ready');diagnostic?.step(trace,'history-start');
       s.unreadCount=Number(response.preview?.unread)||0;s.unreadAnchor=response.preview?.firstUnreadId||null;
       if(initial){
         const checkpoint=window.FPScroll173?.groupCheckpoint(s.feed,s.group.me.id,response.viewState);
@@ -684,6 +690,7 @@
         // loaded window. Do not mount that isolated row and create a gap.
         await merge(s,response.messages,{stick:wasBottom,live:true});
       }
+      diagnostic?.step(trace,'history-ready');
       for(const item of response.readPolicy||[]){const row=s.rows.get(item.id);if(row&&!row.deleted&&row.read===1&&row.readAt!==item.readAt){row.readAt=item.readAt;const node=s.nodes.get(item.id)?.node;if(node)patchMeta(s,row,node.querySelector('.fp-g230-bubble'));}}
       s.after=response.change;s.older.hidden=!s.more;if(!initial)void syncDraft(s.id,response.preview?.draft230,s);
       window.FPMessagePins230?.bindGroup(s.pinContext,response.pinsVersion);
@@ -692,8 +699,9 @@
       s.moreChanges=!!(response.more&&request.after!==undefined);if(s.moreChanges)s.pending=true;
       if(s.target){const target=s.target;s.target=null;s.targetResult=await jump(s,target);}
       if(!valid(s))return false;
-      s.lastSyncError=null;if(!initial&&(force||s.memberListIds?.size||s.profileMemberIds?.size))void refreshPeople(s,false,true);queueRead(s);if(initial||priorChange!==s.after||priorRevision!==s.group.revision)refreshListSoon();return true;
+      s.lastSyncError=null;if(!initial&&(force||s.memberListIds?.size||s.profileMemberIds?.size))void refreshPeople(s,false,true);queueRead(s);if(initial||priorChange!==s.after||priorRevision!==s.group.revision)refreshListSoon();ok=true;diagnostic?.step(trace,'ready');return true;
     }catch(e){
+      diagnostic?.fail(trace,'history',e);
       s.lastSyncError=e?.message||'NETWORK';
       if(valid(s)){
         status(s.error,e);
@@ -704,7 +712,7 @@
         }
       }
       return false;
-    }finally{if(valid(s)){s.syncing=false;const pending=s.pending;s.pending=false;if(!document.hidden)scheduleSync(s,pending?220:15000);}}
+    }finally{diagnostic?.finish(trace,ok?'ok':valid(s)?'error':'cancelled');if(valid(s)){s.syncing=false;const pending=s.pending;s.pending=false;if(!document.hidden)scheduleSync(s,pending?220:15000);}}
   }
   function merge(s,rows,options={}){
     // Sync, older-page loads, edits and sends share one render queue. A stale
@@ -819,17 +827,18 @@
       bottom:()=>s.hasNewer?jump(s,0):window.FPScroll173?.navigateBottom(s.feed)});
     if(valid(s))updateBottomButton(s);
   }
+  function resumeGroupRead178(){if(active&&valid(active))queueRead(active);}
+  window.addEventListener('fpchat:layer173',resumeGroupRead178);
+  document.addEventListener('visibilitychange',resumeGroupRead178);
   function queueRead(s){
-    if(!valid(s)||!s.historyReady||document.hidden||modal||['viewer','modal','context','drawer'].includes(window.FPLayer173?.topLayer()))return;
-    clearTimeout(s.readTimer);s.readTimer=setTimeout(async()=>{
-      if(!valid(s)||!s.historyReady||document.hidden||modal||['viewer','modal','context','drawer'].includes(window.FPLayer173?.topLayer()))return;const bounds=s.feed.getBoundingClientRect(),ids=[];
-      for(const row of s.rows.values()){
-        if(row.mine||row.deleted||row.unread===false||!row.plain||s.readSent.has(row.id))continue;
-        const r=s.nodes.get(row.id)?.node.getBoundingClientRect();if(r&&r.bottom>bounds.top&&r.top<bounds.bottom)ids.push(row.id);
-      }
-      if(!ids.length)return;const batch=ids.slice(0,100);for(const id of batch)s.readSent.add(id);
-      try{await call('thread/read',{id:s.id,ids:batch});if(valid(s)){for(const id of batch){s.readSent.delete(id);s.newIds.delete(id);const row=cachedRow(s,id);if(row&&row.unread!==false){row.unread=false;s.unreadCount=Math.max(0,s.unreadCount-1);}}if(!s.unreadCount&&s.unreadDivider){s.unreadDivider.remove();s.unreadDivider=null;s.unreadAnchor=null;}updateBottomButton(s);}refreshListSoon();}catch{for(const id of batch)s.readSent.delete(id);}
-    },250);
+    window.FPReadState178.scheduleBatch(s,{
+      current:()=>valid(s)&&s.historyReady&&!modal,
+      active:()=>valid(s),box:s.feed,
+      candidates:()=>Array.from(s.rows.values(),row=>({id:row.id,node:s.nodes.get(row.id)?.node,eligible:!row.mine&&!row.deleted&&row.unread!==false&&!!row.plain})),
+      send:ids=>K().call('thread/read',{id:s.id,ids},undefined,s.controller.signal),
+      ack:batch=>{for(const id of batch){s.newIds.delete(id);const row=cachedRow(s,id);if(row&&row.unread!==false){row.unread=false;s.unreadCount=Math.max(0,s.unreadCount-1);}}if(!s.unreadCount&&s.unreadDivider){s.unreadDivider.remove();s.unreadDivider=null;s.unreadAnchor=null;}updateBottomButton(s);},
+      after:refreshListSoon
+    });
   }
   function releaseMedia(s,node){window.FPExpressions221?.disposeGroup(node);for(const player of node.querySelectorAll('.fp-voice-player'))window.FPVoice?.releaseGroupPlayer?.(player);for(const item of node.querySelectorAll('[data-blob230]')){const url=item.dataset.blob230;URL.revokeObjectURL(url);s.urls.delete(url);}}
   function patchMeta(s,row,bubble){
@@ -1244,7 +1253,7 @@
             guard();p.groupCommitting=true;progress('sending',100);
             const planned=p.dueAt!==null&&p.dueAt!==undefined;
             if(planned)p.scheduleCommitPending=true;
-            let res;try{res=await K().call(planned?'scheduled/create':'thread/send',planned?{...batch.payload,dueAt:p.dueAt}:batch.payload,c,signal);}
+            let res;try{res=await K().call(planned?'scheduled/create':'thread/send',planned?{...batch.payload,dueAt:p.dueAt}:{...batch.payload,...(p.forwardAuthority230?{forwardAuthority231:p.forwardAuthority230}:{})},c,signal);}
             catch(e){if(planned&&e.message!=='NETWORK'&&e.name!=='TypeError'&&e.name!=='AbortError')p.scheduleCommitPending=false;throw e;}
             batch.sent=true;p.groupCommitting=false;p.scheduleCommitPending=false;guard();if(p.persist230)await p.persist230(batch);
             if(!index&&p.captionMoved228){p.captionMoved228=false;adapter.persist();}
@@ -1283,6 +1292,7 @@
   async function sendOne(s,kind,text,files=[],forward=null,replyId=s.reply?.id||null,intent=null){
     if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');
     const epoch=intent?.epoch??s.epoch,client=intent?.clientId||crypto.randomUUID(),attachments=[],meta=[];
+    const diagnostic=window.FPRuntime169?.loading,trace=diagnostic?.begin('group-send');
     try{
       for(const f of files){
         const token=crypto.randomUUID(),sealed=await K().sealFile(s.id,epoch,client,kind,token,await f.arrayBuffer());
@@ -1293,9 +1303,10 @@
       if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');const mentionIds=intent?.payload?.mentionIds||(!forward?await mentionTargets(s.id,text,undefined,s.controller.signal):[]);if(!valid(s))throw Error('GROUP_ACCOUNT_CHANGED');const payload={id:s.id,epoch,clientId:client,kind,sealed,attachments,mentionIds,...(kind==='gif_sticker'&&!files.length&&window.FPMessagePreview225?.parse(text)?.kind==='klipy'?{expressionRef:true}:{}),replyId,...(forward?{forward}:{})};
       // Freeze the exact encrypted request across immediate and manual retries.
       if(intent)intent.payload=payload;
-      let res;try{res=await call('thread/send',payload);}catch(e){if(!ambiguousSend(e)||!valid(s))throw e;res=await call('thread/send',payload);}
+      diagnostic?.step(trace,'network-start');let res;try{res=await call('thread/send',payload);}catch(e){if(!ambiguousSend(e)||!valid(s))throw e;res=await call('thread/send',payload);}
+      diagnostic?.step(trace,'response-ready');diagnostic?.finish(trace);
       if(valid(s)){await merge(s,[res.message],{stick:true,live:true});if(valid(s)&&s.historyReady){if(s.hasNewer)await jump(s,0);else window.FPScroll173?.navigateBottom(s.feed);}}return res;
-    }catch(e){for(const id of attachments)try{await call('attachment/cancel',{id:s.id,attachmentId:id});}catch{}throw e;}
+    }catch(e){diagnostic?.fail(trace,'fetch',e);for(const id of attachments)try{await call('attachment/cancel',{id:s.id,attachmentId:id});}catch{}throw e;}
   }
   async function send(s){
     if(!valid(s)||s.busy||!canCompose(s)||window.FPScheduled193?.isOpen()||window.FPForward214?.submit(s.composer))return;const raw=s.input.value,value=raw.trim(),reply=s.reply,edit=s.edit;if(!value)return;
@@ -1325,7 +1336,7 @@
   function syncGroupComposer(s){
     if(!s.composer)return;window.autoResizeMessageInput?.(s.input);
     s.panel.classList.toggle('fp-editing-message',!!s.edit);s.composer.dataset.groupReady230=s.keyReady?'1':'0';
-    if(window.FPVoice?.syncComposer)window.FPVoice.syncComposer(s.composer);else s.send.disabled=!canCompose(s)||!s.input.value.trim();
+    if(window.FPVoice?.syncComposer)window.FPComposer177.syncUI(s.composer);else s.send.disabled=!canCompose(s)||!s.input.value.trim();
   }
   async function sendSpecial(s,kind,text,files=[]){
     if(!valid(s)||!s.keyReady||s.busy||s.edit||!isAdmin(s,kind))throw Error('GROUP_FORBIDDEN');
@@ -1411,7 +1422,7 @@
       guard();
     }
     const batch={kind:content.kind,clientId:job.id,items:content.items,files:(job.groupPayload?.attachments||[]).map(id=>({id})),payload:job.groupPayload};
-    const p={account230:c,epoch230:epoch,items:content.items,captionFrozen:content.text,forward230:content.forward,forwardMeta230:content.forwardMeta,structured230:structured,batches230:[batch],
+    const p={account230:c,epoch230:epoch,items:content.items,captionFrozen:content.text,forward230:content.forward,forwardAuthority230:content.authority,forwardMeta230:content.forwardMeta,structured230:structured,batches230:[batch],
       persist230:async b=>{job.groupPayload=b.payload;await persist();guard();}};
     try{await target.transfer(p,signal,guard,()=>{});}
     catch(e){
@@ -1648,8 +1659,8 @@
   }
   function library(s){return groupProfile(s,'media');}
   function searchMessages(s){
-    if(!valid(s))return false;clearModals();const adapter=s.historyAdapter;
-    return historyOwner().openSearch({...adapter,decode:async(rows,current)=>(await decodePage(s,rows,current)).map(r=>({id:r.id,text:r.plain?.text,created:r.created,deleted:r.deleted||!r.plain})),jump:id=>jump(s,id)});
+    if(!valid(s))return false;const adapter=s.historyAdapter;
+    return historyOwner().openSearch({...adapter,decode:async(rows,current)=>(await decodePage(s,rows,current)).map(r=>({id:r.id,text:r.plain?.text,created:r.created,deleted:r.deleted||!r.plain})),jump:id=>{clearModals();return jump(s,id);}});
   }
   function refreshListSoon(){if(!enabled)return;clearTimeout(listTimer);listTimer=setTimeout(()=>list().catch(()=>{}),Math.max(600,lastList+2050-Date.now()));}
   function ingest(data){

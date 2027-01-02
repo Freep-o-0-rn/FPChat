@@ -10,7 +10,7 @@ const encrypt=async text=>({iv:'fixture-iv',ciphertext:text});
 const field=(text,epoch=1)=>({epoch,token:uuid(),iv:'fixture-iv',ciphertext:text});
 const roomMessage=(type,id=1)=>({id,type,iv:'fixture-iv',ciphertext:'Title',media:[],sender_name:'Original'});
 const list={mode:'shared',items:[{...field('first'),id:'old',checked:true,completedBy:{id:'private',name:'Private name'}}]};
-const local={getItem:()=>null,setItem(){},removeItem(){}};
+const local={getItem:key=>key==='fpchat:device-id'?'actor':null,setItem(){},removeItem(){}};
 const preview={parse:()=>null,isGIFMedia:()=>false};
 const K={
   context:()=>({a:{principal:'actor'}}),fetchKeys:async()=>{},

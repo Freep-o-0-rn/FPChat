@@ -39,6 +39,17 @@
     }catch(error){try{await call('attachment/cancel',{id:body.id,attachmentId},c);}catch{}throw error;}
   }
   async function downloadAttachment(id,attachment,c=context(),signal=null,thumbnail=false){
+    const diagnostic=window.FPRuntime169?.loading,trace=diagnostic?.begin('group-media',{endpoint:thumbnail?'thumb':'blob'});
+    try{
+      const sealed=await window.FPNetwork171.withMediaSlot({signal,thumbnail,trace},async()=>{
+        guard(c);diagnostic?.step(trace,'network-start');
+        const result=await downloadAttachmentChunks(id,attachment,c,signal,thumbnail);
+        diagnostic?.step(trace,'body-ready',result.length);return result;
+      });
+      diagnostic?.finish(trace);return sealed;
+    }catch(e){diagnostic?.fail(trace,'fetch',e);throw e;}
+  }
+  async function downloadAttachmentChunks(id,attachment,c,signal,thumbnail){
     const P=window.FPMediaPolicy230,{id:attachmentId,size}=attachment;
     if(thumbnail||!size||size<=P.packedBytes(P.legacyBytes))return (await call('attachment/get',{id,attachmentId,...(thumbnail?{thumbnail:true}:{})},c,signal)).sealed;
     const parts=[];

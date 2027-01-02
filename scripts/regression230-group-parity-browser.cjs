@@ -72,8 +72,9 @@ run(async({newClient,origin,errors})=>{
   await a.waitForFunction(ids=>ids.every(mid=>document.querySelector('.fp-g230-message[data-message230="'+mid+'"][data-deleted230]')),[firstId,secondId]);
   await a.locator('.fp-g230-identity').click();
   await a.getByRole('button',{name:'Поиск',exact:true}).click();
-  await a.getByLabel('Поиск',{exact:true}).fill('Parity row 00');
-  await a.locator('.fp-g230-history-results').getByText(/Parity row 00/).waitFor();
-  console.log('PASS 230.0.12 common group selection, forbidden member deletion, moderator bulk delete and search');
+  await a.getByRole('searchbox',{name:'Поиск по сообщениям',exact:true}).fill('Parity row 00');
+  await a.locator('.fp-history-search174-results').getByText(/Parity row 00/).waitFor();
+  assert(await a.evaluate(()=>FPRuntime169.loading.report().records.some(r=>r.kind==='group-history'&&r.status==='ok')));
+  console.log('PASS 230.0.12 common group selection, forbidden member deletion, moderator bulk delete and search; 231 history diagnostics');
   assert.deepEqual(errors,[]);
 }).catch(e=>{console.error(e);process.exitCode=1;});

@@ -231,11 +231,11 @@ function installMessaging(ctx){
     if(roomKind)check(roomKind===type,'GROUP_FORWARD_TYPE');
     return {src,sm,row,origin:{principal:row.forward_author||byMember(src.id,row.sender).principal,roomId:row.forward_author_room||null,attachmentKinds}};
   }
-  function fromRoom(a,source,kind,reference,attachmentKinds){
+  function fromRoom(a,source,kind,reference,attachmentKinds,authority){
     const privacy=require('./forward-privacy215'),policy=privacy.store(db);
     check(ctx.roomQueries&&typeof source.roomId==='string'&&Number.isSafeInteger(source.messageId),'GROUP_FORWARD_TYPE');
     const q=ctx.roomQueries(),{room,row}=privacy.exactSource(db,q,source.roomId,source.messageId,source.deviceId);
-    check(policy.owner(a.principal)===policy.owner(source.deviceId,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
+    policy.assertRoom(room,source.deviceId,a,authority);
     check(privacy.allowed(db,room,row,source.deviceId),'GROUP_FORWARD_FORBIDDEN',403);
     if(row.type==='text')check(kind==='text'||reference,'GROUP_FORWARD_TYPE');
     else if(row.type==='checklist')check(kind==='checklist','GROUP_FORWARD_TYPE');
@@ -502,7 +502,7 @@ function installMessaging(ctx){
       check(canMember(g,m,'forward'),'GROUP_FORBIDDEN',403);
       if(b.forward.roomId){
         check(!b.forward.groupId,'GROUP_FORWARD_TYPE');
-        const {row,origin}=fromRoom(a,b.forward,kind,reference,attachmentKinds);
+        const {row,origin}=fromRoom(a,b.forward,kind,reference,attachmentKinds,b.forwardAuthority231);
         forwardAuthor=origin.principal;forwardAuthorRoom=origin.roomId||null;
         // Legacy origin metadata is encrypted. Never substitute a relay's identity.
         forwarded=b.forward.hidden||row.forward_iv214?'':row.sender_name;

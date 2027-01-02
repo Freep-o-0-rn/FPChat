@@ -1106,10 +1106,17 @@ function installAccounts({app,db,origin,sockets,userBlocks=null,roomQueries=null
     // guest or registered identity may not fall back when its proof is absent.
     return !current(req)&&!principal.get(id)&&(!legacy.get(id)||!!legacy.get(id)?.room);
   }
-  function groupSource230(req,source,kind,room,device){
-    check(groups230&&sameSite(req),'FORWARD_FORBIDDEN',403);
-    return groups230.authorizeRoomForward(req,source,kind,room,device);
+  function forwardActor231(req,hint){
+    check(sameSite(req),'ACCOUNT_ORIGIN',403);
+    const s=current(req);
+    if(s)return {account:s.account,principal:s.principal};
+    if(isId(hint)&&!principal.get(hint)&&owns(req,hint))return {account:null,principal:hint};
+    return null;
   }
-  return {guard,socket,privacy215,pushBinding230,pushBindingValid230,pushRoomBindingValid230,pushLegacyAllowed230,groupSource230,groupActivity230:groups230?.groupActivity,tickGroupScheduled230:()=>groups230?.tickScheduled(),canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
+  function groupSource230(req,source,kind,room,device,authority){
+    check(groups230&&sameSite(req),'FORWARD_FORBIDDEN',403);
+    return groups230.authorizeRoomForward(req,source,kind,room,device,authority);
+  }
+  return {guard,socket,privacy215,pushBinding230,pushBindingValid230,pushRoomBindingValid230,pushLegacyAllowed230,forwardActor231,groupSource230,groupActivity230:groups230?.groupActivity,tickGroupScheduled230:()=>groups230?.tickScheduled(),canUseGroupPrincipal:(req,id)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&!sameSite(req))return false;const s=current(req);return s?s.principal===id:!principal.get(id)&&owns(req,id);},setGroupNotifier230:fn=>{notifyGroupMessage230=fn;}};
 }
 module.exports={installAccounts};

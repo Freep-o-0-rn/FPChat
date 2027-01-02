@@ -48,11 +48,11 @@ assert(markRead.includes('markIncomingMessagesRead(state.roomId,activeChatDevice
 // Explicit pre-existing UX admissions remain outside this one wrapper.
 assert(app.includes('function markReplyTargetRead(messageId){markMessageRead(messageId);}'),'reply-target read entry was moved');
 assert(app.includes("if(w.dataset.incoming==='1'&&w.dataset.read!=='1')markMessageRead(m.id);"),'media click read entry was moved');
-assert(app.includes('if(nearBottom){\n      markMessageRead(messageId);'),'near-bottom incoming read entry was moved');
+assert(app.includes('if(nearBottom&&readSurfaceVisible178()&&!initialMessagesScrollPending){\n      markMessageRead(messageId);'),'near-bottom incoming read entry was moved');
 
 // Execute the actual admission function with controlled visibility/current-node state.
 const calls=[];
-const currentBox={contains(node){return node===currentNode;}};
+const currentBox={isConnected:true,contains(node){return node===currentNode;}};
 let currentNode={isConnected:true,dataset:{incoming:'1',read:'0',messageId:'42'}};
 let initialMessagesScrollPending=false;
 let state={roomId:'room'};
@@ -61,8 +61,10 @@ let visibilityState='visible';
 const documentStub={get visibilityState(){return visibilityState;},getElementById(id){return id==='messages'?currentBox:null;}};
 const unreadVisibleObserver={unobserve(node){calls.push(['unobserve',node.dataset.messageId]);}};
 const markMessageRead=(id)=>calls.push(['read',String(id)]);
-const factory=new Function('initialMessagesScrollPending','document','state','activeChatDeviceId','markMessageRead','unreadVisibleObserver',admit+'\nreturn admitVisibleMessageRead178;');
-function run(entry,box=currentBox){return factory(initialMessagesScrollPending,documentStub,state,activeChatDeviceId,markMessageRead,unreadVisibleObserver)(entry,box);}
+let currentLayer='chat';
+const windowStub={FPLayer173:{topLayer:()=>currentLayer}};
+const factory=new Function('initialMessagesScrollPending','document','state','activeChatDeviceId','markMessageRead','unreadVisibleObserver','window',fn(app,'readSurfaceVisible178')+'\n'+fn(app,'admitReadNode178')+'\n'+admit+'\nreturn admitVisibleMessageRead178;');
+function run(entry,box=currentBox){return factory(initialMessagesScrollPending,documentStub,state,activeChatDeviceId,markMessageRead,unreadVisibleObserver,windowStub)(entry,box);}
 
 calls.length=0; visibilityState='hidden';
 assert.equal(run({isIntersecting:true,target:currentNode}),false,'background entry was admitted');
@@ -81,7 +83,7 @@ const staleNode={isConnected:false,dataset:{incoming:'1',read:'0',messageId:'42'
 assert.equal(run({isIntersecting:true,target:staleNode}),false,'stale/removed node was admitted');
 assert.deepEqual(calls,[],'stale node reached read handler');
 
-calls.length=0;
+calls.length=0;currentLayer='modal';assert.equal(run({isIntersecting:true,target:currentNode}),false);assert.deepEqual(calls,[]);currentLayer='chat';
 assert.equal(run({isIntersecting:true,target:currentNode}),true,'visible current incoming unread node was rejected');
 assert.deepEqual(calls,[['read','42'],['unobserve','42']],'visible admission did not delegate exactly once');
 

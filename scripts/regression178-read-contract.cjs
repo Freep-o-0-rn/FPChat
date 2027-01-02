@@ -65,7 +65,7 @@ assert(app.includes("function observeUnreadMessage(el){if(initialMessagesScrollP
 // Existing explicit UX paths still delegate to the same handler.
 assert(app.includes('function markReplyTargetRead(messageId){markMessageRead(messageId);}'),'reply-target read path changed');
 assert(app.includes("if(w.dataset.incoming==='1'&&w.dataset.read!=='1')markMessageRead(m.id);"),'media click read path changed');
-assert(app.includes('if(nearBottom){\n      markMessageRead(messageId);'),'near-bottom incoming read path changed');
+assert(app.includes('if(nearBottom&&readSurfaceVisible178()&&!initialMessagesScrollPending){\n      markMessageRead(messageId);'),'near-bottom incoming read path changed');
 
 // Pending read + flush contract stays the same.
 assert(queueRead.includes('pendingReadQueue.set(roomId,{deviceId,ids:new Set(),sentAt:0,retryTimer:null})'),'pending read queue shape changed');
@@ -81,7 +81,7 @@ assert(wsStatus.includes("if(status==='read')acknowledgeRead(roomId,payload.mess
 assert(ackRead.includes('entry.ids.delete(Number(messageId));'),'read ACK no longer removes id');
 assert(ackRead.includes('pendingReadQueue.delete(roomId);'),'empty read queue cleanup changed');
 assert(server.includes("if (payload.type === 'message:read:bulk' && Array.isArray(payload.messageIds))"),'server bulk-read handler changed');
-assert(server.includes("status: 'read'"),'server read status broadcast missing');
+assert(/status:\s*'read'/.test(server),'server read status broadcast missing');
 
 // Unread presentation is derived UI state, separate from delivery/read transport.
 assert(recompute.includes("document.querySelectorAll('.bubble-wrap[data-incoming=\"1\"][data-read=\"0\"]')"),'mounted unread selector changed');

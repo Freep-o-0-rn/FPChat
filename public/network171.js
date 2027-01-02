@@ -466,6 +466,21 @@
     stats.mediaBudget.active=Math.max(0,stats.mediaBudget.active-1);drainMediaSlots();
   }
 
+  // Group chunk downloads use the same FIFO and weights as room media.
+  async function withMediaSlot({signal,thumbnail=false,trace}={},executor){
+    const weight=thumbnail?1:stats.mediaBudget.limit,diagnostic=window.FPRuntime169?.loading;
+    diagnostic?.step(trace,'queue-start');
+    await acquireMediaSlot(signal,weight);
+    diagnostic?.step(trace,'slot-ready');
+    try{
+      if(signal?.aborted)throw new DOMException('Media request aborted','AbortError');
+      const value=await executor();
+      if(signal?.aborted)throw new DOMException('Media request aborted','AbortError');
+      stats.mediaBudget.completed++;
+      return value;
+    }finally{releaseMediaSlot(weight);}
+  }
+
   // One original through download/decrypt, or four thumbnails. Do not copy a
   // complete encrypted video merely to retain its slot. Backpressure stays live.
   use({id:'media-download-budget171',priority:90,source:'network171',handler:async({input,init,next})=>{
@@ -674,6 +689,7 @@
     nativeFetch,
     upload,
     consumeMedia,
+    withMediaSlot,
     use,
     snapshot,
     waitForMediaCacheIdle,

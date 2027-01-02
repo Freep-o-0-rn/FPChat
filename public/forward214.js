@@ -119,6 +119,29 @@
   }
   const sourceRef=(d,j)=>groupId(d.source)?{groupId:groupId(d.source),messageId:j.sourceId,principal:K().context().a.principal}:({roomId:d.source,messageId:j.sourceId,deviceId:device(d.source)});
 
+  // A legacy room may have its own participant ID. Prove only the exact
+  // room(s) for this forward; never rewrite IDs, link accounts or store proofs
+  // in the encrypted pending job. Same-ID transports retain their old path.
+  async function authority231(d,j,signal){
+    const principal=String(localStorage.getItem('fpchat:device-id')||'');
+    const pairs=[d.source,j.target].filter(id=>!groupId(id)).map(roomId=>({roomId,deviceId:device(roomId)}));
+    const distinct=new Set([...pairs.map(p=>p.deviceId),...([d.source,j.target].some(groupId)?[principal]:[])]);
+    if(distinct.size<=1&&(!localStorage.getItem('fpchat:account200')||pairs.every(p=>p.deviceId===principal)||pairs.length===2&&pairs[0].roomId===pairs[1].roomId))return undefined;
+    const {rooms,principal:scope}=await request('/api/forward231/authority',{principal,rooms:pairs.filter((p,i)=>pairs.findIndex(x=>x.roomId===p.roomId&&x.deviceId===p.deviceId)===i)},signal);
+    assertActive(d);const proofs=[];
+    for(const entry of rooms){
+      if(entry.verified===true)continue;
+      const info=room(entry.roomId);
+      if(info?.deviceId!==entry.deviceId||!info.recoveryCode||typeof entry.salt!=='string')throw Error('FORWARD_ROOM_PROOF_REQUIRED');
+      const enc=new TextEncoder(),digest=await crypto.subtle.digest('SHA-256',enc.encode(info.recoveryCode+':'+entry.salt));
+      const verifier=btoa(String.fromCharCode(...new Uint8Array(digest)));
+      const key=await crypto.subtle.importKey('raw',enc.encode(verifier),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+      const mac=await crypto.subtle.sign('HMAC',key,enc.encode(JSON.stringify(['FPChat/forward231',scope,entry.roomId,entry.deviceId])));
+      proofs.push({roomId:entry.roomId,deviceId:entry.deviceId,proof:Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,'0')).join('')});
+    }
+    assertActive(d);return {principal,proofs};
+  }
+
   function close(){
     if(!overlay)return false;
     overlay.remove();overlay=null;release?.();release=null;return true;
@@ -300,7 +323,8 @@
   }
   function humanError(s){
     if(/FORWARD_FORBIDDEN/.test(s))return 'Автор запретил пересылку';
-    if(/ACTOR_MISMATCH/.test(s))return 'Чаты привязаны к разным профилям';
+    if(/FORWARD_ROOM_PROOF_REQUIRED/.test(s))return 'Не удалось подтвердить доступ к старому чату. Нужен сохранённый код восстановления';
+    if(/ACTOR_MISMATCH/.test(s))return 'Нет подтверждённого доступа к одному из чатов';
     if(/GROUP_ATTACHMENT_LIMIT/.test(s))return 'Превышен допустимый размер или количество вложений';
     if(/FORWARD_TYPE/.test(s))return 'Тип или состав пересылаемого сообщения изменился';
     if(/GROUP_SLOW_MODE/.test(s))return 'Подождите, в группе включён медленный режим';
@@ -321,7 +345,7 @@
     return receipt.saved===true;
   }
   async function deliver(d,j,signal){
-    const send=()=>window.FPSendManager177.dispatch(()=>request(url(j.target,j.ready.path),j.ready.body,signal));
+    const send=async()=>{const authority=j.sourceId!=null?await authority231(d,j,signal):undefined;assertActive(d);return window.FPSendManager177.dispatch(()=>request(url(j.target,j.ready.path),{...j.ready.body,forwardAuthority231:authority},signal));};
     try{await send();}
     catch(error){
       assertActive(d);
@@ -454,7 +478,7 @@
   }
   async function toGroup(d,j,signal){
     const guard=()=>assertActive(d);
-    const send=content=>window.FPSendManager177.dispatch(()=>FPGroups230.forwardTo(groupId(j.target),j,content,signal,guard,persist));
+    const send=async content=>{const authority=j.sourceId!=null?await authority231(d,j,signal):undefined;guard();return window.FPSendManager177.dispatch(()=>FPGroups230.forwardTo(groupId(j.target),j,{...content,authority},signal,guard,persist));};
     if(j.groupPayload)return send({kind:j.groupPayload.kind,forward:j.groupPayload.forward,items:[]});
     if(j.sourceId==null){
       for(const id of d.ids)await forwardableSource(d.source,id,signal);

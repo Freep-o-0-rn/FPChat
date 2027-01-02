@@ -113,7 +113,7 @@ run(async ({ browser, origin, errors }) => {
       assert.deepEqual(snapshot.after,snapshot.before,'repeated bind must not add listeners to the same mounted form');
       assert.equal(snapshot.submitStable,true,'repeated FPTextSend170 bind must keep one submit handler');
       assert.equal(snapshot.micCount,1,'repeated mounts must keep one microphone');
-      assert.equal(snapshot.before.keydown,1,'one normal keydown listener expected');
+      assert.equal(snapshot.before.keydown,2,'one normal keydown listener and one capture-phase mention handler expected');
       assert.equal(snapshot.after.submitAdds,snapshot.before.submitAdds,'repeated bind must not multiply existing service submit listeners');
     }
   }

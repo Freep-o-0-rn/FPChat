@@ -691,9 +691,9 @@ function installGroups230({db,roomQueries=null,contacts201=null,post,current,own
   // timers; tests may close a database before the periodic maintenance tick.
   const purge=setInterval(()=>{if(db.open)sql('DELETE FROM group_audit230 WHERE created<?').run(now()-AUDIT_AGE);},60000);
   purge.unref();
-  function authorizeRoomForward(req,source,kind,room,device){
+  function authorizeRoomForward(req,source,kind,room,device,authority){
     const a=actor(req,source),policy=require('./forward-privacy215').store(db);
-    check(policy.owner(a.principal)===policy.owner(device,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
+    policy.assertRoom(room,device,a,authority);
     return messaging.authorizeForward(a,source,kind).origin;
   }
   // Called in the same IMMEDIATE transaction as account registration, only

@@ -50,6 +50,50 @@ const envelope=()=>({iv:crypto.randomBytes(12).toString('base64'),ciphertext:cry
   const send=(t,body,ok=true)=>t.kind==='group'?grp(a,'thread/send',body,ok):req(a,'rooms/'+t.id+'/forward214/send',body,ok);
   const find=(t,packet)=>t.kind==='group'?db.prepare('SELECT * FROM group_messages230 WHERE group_id=? AND client_id=?').get(t.id,packet.clientId):db.prepare('SELECT m.* FROM messages m JOIN rooms r ON r.id=m.room_id WHERE r.public_id=? AND m.client_message_id=?').get(t.id,packet.clientMessageId);
   for(const s of sources){const packet=body(s);await send(s,packet);s.messageId=find(s,packet).id;}
+  // Legacy identities may differ within the same local profile. Only an
+  // exact frozen, current recovery proof may bridge them; no account linking.
+  if(!extra){
+    async function legacyRoom(){
+      const deviceId=uuid(),salt=token(),verifier=crypto.createHash('sha256').update(token()).digest('base64');
+      const d=await req(a,'rooms',{mode206:'direct',deviceId,displayName:'Legacy',roomSecret:token(),recoverySalt:salt,recoveryVerifier:verifier,recoverySecretIv:token(),recoverySecretCiphertext:token()});
+      const room=db.prepare('SELECT id FROM rooms WHERE public_id=?').get(d.publicId);
+      db.prepare('INSERT INTO avatar_room_proofs213 SELECT room_id,id,device_id,?,? FROM participants WHERE room_id=? AND device_id=?').run(salt,verifier,room.id,deviceId);
+      return {id:d.publicId,kind:'direct',deviceId,salt,verifier,internal:room.id};
+    }
+    const x=await legacyRoom(),y=await legacyRoom();
+    const pairs=[x,y].map(({id,deviceId})=>({roomId:id,deviceId}));
+    assert.equal((await req(a,'forward231/authority',{principal:a.principal,rooms:[null,null]},false)).code,'INVALID_DEVICE');
+    const challenge=await req(a,'forward231/authority',{principal:a.principal,rooms:pairs});
+    assert.equal(challenge.principal,a.principal);assert.equal(challenge.rooms[0].salt,x.salt);assert.equal(challenge.rooms[0].proof,undefined);
+    const proof=(room,principal=a.principal)=>({roomId:room.id,deviceId:room.deviceId,proof:crypto.createHmac('sha256',room.verifier).update(JSON.stringify(['FPChat/forward231',principal,room.id,room.deviceId])).digest('hex')});
+    const authority={principal:a.principal,proofs:[proof(x),proof(y)]};
+    const original={...body(x),deviceId:x.deviceId};await send(x,original);x.messageId=find(x,original).id;
+    const packet=(target,src,auth=authority)=>{
+      const p=body(target,src);
+      if(target.deviceId)p.deviceId=target.deviceId;
+      if(src.deviceId)(target.kind==='group'?p.forward:p.forwardSource215).deviceId=src.deviceId;
+      if(auth)p.forwardAuthority231=auth;
+      return p;
+    };
+    for(const target of [y,...targets]){
+      const bad=packet(target,x,null);await send(target,bad,false);assert.equal(find(target,bad),undefined);
+      const tampered=packet(target,x,{...authority,proofs:[{...proof(x),proof:'0'.repeat(64)},proof(y)]});
+      await send(target,tampered,false);assert.equal(find(target,tampered),undefined);
+      const good=packet(target,x);await send(target,good);const row=find(target,good);assert(row);await send(target,good);assert.equal(find(target,good).id,row.id);
+    }
+    for(const src of sources){
+      const good=packet(y,src);await send(y,good);assert(find(y,good));
+    }
+    const wrong=packet(y,x,{principal:b.principal,proofs:[proof(x,b.principal),proof(y,b.principal)]});
+    await send(y,wrong,false);assert.equal(find(y,wrong),undefined);
+    // A changed recovery key cannot replace the frozen evidence.
+    db.prepare('UPDATE recovery SET recovery_verifier=? WHERE room_id=? AND device_id=?').run(token(),x.internal,x.deviceId);
+    const changed=packet(y,x);await send(y,changed,false);assert.equal(find(y,changed),undefined);
+    // No implicit claims or cross-profile linking.
+    assert.equal(db.prepare('SELECT count(*) n FROM avatar_room_claims203 WHERE device IN (?,?)').get(x.deviceId,y.deviceId).n,0);
+    assert.equal(db.prepare('SELECT count(*) n FROM account_guests200 WHERE principal IN (?,?)').get(x.deviceId,y.deviceId).n,0);
+    console.log('PASS 231 frozen exact legacy recovery bridge, room/group targets, reverse directions, tamper, wrong principal, changed verifier, no account linking');
+  }
   if(!extra){
   for(const s of sources)for(const t of targets){
    const packet=body(t,s);await send(t,packet);const row=find(t,packet);assert(row);

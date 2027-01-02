@@ -151,7 +151,7 @@ run(async({newClient,origin,errors,temp})=>{
     await a.getByRole('dialog',{name:title,exact:true}).waitFor();
     if(i%3===0)await swipe(a,'.fp-g230-modal:not([inert]) .fp-g230-sheet-body');
     else if(i%3===1)await a.evaluate(()=>history.back());
-    else await activeSheet(a).getByRole('button',{name:'Назад',exact:true}).click();
+    else await a.getByRole('dialog',{name:title,exact:true}).getByRole('button',{name:'Назад',exact:true}).click();
     await a.getByRole('dialog',{name:'Меню группы',exact:true}).waitFor();
     await sameGroup(a);
   }
