@@ -59,31 +59,64 @@ body #appRoot .content.chat-content{background-image:var(--fp-wallpaper215);back
 body .fp-reaction-details188-sheet{border-radius:var(--fp-radius215)}
 @media(max-width:600px){body .fp-forward214-overlay .fp-fwd214-panel{border-radius:var(--fp-radius215) var(--fp-radius215) 0 0}}
 
-/* Bubble tails are decorative and follow the bubble itself during reply swipes
-   and context previews. The incoming group gutter is 7px; no layout shift,
-   new hit target, or change to frameless stickers/GIFs. */
+/* The fill and inner outline use the same curved corner mask. Both layers
+   extend over the whole bubble so the glass background keeps its original
+   coordinate system; only the lower corner is painted. They are above the
+   bubble background, but behind its text, controls and media. */
 :root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble,
 :root[data-fp-tail215=on] .fp-appearance215-sample > div{
   position:relative;
-  --fp-tail-corner215:max(2px,calc(var(--fp-radius215) - 8px));
+  isolation:isolate;
   overflow:visible;
+  --fp-tail-fill215:var(--fp-tail-fill-start215);
+  --fp-tail-edge-mask215:var(--fp-tail-edge-start215);
+  --fp-tail-color215:var(--g202-in-edge);
+  --fp-tail-mask-position215:left bottom;
+  --fp-tail-bg-position215:right bottom;
+  --fp-tail-left215:calc(-1 * var(--fp-tail215));
+  --fp-tail-right215:0px;
+}
+:root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy).mine:not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div:last-child{
+  --fp-tail-fill215:var(--fp-tail-fill-end215);
+  --fp-tail-edge-mask215:var(--fp-tail-edge-end215);
+  --fp-tail-color215:var(--g202-out-edge);
+  --fp-tail-mask-position215:right bottom;
+  --fp-tail-bg-position215:left bottom;
+  --fp-tail-left215:0px;
+  --fp-tail-right215:calc(-1 * var(--fp-tail215));
+}
+:root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble::before,
+:root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble::after,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div::before,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div::after{
+  content:"";position:absolute;pointer-events:none;z-index:-1;
+  inset:0 var(--fp-tail-right215) 0 var(--fp-tail-left215);
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  -webkit-mask-position:var(--fp-tail-mask-position215);mask-position:var(--fp-tail-mask-position215);
+  --fp-tail-mask-height215:min(var(--fp-tail-height215),max(calc(100% - (var(--fp-radius215) - 2px)),var(--fp-tail-safe-height215)));
+  -webkit-mask-size:var(--fp-tail-width215) var(--fp-tail-mask-height215);mask-size:var(--fp-tail-width215) var(--fp-tail-mask-height215);
+}
+:root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble::before,
+:root[data-fp-tail215=on] .fp-appearance215-sample > div::before{
+  background-color:inherit;background-image:inherit;
+  background-repeat:no-repeat;
+  background-size:calc(100% - var(--fp-tail215)) 100%;
+  background-position:var(--fp-tail-bg-position215);
+  -webkit-mask-image:var(--fp-tail-fill215);mask-image:var(--fp-tail-fill215);
 }
 :root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy):not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble::after,
 :root[data-fp-tail215=on] .fp-appearance215-sample > div::after{
-  content:"";position:absolute;pointer-events:none;
-  left:calc(-1 * var(--fp-tail215));bottom:0;
-  width:calc(var(--fp-tail215) + var(--fp-tail-corner215) + 1px);
-  height:max(calc(var(--fp-tail215) * 2),var(--fp-tail-corner215));
-  background-color:inherit;
-  clip-path:polygon(0 100%,calc(var(--fp-tail215) * .35) 92%,calc(var(--fp-tail215) * .75) 73%,var(--fp-tail215) 48%,100% 0,100% 100%);
+  background-color:var(--fp-tail-color215);
+  -webkit-mask-image:var(--fp-tail-edge-mask215);mask-image:var(--fp-tail-edge-mask215);
 }
-:root[data-fp-tail215=on] :is(#appRoot .fp-chat-message230,body .message-context-copy).mine:not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author) > .bubble::after,
-:root[data-fp-tail215=on] .fp-appearance215-sample > div:last-child::after{
-  left:auto;right:calc(-1 * var(--fp-tail215));transform:scaleX(-1);
+/* Preview uses the exact live fill, highlight and edge. */
+.fp-appearance215-sample > div{
+  background-image:linear-gradient(155deg,var(--g202-bubble-glow),transparent 70%);
+  box-shadow:inset 0 0 0 1px var(--g202-in-edge),var(--g202-bubble-shadow);
 }
-/* Match the live bubble shape in the settings preview. */
 .fp-appearance215-sample > div:first-child{border-bottom-left-radius:max(2px,calc(var(--fp-radius215) - 8px))}
-.fp-appearance215-sample > div:last-child{border-bottom-right-radius:max(2px,calc(var(--fp-radius215) - 8px))}
+.fp-appearance215-sample > div:last-child{border-bottom-right-radius:max(2px,calc(var(--fp-radius215) - 8px));box-shadow:inset 0 0 0 1px var(--g202-out-edge),var(--g202-bubble-shadow)}
 
 /* Shared content styling, without scaling timestamps, avatars, controls, or
    intrinsic image/video aspect ratios. */

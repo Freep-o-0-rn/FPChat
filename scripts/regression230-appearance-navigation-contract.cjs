@@ -17,6 +17,11 @@ assert.equal(api.prefs().tail,0);assert.equal(root.dataset.fpTail215,'off');
 assert.equal(api.prefs().font,21);assert.equal(api.prefs().alwaysRead,true);
 for(const [input,expected,px] of [[-1,0,'0px'],[25,25,'1.75px'],[50,50,'3.5px'],[120,100,'7px'],['invalid',0,'0px']]){
   assert.equal(api.set({tail:input}).tail,expected);assert.equal(tokens.get('--fp-tail215'),px);assert.equal(root.dataset.fpTail215,expected?'on':'off');
+  if(expected){
+    const fill=decodeURIComponent(tokens.get('--fp-tail-fill-start215')),edge=decodeURIComponent(tokens.get('--fp-tail-edge-start215')),mirrored=decodeURIComponent(tokens.get('--fp-tail-fill-end215'));
+    assert(fill.includes('<path fill="white"')&&fill.includes(' C ')&&fill.includes(' Q '));
+    assert(edge.includes('clipPath')&&edge.includes('stroke-width="2"'));assert(mirrored.includes('scale(-1 1)'));
+  }else assert.equal(tokens.get('--fp-tail-fill-start215'),'none');
 }
 api.set({tail:63});assert.equal(appearance().api.prefs().tail,63);
 api.applyTheme('dark');assert.equal(root.dataset.fpTail215,'on');assert.equal(tokens.get('--fp-tail215'),'4.41px');
@@ -25,7 +30,7 @@ const settings=read('settings-ui131.js'),css=read('appearance215.css');
 assert(settings.indexOf('id="fpTail215"')>settings.indexOf('id="fpRadius215"')&&settings.indexOf('id="fpTail215"')<settings.indexOf('class="fp-appearance215-sample"'));
 assert(settings.includes('A.set({font:16,radius:18,tail:0})'));
 for(const target of ['#appRoot .fp-chat-message230','body .message-context-copy','.fp-appearance215-sample'])assert(css.includes(target));
-assert(css.includes('pointer-events:none')&&css.includes('transform:scaleX(-1)')&&css.includes(':not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author)'));
+assert(css.includes('pointer-events:none')&&css.includes('--fp-tail-fill-end215')&&css.includes('--fp-tail-edge-end215')&&css.includes('-webkit-mask-image:')&&css.includes(':not(.fp-expression221-message,.fp2262-gif-message,.has-next-by-author)'));
 console.log('PASS 230.0.11 existing appearance migration, tail clamps/scale, persistence, theme, reset and markup contract');
 
 const source=read('app.js'),start=source.indexOf('function isMainListRefreshSafe207()'),end=source.indexOf('let pushSetupInFlight',start);

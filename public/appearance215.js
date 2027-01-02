@@ -23,6 +23,37 @@
   function quickReactionIds(){try{return JSON.parse(read(quickReactionKey()));}catch{return null;}}
   function setQuickReactionIds(ids){if(ids===null)localStorage.removeItem(quickReactionKey());else localStorage.setItem(quickReactionKey(),JSON.stringify(ids));}
   function theme(){const v=read(THEME);return themes.has(v)?v:'auto';}
+  // The corner patch has the same silhouette for the bubble and its
+  // one-pixel inner outline. Generate it once per slider change, not per
+  // message; no DOM measurements, network resources or layout changes.
+  let tailShapeKey='';
+  function applyTailShape(p){
+    const key=p.radius+':'+p.tail;if(tailShapeKey===key)return;tailShapeKey=key;
+    const set=(name,value)=>root.style.setProperty('--fp-tail-'+name+'215',value);
+    const progress=p.tail/100,t=7*progress,r=Math.max(2,p.radius-8);
+    if(!progress){for(const name of ['fill-start','fill-end','edge-start','edge-end'])set(name,'none');return;}
+    const h=Math.max(r,2*t),w=t+r+2;
+    const morph=1-Math.pow(1-progress,3),mix=(a,b)=>a+(b-a)*morph;
+    const n=v=>String(Math.round(v*1000)/1000),k=.55228475;
+    const round=Math.min(.65,t*.12)*morph;
+    // Interpolate from the ordinary quarter circle to a short, curved
+    // tail. The leading tangent follows the side; the base follows the
+    // bottom edge. A tiny rounded tip avoids a needle-shaped projection.
+    const sy=mix(h-r,0),eX=mix(t+r,.65),eY=h-round;
+    const contour='M '+n(t)+' 0 V '+n(sy)+' C '+n(t)+' '+n(mix(h-r+k*r,h*.64))+' '+n(mix(t+(1-k)*r,t*.7))+' '+n(mix(h,h-.9))+' '+n(eX)+' '+n(eY)+' Q '+n(Math.max(0,eX-round))+' '+n(h)+' '+n(eX+round)+' '+n(h)+' H '+n(w);
+    const shape=contour+' V 0 Z';
+    function mask(edge,mirror){
+      const draw=edge?'<defs><clipPath id="tail"><path d="'+shape+'"/></clipPath></defs><path d="'+contour+'" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" clip-path="url(#tail)"/>':'<path fill="white" d="'+shape+'"/>';
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+n(w)+' '+n(h)+'" preserveAspectRatio="none">'+(mirror?'<g transform="translate('+n(w)+' 0) scale(-1 1)">'+draw+'</g>':draw)+'</svg>';
+      return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+    }
+    set('width',n(w)+'px');set('height',n(h)+'px');
+    // CSS rescales adjacent corner radii on short bubbles. Keep the patch
+    // below the top corner even at the largest rounding setting.
+    set('safe-height',n(100*r/(r+p.radius-2))+'%');
+    set('fill-start',mask(false,false));set('fill-end',mask(false,true));
+    set('edge-start',mask(true,false));set('edge-end',mask(true,true));
+  }
   function refresh(){
     const requested=theme(),dark=requested==='dark'||requested==='auto'&&system.matches;
     const previous=root.dataset.theme;
@@ -36,6 +67,7 @@
     // Seven pixels at full size fits both the group avatar gutter and chat padding.
     root.style.setProperty('--fp-tail215',(p.tail*7/100)+'px');
     root.dataset.fpTail215=p.tail?'on':'off';
+    applyTailShape(p);
     root.dataset.fpWallpaper215=p.wallpaper;
     const img=picture();if(img!==appliedPicture){appliedPicture=img;if(img)root.style.setProperty('--fp-wallpaper-custom215','url("'+img+'")');else root.style.removeProperty('--fp-wallpaper-custom215');}
     if(previous!==root.dataset.theme)window.dispatchEvent(new Event('fpchat:theme215'));
