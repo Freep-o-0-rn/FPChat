@@ -5,7 +5,7 @@
   const K=()=>window.FPGroupCrypto230,C=()=>window.FPAccount200;
   const $=(s,r=document)=>r.querySelector(s);
   const types={open:'Открытая группа',closed:'Закрытая группа',private:'Приватная группа'};
-  const labels={text:'Сообщение',photo_video:'Фото / видео',files:'Файл',voice:'Голосовое сообщение',gif_sticker:'GIF / стикер',location:'Геопозиция',checklist:'Список'};
+  const labels={mixed:'Вложения',text:'Сообщение',photo_video:'Фото / видео',files:'Файл',voice:'Голосовое сообщение',gif_sticker:'GIF / стикер',location:'Геопозиция',checklist:'Список'};
   const rights={text:'Сообщения',photo_video:'Фото и видео',files:'Файлы',voice:'Голосовые',gif_sticker:'GIF и стикеры',location:'Геопозиция',checklist:'Списки',invite:'Приглашение участников',pin:'Закрепление',info:'Изменение информации'};
   const adminRights={info:'Информация группы',settings:'Настройки',invite:'Приглашения',approve:'Заявки',remove:'Исключение',ban:'Блокировки',restrict:'Ограничения',links:'Управление ссылками',pin:'Закрепление',delete_messages:'Удаление сообщений',roles:'Управление ролями',audit:'Журнал действий',anonymous:'Анонимность'};
   const permissionNames={...rights,...adminRights,react:'Ставить реакции',forward:'Пересылать сообщения',bypass_slow:'Обход медленного режима'};
@@ -490,7 +490,7 @@
         const preview=plain?summary({...r,plain}):'Сообщение недоступно';
         const name=r.author?.name||'Участник';
         pins.push({...pin,mine:r.mine,canDelete:r.canDelete,unavailable:!plain,preview,searchText:(name+' '+preview).toLocaleLowerCase('ru-RU'),
-          message:{type:r.attachments.length?'media':'text',sender_name:name,created_at:new Date(r.created).toISOString(),media:(r.attachments||[]).map(f=>{const meta=plain?.files?.find(v=>v.id===f.id);return {media_kind:r.kind==='files'?'file':r.kind==='voice'?'audio':meta?.type?.startsWith('video/')?'video':'image'};})}});
+          message:{type:r.attachments.length?'media':'text',sender_name:name,created_at:new Date(r.created).toISOString(),media:(r.attachments||[]).map(f=>{const meta=plain?.files?.find(v=>v.id===f.id);return {media_kind:f.kind==='files'?'file':f.kind==='voice'?'audio':meta?.type?.startsWith('video/')?'video':'image'};})}});
       }
       return pins;
     }
@@ -843,12 +843,7 @@
       if(row.author?.id&&s.people.has(row.author.id)){paintPerson(author,s.people.get(row.author.id));paintPerson(face,s.people.get(row.author.id));}
     }
     if(row.deleted){outer.dataset.deleted230='1';bubble.append(el('span','fp-g230-muted','Сообщение удалено'));return outer;}
-    if(row.forwarded!=null){
-      const origin=el('div','fp-fwd214-origin');
-      origin.append(el('small','',row.forwarded?'Переслано от':'Пересланное сообщение'));
-      if(row.forwarded)origin.append(el('span','fp-fwd214-author',row.forwarded));
-      bubble.append(origin);
-    }
+    window.FPForward214?.decorateGroup(outer,row,s.id,()=>valid(s));
     if(row.replyId){
       const template=el('template');template.innerHTML=P.replyMarkup({id:row.replyId,author:'Ответ на сообщение',preview:'Сообщение недоступно',group:true});
       const quote=template.content.firstElementChild;quote.onclick=e=>{e.stopPropagation();void jump(s,row.replyId);};
@@ -857,8 +852,9 @@
     if(!row.plain)bubble.append(el('span','fp-g230-muted','Ожидание ключа сообщения'));
     else {
       const animations=[],documents=[];
-      const grid=row.kind==='photo_video'&&row.attachments?.length?el('div','media-grid '+mediaGridLayout230(row.attachments.length)):null;
-      const list=row.kind==='files'?el('div','fp-file211-list'):null;
+      const photoCount=(row.attachments||[]).filter(f=>f.kind==='photo_video').length;
+      const grid=photoCount?el('div','media-grid '+mediaGridLayout230(photoCount)):null;
+      const list=row.attachments?.some(f=>f.kind==='files')?el('div','fp-file211-list'):null;
       if(grid)bubble.append(grid);
       if(list)bubble.append(list);
       if(row.plain.text){const parsed=window.FPMessagePreview225?.parse(row.plain.text);if(!parsed||parsed.indices228&&parsed.caption228)bubble.append(P.textNode(window.FPMessagePreview225.displayCaption228(row.plain.text),true));else if(parsed.kind==='klipy'){bubble.append(P.textNode(row.plain.text,true));window.FPExpressions221?.decorate(outer,{type:'text'},row.plain.text,s.expressionView);}}
@@ -866,7 +862,7 @@
         const meta=Array.isArray(row.plain.files)?row.plain.files.find(v=>v.id===f.id):null;
         if(!meta)continue;
         const tile=el('div','fp-g230-media');tile.dataset.attachment230=f.id;
-        if(list){
+        if(list&&f.kind==='files'){
           const item={media_kind:'file',name:meta.name,size_bytes:meta.size,
             resolve:async signal=>{
               const data=await mediaPayload(s,row,meta,f);
@@ -877,8 +873,8 @@
           documents.push(item);list.append(tile);
         }else{
           const load=button(labels[f.kind]+' · '+safeFileName(meta.name),()=>loadMedia(s,row,f,meta,tile),'fp-g230-file');
-          tile.append(load);(grid||bubble).append(tile);
-          if(grid)tile.classList.add('media-tile');
+          tile.append(load);(f.kind==='photo_video'&&grid?grid:bubble).append(tile);
+          if(f.kind==='photo_video'&&grid)tile.classList.add('media-tile');
         }
         if(f.kind==='gif_sticker'&&(isImage(meta.type)||isVideo(meta.type))&&mediaKind230(row,f,meta)==='gif'){
           tile.classList.add('media-tile');tile.dataset.mediaIndex=String(animations.length);
@@ -1122,14 +1118,14 @@
             if(batch.payload)continue;
             const {kind,clientId,files,items}=batch;
             for(const [i,item] of items.entries()){
-              const f=item.file,size=Math.max(1,f.size);
+              const f=item.file,size=Math.max(1,f.size),attachmentKind=kind==='mixed'?item.kind:kind;
               if(!files[i]){
                 progress('uploading',99*done/total);
                 const bytes=await f.arrayBuffer(),token=crypto.randomUUID();await requireKey();
                 const sealed=await K().sealFile(id,epoch,clientId,kind,token,bytes,c);guard();
-                const result=await K().call('attachment/upload',{id,epoch,clientId,kind,sealed},c,signal,
+                const result=await K().call('attachment/upload',{id,epoch,clientId,kind:attachmentKind,sealed},c,signal,
                   (loaded,wire)=>{if(wire&&!signal.aborted)progress('uploading',99*(done+size*Math.min(1,loaded/wire))/total);});
-                files.push({id:result.attachmentId,token,name:safeFileName(f.name),size:f.size,type:f.type||'application/octet-stream',width:item.width,height:item.height,...(kind==='voice'?{duration:item.duration,waveform:item.waveform}:{})});
+                files.push({id:result.attachmentId,token,name:safeFileName(f.name),size:f.size,type:f.type||'application/octet-stream',width:item.width,height:item.height,...(attachmentKind==='voice'?{duration:item.duration,waveform:item.waveform}:{})});
                 guard();
               }
               done+=size;
@@ -1145,9 +1141,9 @@
               const caption=index?'':p.captionFrozen;
               const animated=items.flatMap((i,j)=>i.animation228&&i.file.type==='image/webp'?[j]:[]);
               const text=animated.length?window.FPMessagePreview225.encodeAnimations228(caption,animated):caption;
-              const sealed=await K().sealMessage(id,epoch,clientId,kind,{text,files},c);
+              const sealed=await K().sealMessage(id,epoch,clientId,kind,{text,files,...(p.forwardMeta230?{forwardMeta:p.forwardMeta230}:{})},c);
               batch.payload={id,epoch,kind,clientId,sealed,attachments:files.map(f=>f.id),replyId:index?null:p.replyAtOpen,
-                ...(p.forward230?{forward:p.forward230}:{}),...(kind==='gif_sticker'&&!files.length?{expressionRef:true}:{})};
+                ...(p.forward230?{forward:p.forward230}:{}),...(p.structured230?{structured:p.structured230}:{}),...(kind==='gif_sticker'&&!files.length?{expressionRef:true}:{})};
               if(p.persist230)await p.persist230(batch);
             }
             guard();p.groupCommitting=true;progress('sending',100);
@@ -1254,8 +1250,8 @@
     act('Ответить','↩',()=>composeReply(s,row));
     if(!node.dataset.expression221&&!(meta&&isImage(meta.type))&&row.plain.text)act('Копировать','⧉',async()=>{if(!await window.FPMessageContext216.copyText(row.plain.text))throw Error('CLIPBOARD_FAILED');});
     if(meta&&isImage(meta.type)){if(!node.dataset.expression221)act('Копировать','⧉',()=>window.FPMessageContext216.copyImage(mediaPayload(s,row,meta,attachment).then(data=>new Blob([data],{type:meta.type}))));act('Сохранить фото','⇩',async()=>{const url=URL.createObjectURL(new Blob([await mediaPayload(s,row,meta,attachment)],{type:meta.type}));const a=el('a');a.href=url;a.download=safeFileName(meta.name);a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);});}
-    if(!row.structured&&isAdmin(s,'forward'))act('Переслать',window.FPForward214?.svg('forward')||'→',()=>forward(s,row),'',()=>forwardEligible(s,row));
-    if(canDelete(s,row)||!row.structured&&isAdmin(s,'forward'))act('Выбрать',window.FPForward214?.svg('select')||'✓',()=>window.FPMessageSelection230?.start(row.id,row.mine));
+    if(isAdmin(s,'forward'))act('Переслать',window.FPForward214?.svg('forward')||'→',()=>forward(s,row),'',()=>forwardEligible(s,row));
+    if(canDelete(s,row)||isAdmin(s,'forward'))act('Выбрать',window.FPForward214?.svg('select')||'✓',()=>window.FPMessageSelection230?.start(row.id,row.mine));
     if(row.mine&&row.kind==='text'&&row.epoch===s.epoch)act('Редактировать','✎',()=>composeReply(s,row,true));
     if(window.FPMessagePins230)act(window.FPMessagePins230.pin(s.pinContext,row.id)?'Управление закрепом':'Закрепить','⌖',()=>window.FPMessagePins230.open(row.id,s.pinContext));
     if(canDelete(s,row))act('Удалить','⌫',()=>confirmGroupDelete(s,row.id),'danger');
@@ -1305,14 +1301,22 @@
     let epoch=job.groupPayload?.epoch;
     if(!job.groupPayload){
       const info=(await K().call('info',{id},c,signal)).group;guard();
-      if(!info.me?.permissions?.includes(content.kind)||content.forward&&!info.me.permissions.includes('forward'))throw Error('GROUP_FORBIDDEN');
+      const permissions=info.me?.permissions||[],required=content.kind==='mixed'?[...new Set(content.items.map(x=>x.kind))]:[content.kind];
+      if(required.some(k=>!permissions.includes(k))||content.forward&&!permissions.includes('forward'))throw Error('GROUP_FORBIDDEN');
       if(content.items.some(i=>i.file.size>target.limit))throw Error('GROUP_ATTACHMENT_LIMIT');
       epoch=info.membershipRevision;
       if(!K().hasEpoch(id,epoch,c)&&!await K().prepareEpoch(id,epoch,c))throw Error('GROUP_KEY_WAIT');
     }
     guard();
+    let structured=null;
+    if(!job.groupPayload&&content.structured){
+      const value=content.structured,field=v=>K().sealField(id,epoch,value.kind,v,c);
+      if(value.kind==='checklist')structured={mode:value.mode,items:await Promise.all(value.items.map(async item=>({id:item.id,checked:item.checked,...await field(item.text)})))};
+      else structured={type:'location',point:await field(value.point)};
+      guard();
+    }
     const batch={kind:content.kind,clientId:job.id,items:content.items,files:(job.groupPayload?.attachments||[]).map(id=>({id})),payload:job.groupPayload};
-    const p={account230:c,epoch230:epoch,items:content.items,captionFrozen:content.text,forward230:content.forward,batches230:[batch],
+    const p={account230:c,epoch230:epoch,items:content.items,captionFrozen:content.text,forward230:content.forward,forwardMeta230:content.forwardMeta,structured230:structured,batches230:[batch],
       persist230:async b=>{job.groupPayload=b.payload;await persist();guard();}};
     try{await target.transfer(p,signal,guard,()=>{});}
     catch(e){
@@ -1338,7 +1342,7 @@
     append(quick,button('Уведомления',()=>mute(s),'fp-g230-btn'),button('Поиск',()=>searchMessages(s),'fp-g230-btn'),button('Меню',()=>settings(s),'fp-g230-btn'));
     const tabs=el('div','fp-g230-profile-tabs'),content=el('div','fp-g230-profile-content');append(body,hero,quick,tabs,content);
     const opts=[['members','Участники'],['media','Медиа'],['voice','Голосовые'],['files','Файлы'],['links','Ссылки']];
-    async function change(key){if(!body.isConnected)return;content.firstElementChild?._dispose230?.();content.replaceChildren();const target=el('div','fp-g230-profile-content-inner');content.append(target);for(const b of tabs.children)b.setAttribute('aria-selected',String(b.dataset.tab===key));if(key==='members')await renderMembers(s,target,true);else await historyView(s,opts.find(x=>x[0]===key)[1],r=>key==='links'?extractLinks(r.plain.text).length>0:r.kind===({media:'photo_video',voice:'voice',files:'files'}[key]),target,key);}
+    async function change(key){if(!body.isConnected)return;content.firstElementChild?._dispose230?.();content.replaceChildren();const target=el('div','fp-g230-profile-content-inner');content.append(target);for(const b of tabs.children)b.setAttribute('aria-selected',String(b.dataset.tab===key));if(key==='members')await renderMembers(s,target,true);else await historyView(s,opts.find(x=>x[0]===key)[1],r=>key==='links'?extractLinks(r.plain.text).length>0:r.attachments?.some(f=>f.kind===({media:'photo_video',voice:'voice',files:'files'}[key])),target,key);}
     for(const [key,label] of opts){const b=button(label,()=>void change(key),'fp-g230-tab');b.dataset.tab=key;b.setAttribute('role','tab');tabs.append(b);}tabs.setAttribute('role','tablist');modal._dispose230=()=>content.firstElementChild?._dispose230?.();await change(initial);
   }
   async function settings(s){
@@ -1649,7 +1653,7 @@
   // Existing sockets deliver immediate invalidations; only a slow visible
   // catalog refresh is used as recovery after missing an event/reconnect.
   setInterval(()=>{if(enabled&&!document.hidden)refreshListSoon();},45000);
-  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,scheduledContext:()=>active&&valid(active)?active.scheduledContext:null,
+  window.FPGroups230=Object.freeze({forwardTargets,forwardTo,forwardDraft,openForwardAuthor:(id,member)=>active&&valid(active)&&active.id===id?openMemberProfile(active,member):false,mediaView:()=>active&&valid(active)?active.mediaView:null,structuredContext:()=>active&&valid(active)?active.structuredContext:null,scheduledContext:()=>active&&valid(active)?active.scheduledContext:null,
     activityContext:()=>{const s=active;if(!s||!valid(s))return null;return {roomId:'group230:'+s.id,memberId:s.group?.me?.id,
       canType:()=>valid(s)&&canCompose(s)&&!s.group?.me?.anonymous,
       render:label=>{if(!valid(s)||!s.subtitle)return;s.subtitle.textContent=label||s.baseSubtitle||'Загрузка…';s.subtitle.classList.toggle('fp-typing-label',!!label);}

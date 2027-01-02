@@ -26,10 +26,10 @@ function install({db,sql,route,tx,check,now,getMember,visible,allowCurrent,canMe
     return {epoch:e,token,iv:value.iv,ciphertext:value.ciphertext};
   }
   const validator=(e,kind)=>v=>field(e,kind,v);
-  function initial(g,m,kind,epoch,body){
+  function initial(g,m,kind,epoch,body,forwarded=false){
     if(!kinds.has(kind)){check(body===undefined,'GROUP_VALUE');return null;}
     check(body&&typeof body==='object'&&!Array.isArray(body),'GROUP_VALUE');
-    if(kind==='checklist')return lists.initialState(body,validator(epoch,kind));
+    if(kind==='checklist'){const result=lists.initialState(body,validator(epoch,kind),{allowEmpty:forwarded});if(forwarded)result.items.forEach((item,i)=>{item.checked=body.items[i].checked===true;});return result;}
     return locations.create({type:body.type,minutes:body.minutes,authorId:m.id,point:body.point},now(),{readPoint:validator(epoch,kind),validAuthor:id=>id===m.id});
   }
   function write(g,id,kind,state){

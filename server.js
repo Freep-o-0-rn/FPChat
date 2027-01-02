@@ -1309,9 +1309,9 @@ function handleReadyMedia212(ws,payload,room,sender,clientMessageId,ciphertext,i
         if(!isRoomOpen(q.findRoomById.get(room.id))||!q.findParticipant.get(room.id,ws.deviceId))return null;
         const items=q.listPendingMediaByIds.all(room.id,JSON.stringify(ids));
         if(items.length!==ids.length||items.some(m=>m.status!=='pending'||m.message_id!==null||m.scheduled_id!==null||m.upload_device_id!==ws.deviceId))return null;
-        forwardPrivacy215.validate(db,q,payload,'media',forward,room,ws.deviceId,ws.groupSource230);
+        const origin=forwardPrivacy215.validate(db,q,payload,'media',forward,room,ws.deviceId,ws.groupSource230,items.map(x=>x.media_kind));
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'media',clientMessageId,replyToMessageId);
-        forward214.write(db,result.lastInsertRowid,forward);
+        forward214.write(db,result.lastInsertRowid,forward);forwardPrivacy215.store(db).remember(result.lastInsertRowid,origin);
         for(const item of items)if(q.attachMediaToMessage.run(result.lastInsertRowid,item.id,room.id).changes!==1)throw Error('media attach failed');
         return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
       });
@@ -1356,9 +1356,9 @@ async function handleTextMessage(ws, payload) {
   if (!row) {
     try {
       row = db.transaction(()=>{
-        forwardPrivacy215.validate(db,q,payload,'text',forward,room,ws.deviceId,ws.groupSource230);
+        const origin=forwardPrivacy215.validate(db,q,payload,'text',forward,room,ws.deviceId,ws.groupSource230);
         const result=q.createMessage.run(room.id,sender.id,ciphertext,iv,'text',clientMessageId,replyToMessageId);
-        forward214.write(db,result.lastInsertRowid,forward);
+        forward214.write(db,result.lastInsertRowid,forward);forwardPrivacy215.store(db).remember(result.lastInsertRowid,origin);
         return q.findMessageById.get(Number(result.lastInsertRowid),room.id);
       })();
       created=!!row;
@@ -1573,7 +1573,7 @@ app.get('/api/rooms/:publicId/forward214/:id',(req,res)=>{
   if(!row||row.deleted_for_all||!forward214.TYPES.has(row.type)||db.prepare('SELECT 1 FROM message_hidden WHERE room_id=? AND message_id=? AND device_id=?').get(room.id,id,deviceId))
     return res.status(404).json({ok:false,code:'MESSAGE_UNAVAILABLE'});
   const author=db.prepare('SELECT p.username,COALESCE(v.allow_username_search,1) AS searchable FROM user_profiles p LEFT JOIN user_privacy_settings v ON v.device_id=p.device_id WHERE p.device_id=?').get(row.sender_device_id);
-  const username=author?.searchable&&!fpUserBlocks165.relationship(deviceId,row.sender_device_id).blockedByPeer?author.username:null;
+  const username=!room.mode206?.startsWith('private')&&author?.searchable&&!fpUserBlocks165.relationship(deviceId,row.sender_device_id).blockedByPeer?author.username:null;
   const message=serializeMessages([row])[0];
   for(const item of message.media)item.has_thumbnail214=Boolean(db.prepare('SELECT thumbnail_filename FROM media WHERE id=?').get(item.id)?.thumbnail_filename);
   res.json({ok:true,message,username,canForward215:forwardPrivacy215.allowed(db,room,row,deviceId)});
@@ -1604,11 +1604,11 @@ app.post('/api/rooms/:publicId/forward214/send',async(req,res,next)=>{
 
 require('./src/message-checklists189').installChecklists189({
   app, db, q, isRoomOpen, userBlocks: fpUserBlocks165, sendToRoomParticipants,
-  broadcastRoomMessage, broadcastUnreadState, messageToDto, sendPushForMessage
+  broadcastRoomMessage, broadcastUnreadState, messageToDto, sendPushForMessage,groupSource230:accounts200.groupSource230
 });
 require('./src/message-locations194').installLocations194({
   app,db,q,isRoomOpen,userBlocks:fpUserBlocks165,sendToRoomParticipants,
-  broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage
+  broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage,groupSource230:accounts200.groupSource230
 });
 require('./src/media-library191').installMediaLibrary191({app,db,q});
 installMessagePinsServer({

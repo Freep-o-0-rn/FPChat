@@ -670,7 +670,7 @@ function installGroups230({db,roomQueries=null,post,current,owns,check,confirm,o
   function authorizeRoomForward(req,source,kind,room,device){
     const a=actor(req,source),policy=require('./forward-privacy215').store(db);
     check(policy.owner(a.principal)===policy.owner(device,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
-    messaging.authorizeForward(a,source,kind);
+    return messaging.authorizeForward(a,source,kind).origin;
   }
   return {authorizeRoomForward,groupActivity,tickScheduled:messaging.tickScheduled,close:()=>{clearInterval(purge);messaging.close();}};
 }

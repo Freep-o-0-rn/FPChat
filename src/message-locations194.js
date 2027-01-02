@@ -2,7 +2,7 @@
 const forward214=require('./message-forward214');
 const forwardPrivacy215=require('./forward-privacy215');
 const contract = require('../public/location-contract194');
-function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage}) {
+function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage,groupSource230}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS message_locations194 (
       message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
@@ -50,19 +50,19 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
     return {...s,messageId:id,status,serverTime:now};
   }
   function route(fn){return (req,res,next)=>{res.set('Cache-Control','no-store');try{fn(req,res);}catch(e){if(e.status)return res.status(e.status).json({ok:false,code:e.code});next(e);}};}
-  const create=db.transaction((ctx,body)=>{
+  const create=db.transaction((ctx,body,req)=>{
     const clientId=body.clientMessageId;
     if(typeof clientId!=='string'||!/^[a-f0-9-]{36}$/i.test(clientId))fail(400,'LOCATION_CLIENT_ID_INVALID');
     const forward=forward214.envelope(body.forward);
     if(forward&&body.type!=='location')fail(400,'FORWARD_LOCATION_STATIC_REQUIRED');
     const old=q.findMessageByClientId.get(ctx.room.id,ctx.actor.id,clientId);
     if(old){if(old.type!==body.type||!forward214.matches(old,forward)||(forward&&(old.iv!==body.title?.iv||old.ciphertext!==body.title?.ciphertext)))fail(409,'LOCATION_CLIENT_ID_CONFLICT');return {message:messageToDto(old),location:dto(ctx,Number(old.id),read(ctx,Number(old.id))),created:false};}
-    forwardPrivacy215.validate(db,q,body,'location',forward,ctx.room,ctx.actor.device_id);
+    const origin=forwardPrivacy215.validate(db,q,body,'location',forward,ctx.room,ctx.actor.device_id,groupSource230&&(source=>groupSource230(req,source,'location',ctx.room,ctx.actor.device_id)));
     const session=contract.create({type:body.type,minutes:body.minutes,authorId:ctx.actor.id,point:body.point},Date.now());
     const title=contract.encryptedPoint(body.title);
     if(title.iv===session.point.iv)fail(400,'LOCATION_IV_REUSE');
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,session.type,clientId,null).lastInsertRowid);
-    forward214.write(db,id,forward);
+    forward214.write(db,id,forward);forwardPrivacy215.store(db).remember(id,origin);
     insert.run(id,ctx.room.id,JSON.stringify(session));
     return {message:messageToDto(q.findMessageById.get(id,ctx.room.id)),location:dto(ctx,id,session),created:true};
   });
@@ -86,7 +86,7 @@ function installLocations194({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipa
     res.json({ok:true,items,serverTime:now});
   }));
   app.post('/api/rooms/:publicId/locations',route((req,res)=>{
-    const ctx=auth(req,true),result=create(ctx,req.body||{});
+    const ctx=auth(req,true),result=create(ctx,req.body||{},req);
     if(result.created){
       broadcastRoomMessage(ctx.room,result.message,ctx.deviceId);broadcastUnreadState(ctx.room);
       Promise.resolve(sendPushForMessage({roomId:ctx.room.id,messageId:result.message.id,roomPublicId:ctx.room.public_id,senderDeviceId:ctx.deviceId,senderName:ctx.actor.display_name,preview:''})).catch(()=>{});

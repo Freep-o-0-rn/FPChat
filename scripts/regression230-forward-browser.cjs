@@ -182,5 +182,32 @@ run(async({newClient,origin,errors})=>{
   await message(a,'GroupAck230').waitFor();
   assert.equal(await message(a,'GroupAck230').count(),1);
   console.log('PASS 230 group lost ACK retry preserves the client ID and avoids duplicates');
+  // Exercise encrypted original links from both destination types.
+  await openGroup(a,group);
+  await a.fill('#groupMsgInput230','OriginalJump230');await a.click('#groupSendBtn230');
+  await message(a,'OriginalJump230').waitFor();
+  await pick('OriginalJump230');await target('DirectSecond230');await finish();
+  const copy=message(a,'OriginalJump230');
+  await copy.getByRole('button',{name:'Перейти к исходному сообщению'}).click();
+  await a.waitForFunction(id=>FPGroups230.activeId()===id,group.id);
+  await message(a,'OriginalJump230').waitFor();
+  console.log('PASS 230.0.17 group original jump from a room');
+  // Create a real encrypted checklist in a room using its existing API, then
+  // select the shared context action and copy it to a group and back.
+  await open(a,direct);
+  await a.evaluate(async()=>{
+    const deviceId=STORAGE.get(STORAGE.roomState(state.roomId)).deviceId;
+    const r=await fetch('/api/rooms/'+state.roomId+'/checklists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      deviceId,clientMessageId:crypto.randomUUID(),title:await encryptText('ChecklistForward230',state.key),mode:'shared',
+      items:[{id:crypto.randomUUID(),...await encryptText('Checklist item 230',state.key)}]})});
+    if(!r.ok)throw Error(await r.text());
+  });
+  await message(a,'ChecklistForward230').waitFor();
+  await pick('ChecklistForward230');await target(group.title);await finish();
+  await message(a,'ChecklistForward230').getByText('Checklist item 230',{exact:true}).waitFor();
+  await pick('ChecklistForward230');await target('PrivateSecond230');await finish();
+  await message(a,'ChecklistForward230').getByText('Checklist item 230',{exact:true}).waitFor();
+  console.log('PASS 230.0.17 checklist decrypted and copied through both transports');
+
   assert.deepEqual(errors,[]);
 }).catch(e=>{console.error(e);process.exitCode=1;});

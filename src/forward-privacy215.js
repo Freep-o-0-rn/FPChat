@@ -7,6 +7,7 @@ function fail(code,status=403){throw Object.assign(Error(code),{status,code});}
 function store(db){
   if(stores.has(db))return stores.get(db);
   db.exec('CREATE TABLE IF NOT EXISTS forward_privacy215(owner_key TEXT PRIMARY KEY,blocked INTEGER NOT NULL CHECK(blocked IN(0,1)))');
+  db.exec('CREATE TABLE IF NOT EXISTS forward_origin215(message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,principal TEXT NOT NULL,room_public_id TEXT)');
   const tables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all());
   const owns=tables.has('accounts200')&&tables.has('account_guests200')?db.prepare('SELECT id FROM accounts200 WHERE principal=? UNION ALL SELECT account FROM account_guests200 WHERE principal=?'):null;
   const claim=tables.has('avatar_room_claims203')&&tables.has('account_room_imports206')?db.prepare(`SELECT c.account AS id FROM avatar_room_claims203 c JOIN account_room_imports206 i ON i.account=c.account AND i.room=c.room AND i.device=c.device WHERE c.room=? AND c.device=?`):null;
@@ -26,12 +27,18 @@ function store(db){
     if(key.startsWith('account:')){const account=key.slice(8);return !!inherited?.get(account,account)||read.get('device:'+device)?.blocked===1;}
     return false;
   }
-  const api={owner,blocked,write,hidden};stores.set(db,api);return api;
+  const originRead=db.prepare('SELECT principal,room_public_id AS roomId FROM forward_origin215 WHERE message_id=?');
+  const originWrite=db.prepare('INSERT INTO forward_origin215(message_id,principal,room_public_id) VALUES(?,?,?)');
+  const original=(room,row)=>originRead.get(row.id)||{principal:row.sender_device_id,roomId:room.public_id};
+  const remember=(id,origin)=>{if(origin)originWrite.run(id,origin.principal,origin.roomId||null);};
+  const api={owner,blocked,write,hidden,original,remember};stores.set(db,api);return api;
 }
 function allowed(db,room,row,deviceId){
   if(!row||!forward.TYPES.has(row.type)||row.deleted_for_all)return false;
   const s=store(db),author=row.sender_device_id;
-  return s.owner(author,room.public_id)===s.owner(deviceId,room.public_id)||!s.blocked(author,room.public_id);
+  const actor=s.owner(deviceId,room.public_id),origin=s.original(room,row);
+  return (s.owner(author,room.public_id)===actor||!s.blocked(author,room.public_id))&&
+    (s.owner(origin.principal,origin.roomId)===actor||!s.blocked(origin.principal,origin.roomId));
 }
 function exactSource(db,q,roomId,messageId,deviceId){
   const room=q.findRoomByPublicId.get(String(roomId||''));
@@ -40,12 +47,18 @@ function exactSource(db,q,roomId,messageId,deviceId){
   if(!row||row.deleted_for_all||!forward.TYPES.has(row.type)||store(db).hidden.get(room.id,id,deviceId))fail('MESSAGE_UNAVAILABLE',404);
   return {room,row};
 }
-function validate(db,q,body,kind,meta,destinationRoom,destinationDevice,groupSource230){
+const attachmentClass=value=>value==='audio'||value==='voice'?'audio':value==='file'||value==='files'?'file':['image','video','photo_video','gif_sticker'].includes(value)?'visual':null;
+function sameAttachments(source,target){
+  const classify=items=>items.map(attachmentClass).sort();
+  const a=classify(source),b=classify(target);
+  return a.length===b.length&&!a.includes(null)&&!b.includes(null)&&a.every((v,i)=>v===b[i]);
+}
+function validate(db,q,body,kind,meta,destinationRoom,destinationDevice,groupSource230,targetMedia){
   if(!meta)return;
   const source=body.forwardSource215;
   if(source?.groupId){
     if(!groupSource230||source.roomId||!Number.isSafeInteger(source.messageId))fail('FORWARD_SOURCE_REQUIRED',400);
-    return groupSource230(source,kind);
+    const origin=groupSource230(source,kind);if(kind==='media'&&!sameAttachments(origin.attachmentKinds,targetMedia||[]))fail('FORWARD_TYPE_MISMATCH',400);return origin;
   }
   if(!source||typeof source.deviceId!=='string'||typeof source.roomId!=='string'||!Number.isSafeInteger(source.messageId))fail('FORWARD_SOURCE_REQUIRED',400);
   const {room,row}=exactSource(db,q,source.roomId,source.messageId,source.deviceId);
@@ -54,6 +67,8 @@ function validate(db,q,body,kind,meta,destinationRoom,destinationDevice,groupSou
   if(!allowed(db,room,row,source.deviceId))fail('FORWARD_FORBIDDEN');
   const expected=row.type==='live_location'?'location':row.type;
   if(kind!==expected)fail('FORWARD_TYPE_MISMATCH',400);
+  if(kind==='media'&&!sameAttachments(q.listMediaByMessageId.all(row.id).map(x=>x.media_kind),targetMedia||[]))fail('FORWARD_TYPE_MISMATCH',400);
+  return s.original(room,row);
 }
 function install({app,db,q,accounts}){
   const s=store(db);
@@ -76,4 +91,4 @@ function install({app,db,q,accounts}){
     res.json({ok:true,allowed:ids.filter(id=>{try{const {row}=exactSource(db,q,room.public_id,id,device);return allowed(db,room,row,device);}catch{return false;}})});
   }));
 }
-module.exports={install,allowed,validate,exactSource,store};
+module.exports={install,allowed,validate,exactSource,store,sameAttachments};

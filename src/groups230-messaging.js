@@ -99,6 +99,7 @@ function ensureMessaging(db){
     db.exec("INSERT OR IGNORE INTO group_pins230(group_id,message_id,owner,pinned_at) SELECT t.group_id,m.id,'',m.created FROM group_threads230 t JOIN group_messages230 m ON m.group_id=t.group_id AND m.id=t.pin_message WHERE m.deleted=0; UPDATE group_threads230 SET pin_message=NULL,pin_epoch=NULL WHERE pin_message IS NOT NULL");
   }).immediate();
   if(!db.prepare("PRAGMA table_info(group_messages230)").all().some(c=>c.name==="forward_author"))db.exec("ALTER TABLE group_messages230 ADD COLUMN forward_author TEXT");
+  if(!db.prepare("PRAGMA table_info(group_messages230)").all().some(c=>c.name==="forward_author_room"))db.exec("ALTER TABLE group_messages230 ADD COLUMN forward_author_room TEXT");
 }
 function installMessaging(ctx){
   const {db,route,tx,sql,check,now,findGroup,needMember,activeMembers,byMember,canMember,admin,canManage,memberDto,audit,fullDto,idName,accountFor,banned,ownerDevices,notify,notifyPersonal,notifyMessage,mentionCandidates}=ctx;
@@ -173,7 +174,7 @@ function installMessaging(ctx){
     const reader=mine&&read===1?sql('SELECT member_id,read_at FROM group_reads230 WHERE message_id=?').get(row.id):null;
     const readerMember=reader?byMember(g.id,reader.member_id):null;
     const readAt=readerMember&&!hiddenRead(readerMember.principal)?reader.read_at:null;
-    const canForward=!structured.kinds.has(row.kind)&&forwardAllowed(g,m,row)&&canMember(g,m,'forward');
+    const canForward=forwardAllowed(g,m,row)&&canMember(g,m,'forward');
     const replied=row.reply_id?msg(g,row.reply_id):null;
     const reply=replied&&replied.epoch>=m.history_floor&&!replied.deleted?replied.id:null;
     return {mentioned:!row.deleted&&!!sql('SELECT 1 FROM group_mentions230 WHERE message_id=? AND member_id=?').get(row.id,m.id),id:row.id,clientId:row.client_id,epoch:row.epoch,kind:row.kind,sealed:row.deleted?null:row.sealed,mine,author,
@@ -181,33 +182,34 @@ function installMessaging(ctx){
   }
   function forwardAllowed(g,m,row){
     if(row.deleted)return false;const author=byMember(g.id,row.sender);if(!author)return false;
-    const original=row.forward_author||author.principal;if(author.id===m.id&&original===m.principal)return true;
-    try{const policy=require('./forward-privacy215').store(db);return (author.id===m.id||!policy.blocked(author.principal))&&(original===m.principal||!policy.blocked(original));}catch{return false;}
+    const original=row.forward_author||author.principal;
+    try{const policy=require('./forward-privacy215').store(db),actor=policy.owner(m.principal);return (author.id===m.id||!policy.blocked(author.principal))&&(policy.owner(original,row.forward_author_room)===actor||!policy.blocked(original,row.forward_author_room));}catch{return false;}
   }
   // Both transports repeat membership, visibility and author policy checks
   // inside the destination transaction. A preview never grants permission.
   function authorizeForward(a,source,roomKind){
     const src=findGroup(source.groupId),sm=needMember(src,a),row=visible(src,sm,source.messageId);
-    check(!structured.kinds.has(row.kind)&&forwardAllowed(src,sm,row)&&canMember(src,sm,'forward'),'GROUP_FORWARD_FORBIDDEN',403);
-    if(roomKind){
-      const media=sql('SELECT 1 FROM group_attachments230 WHERE message_id=? LIMIT 1').get(row.id);
-      check(roomKind===(media?'media':'text'),'GROUP_FORWARD_TYPE');
-    }
-    return {src,sm,row};
+    check(forwardAllowed(src,sm,row)&&canMember(src,sm,'forward'),'GROUP_FORWARD_FORBIDDEN',403);
+    const attachmentKinds=sql('SELECT kind FROM group_attachments230 WHERE message_id=? ORDER BY rowid').all(row.id).map(x=>x.kind);
+    const type=structured.kinds.has(row.kind)?row.kind:attachmentKinds.length?'media':'text';
+    if(roomKind)check(roomKind===type,'GROUP_FORWARD_TYPE');
+    return {src,sm,row,origin:{principal:row.forward_author||byMember(src.id,row.sender).principal,roomId:row.forward_author_room||null,attachmentKinds}};
   }
-  function fromRoom(a,source,kind,reference){
+  function fromRoom(a,source,kind,reference,attachmentKinds){
     const privacy=require('./forward-privacy215'),policy=privacy.store(db);
     check(ctx.roomQueries&&typeof source.roomId==='string'&&Number.isSafeInteger(source.messageId),'GROUP_FORWARD_TYPE');
     const q=ctx.roomQueries(),{room,row}=privacy.exactSource(db,q,source.roomId,source.messageId,source.deviceId);
     check(policy.owner(a.principal)===policy.owner(source.deviceId,room.public_id),'FORWARD_SOURCE_ACTOR_MISMATCH',403);
     check(privacy.allowed(db,room,row,source.deviceId),'GROUP_FORWARD_FORBIDDEN',403);
     if(row.type==='text')check(kind==='text'||reference,'GROUP_FORWARD_TYPE');
+    else if(row.type==='checklist')check(kind==='checklist','GROUP_FORWARD_TYPE');
+    else if(['location','live_location'].includes(row.type))check(kind==='location','GROUP_FORWARD_TYPE');
     else {
-      check(row.type==='media'&&!reference,'GROUP_FORWARD_TYPE');
+      check(row.type==='media'&&!reference&&(KIND.includes(kind)||kind==='mixed'),'GROUP_FORWARD_TYPE');
       const items=q.listMediaByMessageId.all(row.id);
-      check(items.length>0&&items.every(item=>item.media_kind==='audio'?kind==='voice':item.media_kind==='file'?kind==='files':['photo_video','gif_sticker'].includes(kind)),'GROUP_FORWARD_TYPE');
+      check(items.length>0&&privacy.sameAttachments(items.map(item=>item.media_kind),attachmentKinds),'GROUP_FORWARD_TYPE');
     }
-    return row;
+    return {row,origin:policy.original(room,row)};
   }
   function hiddenRead(p){
     // Reuse the existing account/device privacy policy; if unavailable fail closed.
@@ -385,57 +387,70 @@ function installMessaging(ctx){
       pinsVersion:JSON.stringify(pinned.map(p=>[p.id,p.shared,p.personal,p.edited])),scheduledCount:sql("SELECT count(*) n FROM group_scheduled230 WHERE group_id=? AND sender=? AND epoch>=?").get(g.id,m.id,m.history_floor).n,pendingEpochs:pending,
       epochReady:!!envelope(g.id,g.membership_revision,m.id),preview:preview(g,m)};
   }));
-  route('thread/message',(a,b)=>{const {g,m}=getMember(a,b);return {message:dto(g,m,visible(g,m,b.messageId))};});
+  route('thread/message',(a,b)=>{const {g,m}=getMember(a,b),row=visible(g,m,b.messageId),message=dto(g,m,row);
+    const username=b.forwardPreview===true&&message.canForward&&row.forwarded==null&&!row.anonymous?
+      (row.sender===m.id&&!m.anonymous?memberDto(m).username:mentionCandidates(g,m).find(p=>p.id===row.sender)?.username)||null:null;
+    return {message,username};});
+  route('thread/forward-allowed',(a,b)=>{
+    const {g,m}=getMember(a,b);check(Array.isArray(b.ids)&&b.ids.length>0&&b.ids.length<=100,'GROUP_VALUE');
+    const ids=[...new Set(b.ids.map(id=>int(id)))];
+    return {allowed:canMember(g,m,'forward')?ids.filter(id=>{const row=msg(g,id);return row&&row.epoch>=m.history_floor&&forwardAllowed(g,m,row);}):[]};
+  });
   function prepareSend(a,b,{scheduled=false,fromQueue=false}={}){
     const {g,m}=getMember(a,b),client=uuid(b.clientId),e=int(b.epoch);
     const existing=sql('SELECT * FROM group_messages230 WHERE group_id=? AND sender=? AND client_id=?').get(g.id,m.id,client);
     if(existing){check(existing.epoch>=m.history_floor,'GROUP_HISTORY_FORBIDDEN',403);return {g,m,existing};}
     if(!fromQueue&&!scheduled)check(!scheduledRow(g,m,client),'GROUP_MESSAGE_CONFLICT',409);
     const kind=b.kind;
-    check(['text',...KIND,'location','checklist'].includes(kind),'GROUP_VALUE');
-    allowCurrent(g,m,e,kind);packed(b.sealed,MAX_BODY);
-    const initial=structured.initial(g,m,kind,e,b.structured);
+    check(['text',...KIND,'location','checklist','mixed'].includes(kind),'GROUP_VALUE');
+    if(kind==='mixed'){check(!!b.forward,'GROUP_FORWARD_TYPE');allowCurrent(g,m,e,'forward');}
+    else allowCurrent(g,m,e,kind);
+    packed(b.sealed,MAX_BODY);
+    const initial=structured.initial(g,m,kind,e,b.structured,!!b.forward);
     const files=b.attachments??[];
     check(Array.isArray(files)&&files.length<=10&&new Set(files).size===files.length,'GROUP_VALUE');
     const reference=b.expressionRef===true;
-    check(reference?kind==='gif_sticker'&&files.length===0:KIND.includes(kind)?files.length>0:files.length===0,'GROUP_ATTACHMENT');
+    check(reference?kind==='gif_sticker'&&files.length===0:(KIND.includes(kind)||kind==='mixed')?files.length>0:files.length===0,'GROUP_ATTACHMENT');
+    const attachmentKinds=[];
     for(const file of files){
       const f=sql('SELECT * FROM group_attachments230 WHERE id=?').get(uuid(file));
-      check(f&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&!!f.scheduled===fromQueue&&f.kind===kind,'GROUP_ATTACHMENT',409);
+      check(f&&f.group_id===g.id&&f.owner===m.id&&f.epoch===e&&f.client_id===client&&f.message_id===null&&!!f.scheduled===fromQueue&&(kind==='mixed'?KIND.includes(f.kind):f.kind===kind),'GROUP_ATTACHMENT',409);
+      attachmentKinds.push(f.kind);
     }
-    let reply=null,forwarded=null,forwardAuthor=null;
+    if(kind==='mixed'){const categories=new Set(attachmentKinds);check(categories.size>1,'GROUP_FORWARD_TYPE');for(const category of categories)allowCurrent(g,m,e,category);}
+    let reply=null,forwarded=null,forwardAuthor=null,forwardAuthorRoom=null;
     if(b.replyId!=null){
       if(fromQueue){const r=msg(g,int(b.replyId));if(r&&!r.deleted&&r.epoch>=m.history_floor)reply=r.id;}
       else reply=visible(g,m,b.replyId).id;
     }
     if(b.forward){
-      check(!structured.kinds.has(kind),'GROUP_FORWARD_TYPE',403);
+      if(kind==='location')check(b.structured?.type==='location','GROUP_FORWARD_TYPE');
       check(canMember(g,m,'forward'),'GROUP_FORBIDDEN',403);
       if(b.forward.roomId){
         check(!b.forward.groupId,'GROUP_FORWARD_TYPE');
-        const row=fromRoom(a,b.forward,kind,reference);
-        forwardAuthor=row.sender_device_id;
+        const {row,origin}=fromRoom(a,b.forward,kind,reference,attachmentKinds);
+        forwardAuthor=origin.principal;forwardAuthorRoom=origin.roomId||null;
         // Legacy origin metadata is encrypted. Never substitute a relay's identity.
         forwarded=b.forward.hidden||row.forward_iv214?'':row.sender_name;
       }else{
-        const {src,sm,row}=authorizeForward(a,b.forward);
-        check(row.kind===kind,'GROUP_FORWARD_TYPE');
-        forwardAuthor=row.forward_author||byMember(src.id,row.sender).principal;
+        const {src,sm,row,origin}=authorizeForward(a,b.forward);
+        check(row.kind===kind&&require('./forward-privacy215').sameAttachments(origin.attachmentKinds,attachmentKinds),'GROUP_FORWARD_TYPE');
+        forwardAuthor=origin.principal;forwardAuthorRoom=origin.roomId||null;
         forwarded=b.forward.hidden?'':row.forwarded??publicSender(row,src,sm).name;
       }
     }
-    return {g,m,client,e,kind,initial,files,reply,forwarded,forwardAuthor,mentions:mentionIds(g,m,b.mentionIds)};
+    return {g,m,client,e,kind,initial,files,reply,forwarded,forwardAuthor,forwardAuthorRoom,mentions:mentionIds(g,m,b.mentionIds)};
   }
   function sendPrepared(prepared,b){
-    const {g,m,existing,client,e,kind,initial,files,reply,forwarded,forwardAuthor,mentions}=prepared;
+    const {g,m,existing,client,e,kind,initial,files,reply,forwarded,forwardAuthor,forwardAuthorRoom,mentions}=prepared;
     if(existing)return {message:dto(g,m,existing),...structured.result(g,m,existing),duplicate:true};
     if(!canMember(g,m,'bypass_slow')&&g.slow_seconds>0){
       const last=sql('SELECT created FROM group_messages230 WHERE group_id=? AND sender=? ORDER BY created DESC LIMIT 1').get(g.id,m.id);
       check(!last||last.created+g.slow_seconds*1000<=now(),'GROUP_SLOW_MODE',429);
     }
     const change=seq(g),stamp=now();
-    const id=Number(sql(`INSERT INTO group_messages230(group_id,client_id,sender,epoch,kind,sealed,anonymous,created,reply_id,forwarded,forward_author,change_seq)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(g.id,client,m.id,e,kind,b.sealed,m.anonymous&&canMember(g,m,'anonymous')?1:0,stamp,reply,forwarded,forwardAuthor,change).lastInsertRowid);
+    const id=Number(sql(`INSERT INTO group_messages230(group_id,client_id,sender,epoch,kind,sealed,anonymous,created,reply_id,forwarded,forward_author,forward_author_room,change_seq)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(g.id,client,m.id,e,kind,b.sealed,m.anonymous&&canMember(g,m,'anonymous')?1:0,stamp,reply,forwarded,forwardAuthor,forwardAuthorRoom,change).lastInsertRowid);
     for(const f of files)sql('UPDATE group_attachments230 SET message_id=?,scheduled=0 WHERE id=?').run(id,f);
     structured.write(g,id,kind,initial);setMentions(id,mentions);
     const created=msg(g,id);notify(g.id);notifyMessage?.(g.id,id,m.id);return {message:dto(g,m,created),...structured.result(g,m,created),duplicate:false};

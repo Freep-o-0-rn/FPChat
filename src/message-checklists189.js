@@ -31,9 +31,9 @@ function validateSize(items) {
 function freshItem(value,readEnvelope=envelope) {
   return {id:itemId(value?.id), ...readEnvelope(value), checked:false, completedBy:null, completedAt:null};
 }
-function initialState(body,readEnvelope=envelope) {
+function initialState(body,readEnvelope=envelope,{allowEmpty=false}={}) {
   const access = mode(body.mode);
-  if (!Array.isArray(body.items) || !body.items.length || body.items.length > MAX_ITEMS) fail(400,'CHECKLIST_ITEMS_INVALID');
+  if (!Array.isArray(body.items) || (!allowEmpty&&!body.items.length) || body.items.length > MAX_ITEMS) fail(400,'CHECKLIST_ITEMS_INVALID');
   const items = body.items.map(value=>freshItem(value,readEnvelope));
   if (new Set(items.map(i=>i.id)).size !== items.length) fail(400,'CHECKLIST_DUPLICATE_ITEM');
   validateSize(items);
@@ -79,7 +79,7 @@ function applyOperation(current, operation, actor, authorId, now = new Date().to
   return next;
 }
 
-function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage}) {
+function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticipants,broadcastRoomMessage,broadcastUnreadState,messageToDto,sendPushForMessage,groupSource230}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS message_checklists (
       message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
@@ -133,7 +133,7 @@ function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticip
       }
     };
   }
-  const create=db.transaction((ctx,body)=>{
+  const create=db.transaction((ctx,body,req)=>{
     const clientId=body.clientMessageId;
     if (typeof clientId!=='string'||!ITEM_ID.test(clientId)) fail(400,'CHECKLIST_CLIENT_ID_INVALID');
     const forward=forward214.envelope(body.forward);
@@ -142,10 +142,10 @@ function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticip
       if (existing.type!=='checklist'||!forward214.matches(existing,forward)||(forward&&(existing.iv!==body.title?.iv||existing.ciphertext!==body.title?.ciphertext))) fail(409,'CHECKLIST_CLIENT_ID_CONFLICT');
       return {message:messageToDto(existing),checklist:dto(read(ctx,Number(existing.id))),created:false};
     }
-    forwardPrivacy215.validate(db,q,body,'checklist',forward,ctx.room,ctx.actor.device_id);
-    const title=envelope(body.title), state=initialState(body);
+    const origin=forwardPrivacy215.validate(db,q,body,'checklist',forward,ctx.room,ctx.actor.device_id,groupSource230&&(source=>groupSource230(req,source,'checklist',ctx.room,ctx.actor.device_id)));
+    const title=envelope(body.title), state=initialState(body,envelope,{allowEmpty:!!forward});
     const id=Number(q.createMessage.run(ctx.room.id,ctx.actor.id,title.ciphertext,title.iv,'checklist',clientId,null).lastInsertRowid);
-    forward214.write(db,id,forward);
+    forward214.write(db,id,forward);forwardPrivacy215.store(db).remember(id,origin);
     if(forward)state.items.forEach((item,i)=>{item.checked=body.items[i].checked===true;});
     insert.run(id,ctx.room.id,state.mode,JSON.stringify(state.items));
     return {message:messageToDto(q.findMessageById.get(id,ctx.room.id)),checklist:dto(read(ctx,id)),created:true};
@@ -160,7 +160,7 @@ function installChecklists189({app,db,q,isRoomOpen,userBlocks,sendToRoomParticip
     return {checklist:dto(read(ctx,id)),changed:true};
   });
   app.post('/api/rooms/:publicId/checklists',route((req,res)=>{
-    const ctx=auth(req,true), result=create(ctx,req.body||{});
+    const ctx=auth(req,true), result=create(ctx,req.body||{},req);
     if (result.created) {
       broadcastRoomMessage(ctx.room,result.message,ctx.deviceId);
       broadcastUnreadState(ctx.room);
